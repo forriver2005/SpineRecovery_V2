@@ -11,4 +11,4 @@
 *.asset text eol=lf
 *.prefab text eol=lf
 *.unity text eol=lf
-
+Assets/StreamingAssets/fiveimu-runtime-v7.tgz filter=lfs diff=lfs merge=lfs -text

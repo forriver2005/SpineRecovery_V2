@@ -239,80 +239,66 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             lifetime.CancelAfter(TimeSpan.FromSeconds(90));
             socket = new ClientWebSocket();
             await socket.ConnectAsync(address, token);
-            await Send("{\"command\":\"actionSelect\",\"action\":\"" + action + "\"}", token);
-            await Send("{\"command\":\"setPoseOptions\",\"armPrior\":" + (action.StartsWith("sidebridge") ? "false" : "true") + "}", token);
-            if (action == "birddog")
-            {
-                await Send("{\"command\":\"calibrationSessionStart\",\"name\":\"birddog\"}", token);
-                await Send("{\"command\":\"birdDogStartCalibrate\"}", token);
-            }
-            else await Send("{\"command\":\"exerciseCalibrationStart\",\"action\":\"" + action + "\",\"startPose\":\"" + pose + "\"}", token);
             phase.text = "正在等待五路 IMU 数据";
             message.text = instruction;
-            bool observedRunning = false, birdCaptureSent = false;
-            float? holdStart = null;
             bool receivedTrackerAngles = false;
             string lastFitMessage = null;
             var buffer = new byte[65536];
             using var stream = new MemoryStream();
             try
             {
+                Frame previous;
+                do
+                {
+                    previous = await FiveImuVmcSession.ReceiveFrame(socket, buffer, stream, token);
+                    token.ThrowIfCancellationRequested();
+                    UpdatePoseReadout(previous);
+                } while (previous?.actionState == null);
+
+                int previousSessionId = previous.actionState.calibrationSessionId;
+                await Send("{\"command\":\"actionSelect\",\"action\":\"" + action + "\"}", token);
+                // The runtime resets the model before capturing the hold, even for the same action.
+                await Send("{\"command\":\"exerciseCalibrationStart\",\"action\":\"" + action +
+                    "\",\"startPose\":\"" + pose + "\"}", token);
+
                 while (true)
                 {
                     var frame = await FiveImuVmcSession.ReceiveFrame(socket, buffer, stream, token);
                     token.ThrowIfCancellationRequested();
                     if (frame == null) continue;
                     UpdatePoseReadout(frame);
-                    bool hasAngles = frame.layout == "wrists_shanks_waist" && frame.trackerRotations?.Length == 20;
-                    if (hasAngles) receivedTrackerAngles = true;
+                    if (frame.layout == "wrists_shanks_waist" && frame.trackerRotations?.Length == 20)
+                        receivedTrackerAngles = true;
+                    if (frame.controlMessage != previous.controlMessage &&
+                        (frame.controlMessage ?? "").Contains(" failed:"))
+                        throw new IOException(frame.controlMessage);
+
+                    var state = frame.exerciseCalibration;
+                    if (state?.action != action || frame.actionState?.action != action ||
+                        frame.actionState.calibrationSessionId <= previousSessionId)
+                        continue;
+
                     if ((frame.controlMessage ?? "").Contains("start pose fit ("))
                         lastFitMessage = FormatFitReport(frame.controlMessage);
-                    if ((frame.controlMessage ?? "").Contains(" failed:")) throw new IOException(frame.controlMessage);
-                    if (action == "birddog")
+                    phase.text = state.preparing ? "准备姿势" : "正在校准";
+                    string countdown = state.active ? "剩余 " + Mathf.CeilToInt(state.remaining) + " 秒" : "正在确认结果";
+                    message.text = IsSideBridge ? countdown :
+                        (string.IsNullOrEmpty(state.instruction) ? instruction : state.instruction) + "\n" + countdown;
+                    if (state.outcome == "failed" || state.outcome == "cancelled")
                     {
-                        if (!hasAngles) continue;
-                        holdStart ??= Time.realtimeSinceStartup;
-                        float remaining = Mathf.Max(0, holdSeconds - (Time.realtimeSinceStartup - holdStart.Value));
-                        if (!birdCaptureSent)
-                        {
-                            phase.text = "请保持起始姿势";
-                            message.text = instruction + "\n保持静止：" + Mathf.CeilToInt(remaining) + " 秒";
-                            if (remaining > 0) continue;
-                            await Send("{\"command\":\"birdDogBaseCalibrate\"}", token);
-                            birdCaptureSent = true;
-                            phase.text = "正在检查稳定窗口和安装方向";
-                            message.text = "已提交五路姿态。正在检查约半秒的静止窗口、倾斜和扭转。";
-                            continue;
-                        }
-                        if ((frame.controlMessage ?? "").Contains("未修正传感器"))
-                            throw new IOException(lastFitMessage ?? frame.controlMessage);
-                        if (!(frame.controlMessage ?? "").Contains("模型已从 quadruped 起始姿态重建上下文")) continue;
-                        await Send("{\"command\":\"calibrationSessionEnd\"}", token);
+                        string result = state.results?.Length > 0
+                            ? FormatFitReport(state.results[state.results.Length - 1]) : null;
+                        throw new IOException((IsSideBridge ? result ?? lastFitMessage : lastFitMessage ?? result) ??
+                            (string.IsNullOrWhiteSpace(frame.controlMessage)
+                                ? "模型未接受这次起始姿势，请按上方提示重试。"
+                                : FormatFitReport(frame.controlMessage)));
                     }
-                    else
-                    {
-                        var state = frame.exerciseCalibration;
-                        if (state == null || state.action != action) continue;
-                        if (state.active && state.outcome == "running") observedRunning = true;
-                        if (!observedRunning) continue;
-                        phase.text = state.preparing ? "准备姿势" : "正在校准";
-                        string countdown = state.active ? "剩余 " + Mathf.CeilToInt(state.remaining) + " 秒" : "正在确认结果";
-                        message.text = IsSideBridge ? countdown :
-                            (string.IsNullOrEmpty(state.instruction) ? instruction : state.instruction) + "\n" + countdown;
-                        if (state.outcome == "failed" || state.outcome == "cancelled")
-                        {
-                            string result = state.results?.Length > 0
-                                ? FormatFitReport(state.results[state.results.Length - 1]) : null;
-                            throw new IOException((IsSideBridge ? result ?? lastFitMessage : lastFitMessage ?? result) ??
-                                (string.IsNullOrWhiteSpace(frame.controlMessage)
-                                    ? "模型未接受这次起始姿势，请按上方提示重试。"
-                                    : FormatFitReport(frame.controlMessage)));
-                        }
-                        if (state.active || state.outcome != "complete") continue;
-                    }
+                    if (state.active || state.outcome != "complete" || frame.actionState.startPose != pose)
+                        continue;
+
                     phase.text = "正在同步模型姿态";
                     message.text = "起始姿势已通过，正在等待角色收到并应用模型姿态。";
-                    poseSource.StartReceiving(address, socket, action, pose, frame);
+                    poseSource.StartReceiving(address, socket, frame);
                     socket = null;
                     while (!poseSource.HasAppliedPose)
                     {

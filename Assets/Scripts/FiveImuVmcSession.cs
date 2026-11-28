@@ -31,6 +31,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     [Serializable] internal class ActionState
     {
         public string action, startPose;
+        public int calibrationSessionId;
     }
 
     [Serializable] internal class CalibrationState
@@ -50,6 +51,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     private ClientWebSocket modelSocket;
     private Scene trainingScene;
     private string action, startPose, sessionId;
+    private int calibrationSessionId;
     private int prescriptionItemNumber;
     private Frame pending;
     private int newestFrame;
@@ -193,11 +195,12 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         return false;
     }
 
-    internal void StartReceiving(Uri address, ClientWebSocket connection, string selectedAction, string selectedPose, Frame firstFrame)
+    internal void StartReceiving(Uri address, ClientWebSocket connection, Frame firstFrame)
     {
         StopReceiving();
-        action = selectedAction;
-        startPose = selectedPose;
+        action = firstFrame.actionState.action;
+        startPose = firstFrame.actionState.startPose;
+        calibrationSessionId = firstFrame.actionState.calibrationSessionId;
         newestFrame = -1;
         firstSentAt = 0;
         Accept(firstFrame);
@@ -264,19 +267,17 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     private void Accept(Frame frame)
     {
         if (frame?.actionState?.action != action || frame.actionState.startPose != startPose ||
+            frame.actionState.calibrationSessionId != calibrationSessionId ||
             frame.frame <= newestFrame || frame.joints?.Length != FiveImuVmcRetarget.JointCount * 4 ||
             frame.rootTranslation?.Length != 3) return;
 
-        bool hasRotation = false;
         for (int i = 0; i < frame.joints.Length; i += 4)
         {
             var rotation = new Quaternion(frame.joints[i], frame.joints[i + 1], frame.joints[i + 2], frame.joints[i + 3]);
             float length = Quaternion.Dot(rotation, rotation);
             if (!IsFinite(length) || length < 0.000001f) return;
-            hasRotation |= rotation.x != 0f || rotation.y != 0f || rotation.z != 0f;
         }
-        // The original runtime emits an all-identity placeholder before the first real reconstruction.
-        if (!hasRotation || Array.Exists(frame.rootTranslation, value => !IsFinite(value))) return;
+        if (Array.Exists(frame.rootTranslation, value => !IsFinite(value))) return;
         newestFrame = frame.frame;
         pending = frame;
         pendingAt = Time.realtimeSinceStartup;

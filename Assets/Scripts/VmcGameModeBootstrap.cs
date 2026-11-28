@@ -75,11 +75,13 @@ public sealed class VmcGameModeBootstrap : MonoBehaviour
         }
         else receiverRoot=receiver.gameObject;
         uOSC.uOscServer server=receiverRoot.GetComponent<uOSC.uOscServer>()??receiverRoot.AddComponent<uOSC.uOscServer>();
-        if(server.port!=VmcInputPort)server.StopServer();
+        bool fiveImu = FiveImuVmcSession.ActionForScene(gameObject.scene.name) != null;
+        if (fiveImu) server.UseLoopbackInput(FiveImuVmcSession.Port);
+        else if (server.port != VmcInputPort) server.StopServer();
         AvatarMotionSource source=receiverRoot.GetComponent<AvatarMotionSource>()??receiverRoot.AddComponent<AvatarMotionSource>();
         VmcGameModeSourceBridge bridge=receiverRoot.GetComponent<VmcGameModeSourceBridge>()??receiverRoot.AddComponent<VmcGameModeSourceBridge>();
 
-        server.port = VmcInputPort;
+        if (!fiveImu) server.port = VmcInputPort;
         server.autoStart = true;
         receiver.Model = userAnimator.gameObject;
         receiver.RootPositionSynchronize = false;
@@ -110,6 +112,7 @@ public sealed class VmcGameModeBootstrap : MonoBehaviour
         receiver.CutBoneJaw = true;
         source.Configure(userAnimator);
         bridge.Configure(receiver, source);
+        if (fiveImu) receiver.ConfigureCalibratedModelInput();
         if(activate)receiverRoot.SetActive(true);
     }
 

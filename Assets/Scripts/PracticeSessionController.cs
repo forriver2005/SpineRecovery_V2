@@ -605,6 +605,8 @@ public class PracticeSessionController : MonoBehaviour
             return;
         }
 
+        if (FiveImuVmcSession.RequireCalibration(this, StartPracticeDirectly)) return;
+
         DestroyOrientationSelection();
 
         if (motionRecorder == null || coachActionController == null)

@@ -35,6 +35,7 @@ namespace BridgeWave
         public int CompletedRepetitions => Session.Finished ? Session.Repetitions :
             game.standardTrack.Completed(Session.Elapsed, Session.Repetitions);
         public bool CanStart => State == RunState.Ready && (skipCalibrationForFlowTest || ReadyForTraining) &&
+            (workout != null ? workout.FiveImuReady : FiveImuVmcSession.IsReady(gameObject.scene)) &&
             (!Prescribed || (!skipCalibrationForFlowTest &&
                 SpineRecovery.App.AppBootstrap.Instance.Training.AllowsPrescriptionGame(gameObject.scene.name))) &&
             (workout == null || GameWorkoutSession.Instance.AllowsStart(workout));

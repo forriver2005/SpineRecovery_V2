@@ -25,10 +25,17 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public DeadBugGamingPoseScorer Scorer => scorer;
     public bool IsPlaying { get; private set; }
     public bool IsMenuVisible => taikoNightAction != null ? taikoNightAction.IsMenuVisible : menu.IsTrainingMenuVisible;
+    internal bool UsesFiveImu => usesFiveImu;
+    internal bool FiveImuReady => !usesFiveImu || (FiveImuVmcSession.IsReady(gameObject.scene) &&
+        GetComponent<CoachCalibrationPanel>()?.IsOpen != true);
+    internal bool CanOpenFiveImuCalibration => UsesFiveImu && IsMenuVisible && !IsPlaying &&
+        (bridgeWave == null || bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Ready) &&
+        GetComponent<CoachCalibrationPanel>()?.IsOpen != true;
     public bool CanStartTraining
     {
         get
         {
+            if (!FiveImuReady) return false;
             if (bridgeWave != null) return bridgeWave.ReadyForTraining;
             if (taikoNightAction != null) return taikoNightAction.CanStartTraining;
             return scorer == null || (scorer.CanStartTraining && scorer.HasCurrentUserInput);
@@ -42,9 +49,11 @@ public sealed class GameWorkoutScene : MonoBehaviour
     private Button start, stop;
     private ScrollRect scroll;
     private bool openedPanelForRest;
+    private bool usesFiveImu, lastFiveImuReady;
 
     private void Awake()
     {
+        usesFiveImu = FiveImuVmcSession.UsesModel(gameObject.scene);
         var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
         if (taikoNightAction == null)
             foreach (var candidate in FindObjectsOfType<TaikoNight.TaikoNightActionRuntime>(true))
@@ -57,10 +66,12 @@ public sealed class GameWorkoutScene : MonoBehaviour
             assessment.Initialize(this);
         }
         session = GameWorkoutSession.Instance;
-        menu.TrainingStartAllowed = () => session.AllowsStart(this) && (taiko == null || taiko.CanStart) &&
+        menu.TrainingStartAllowed = () => FiveImuReady &&
+            session.AllowsStart(this) && (taiko == null || taiko.CanStart) &&
             (training?.AllowsPrescriptionGame(gameObject.scene.name) ?? true) &&
             (CanStartTraining || (training?.IsV2Prescription != true && !session.IsRunning && IsCalibrationBypassed));
         menu.TrainingStartBlockedReason = () =>
+            !FiveImuReady ? "等待五路 IMU 姿态数据" :
             !session.AllowsStart(this) ? "请等待当前组结束" :
             training?.AllowsPrescriptionGame(gameObject.scene.name) == false ? "请先完成或跳过本动作教练训练" :
             taiko != null && !taiko.CanStart ? "游戏训练次数尚未就绪" :
@@ -79,6 +90,10 @@ public sealed class GameWorkoutScene : MonoBehaviour
     private void Start()
     {
         BuildUI();
+        if (usesFiveImu && taikoNightAction == null &&
+            FindObjectOfType<TaikoNight.TaikoNightBridgePresentation>() == null)
+            GameFiveImuControls.Attach(bridgeWave != null ? bridgeWave.startButton : menu.TrainingStartButton,
+                this, belowGuide: bridgeWave != null);
         session.Changed += Refresh;
         session.Attach(this);
     }
@@ -106,6 +121,15 @@ public sealed class GameWorkoutScene : MonoBehaviour
     }
     private void Update()
     {
+        if (usesFiveImu)
+        {
+            bool ready = FiveImuReady;
+            if (lastFiveImuReady != ready)
+            {
+                lastFiveImuReady = ready;
+                if (bridgeWave == null && taikoNightAction == null) menu.RefreshCalibrationGate();
+            }
+        }
         if (bridgeWave != null && workoutToggle != null) workoutToggle.SetActive(!hideWorkoutToggle && IsMenuVisible &&
             SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription != true);
         if (previousWorkoutOrder.HasValue && panel != null && !panel.activeSelf)
@@ -123,6 +147,17 @@ public sealed class GameWorkoutScene : MonoBehaviour
             openedPanelForRest = false;
         }
         if (IsPlaying && IsMenuVisible) { IsPlaying = false; Refresh(); }
+    }
+
+    internal void OpenFiveImuCalibration()
+    {
+        if (!CanOpenFiveImuCalibration) return;
+        FiveImuVmcSession.OpenGameCalibration(this, () =>
+        {
+            if (bridgeWave != null) bridgeWave.input.InvalidateCalibration();
+            else if (taikoNightAction != null) taikoNightAction.Preparation?.Begin();
+            else scorer?.BeginCalibration();
+        });
     }
 
     public void PrepareMenu(string difficulty)

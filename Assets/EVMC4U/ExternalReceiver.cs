@@ -387,6 +387,18 @@ namespace EVMC4U
         Dictionary<HumanBodyBones, Vector3> HumanBodyBonesPositionTable = new Dictionary<HumanBodyBones, Vector3>();
         Dictionary<HumanBodyBones, Quaternion> HumanBodyBonesRotationTable = new Dictionary<HumanBodyBones, Quaternion>();
         private readonly Dictionary<HumanBodyBones, float> guidanceBoneReceivedAt = new Dictionary<HumanBodyBones, float>();
+        private bool calibratedModelInput;
+        private float modelFrameInterval;
+
+        public void ConfigureCalibratedModelInput()
+        {
+            calibratedModelInput = true;
+            RootPositionSynchronize = true;
+            RootRotationSynchronize = false;
+            BonePositionSynchronize = false;
+            BoneRotationFilterEnable = false;
+            CutBonesEnable = false;
+        }
 
         public bool HasFreshGuidanceBone(HumanBodyBones bone, float timeoutSeconds)
         {
@@ -693,7 +705,7 @@ namespace EVMC4U
                 Animator filterAnimator = Model.GetComponent<Animator>() ??
                     Model.GetComponentInChildren<Animator>();
                 JointLimitFilter.Configure(filterAnimator);
-                JointLimitFilter.BeginFrame();
+                JointLimitFilter.BeginFrame(modelFrameInterval);
             }
 
             BoneSynchronizeByTable();
@@ -820,7 +832,10 @@ namespace EVMC4U
             else if (message.address == "/VMC/Ext/T"
                 && (message.values[0] is float))
             {
-                time = (float)message.values[0];
+                float receivedTime = (float)message.values[0];
+                if (calibratedModelInput)
+                    modelFrameInterval = time > 0f ? Mathf.Clamp(receivedTime - time, 0, 0.5f) : 0f;
+                time = receivedTime;
                 PacketCounterInFrame++; //フレーム中のパケットフレーム数を測定
                 return;
             }
@@ -916,7 +931,7 @@ namespace EVMC4U
                         RootPositionTransform.localPosition -= offset;
                     }
                 }
-                else
+                else if (!calibratedModelInput)
                 {
                     Model.transform.localScale = Vector3.one;
                 }

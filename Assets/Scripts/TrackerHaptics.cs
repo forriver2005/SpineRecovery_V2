@@ -652,7 +652,7 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
             automaticallyDiscoveredLocations.Add(binding.Key);
         }
 
-        DiscoveryStatus = $"已自动识别 {discovered.Count}/10 个已分配设备";
+        DiscoveryStatus = $"已自动识别 {discovered.Count} 个已分配设备";
         if (unassignedCount > 0)
         {
             DiscoveryStatus += $"，另有 {unassignedCount} 个设备未分配部位";

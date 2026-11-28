@@ -7,7 +7,7 @@ namespace BridgeWave
     public sealed class BridgeWaveHeightInput : MonoBehaviour
     {
         public const float QualifiedHeight = 1f;
-        public const int Port = 39539;
+        public const int Port = FiveImuVmcSession.Port;
         public const float CalibrationSeconds = 1.5f;
         public Animator patient;
         public AvatarMotionSource motion;
@@ -38,18 +38,19 @@ namespace BridgeWave
         {
             if (patient == null) return;
             patient.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-            var host = new GameObject("Bridge Wave VMC Input · UDP 39539");
+            var host = new GameObject("Bridge Wave VMC Input");
             host.transform.SetParent(transform, false);
             host.SetActive(false);
             var receiver = host.AddComponent<EVMC4U.ExternalReceiver>();
             var server = host.AddComponent<uOSC.uOscServer>();
             motion = host.AddComponent<AvatarMotionSource>();
             var bridge = host.AddComponent<VmcGameModeSourceBridge>();
-            server.port = Port; server.autoStart = true;
             receiver.Model = patient.gameObject;
             receiver.RootPositionSynchronize = receiver.RootRotationSynchronize = receiver.RootScaleOffsetSynchronize = false;
             receiver.BonePositionSynchronize = false;
             receiver.BonePositionFilterEnable = receiver.BoneRotationFilterEnable = false;
+            server.UseLoopbackInput(Port);
+            receiver.ConfigureCalibratedModelInput();
             motion.Configure(patient); bridge.Configure(receiver, motion);
             host.SetActive(true);
         }
@@ -103,6 +104,11 @@ namespace BridgeWave
             ResetSamples();
             calibrationHint = "请保持臀部放平，等待校准完成";
             Read();
+        }
+        internal void InvalidateCalibration()
+        {
+            CancelCalibration();
+            Calibrated = false;
         }
         public void CancelCalibration()
         {

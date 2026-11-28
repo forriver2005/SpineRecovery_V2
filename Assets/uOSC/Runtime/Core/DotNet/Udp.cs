@@ -34,16 +34,17 @@ public class Udp : uOSC.Udp
         get { return state_ != State.Stop; }
     }
 
-    public override void StartServer(int port)
+    public override void StartServer(int port, bool loopbackOnly)
     {
         Stop();
         state_ = State.Server;
 
         try
         {
-            endPoint_ = new IPEndPoint(IPAddress.IPv6Any, port);
-            udpClient_ = new UdpClient(AddressFamily.InterNetworkV6);
-            udpClient_.Client.SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.IPv6Only, 0);
+            endPoint_ = new IPEndPoint(loopbackOnly ? IPAddress.Loopback : IPAddress.IPv6Any, port);
+            udpClient_ = new UdpClient(endPoint_.AddressFamily);
+            if (!loopbackOnly)
+                udpClient_.Client.SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.IPv6Only, 0);
             udpClient_.Client.Bind(endPoint_);
         }
         catch (System.Exception e)
@@ -83,6 +84,8 @@ public class Udp : uOSC.Udp
 
         thread_.Stop();
         udpClient_.Close();
+        lock (lockObject_)
+            messageQueue_.Clear();
         state_ = State.Stop;
     }
 

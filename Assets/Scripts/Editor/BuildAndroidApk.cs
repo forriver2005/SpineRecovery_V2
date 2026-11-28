@@ -13,6 +13,9 @@ namespace SpineRecovery.Editor
     {
         public static void PerformBuild()
         {
+            if (!File.Exists("Assets/StreamingAssets/fiveimu-runtime-v7.tgz"))
+                throw new FileNotFoundException("Build the original five-IMU asset using Tools/FiveImu/README.md.");
+
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             // Install acceptance builds alongside the patient app without sharing its private data.

@@ -20,6 +20,7 @@ object UnifiedMobileBridge {
     private lateinit var loginGuard: AccountLoginGuard
     private lateinit var routineStore: RoutineQuestionnaireStore
     private lateinit var routine: RoutineQuestionnaireCoordinator
+    private lateinit var liveTraining: LiveTrainingPublisher
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val identityGeneration = AtomicInteger()
     private val main = Handler(Looper.getMainLooper())
@@ -35,6 +36,7 @@ object UnifiedMobileBridge {
         loginGuard.recoverPendingDeletions()
         routineStore = RoutineQuestionnaireStore(context)
         routine = RoutineQuestionnaireCoordinator(routineStore)
+        liveTraining = LiveTrainingPublisher(context, scope)
         foreground()
     }
 
@@ -122,7 +124,13 @@ object UnifiedMobileBridge {
         }
     }
 
-    @JvmStatic fun logout() { identityGeneration.incrementAndGet(); users.saveActiveAccountId(null) }
+    @JvmStatic fun logout() { identityGeneration.incrementAndGet(); users.saveActiveAccountId(null); main.post { liveTraining.stop() } }
+
+    @JvmStatic fun publishTrainingProgress(account: String, raw: String) {
+        main.post {
+            if (users.activeAccountId() == account) liveTraining.publish(account, raw)
+        }
+    }
 
     @JvmStatic fun openLegacyImport(account: String) {
         require(users.activeAccountId() == account) { "请先登录要导入的账号" }

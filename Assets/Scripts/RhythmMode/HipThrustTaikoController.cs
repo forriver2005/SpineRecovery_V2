@@ -87,6 +87,27 @@ public sealed class HipThrustTaikoController : MonoBehaviour
 
     public bool IsRunning => running;
     public bool IsPaused => paused;
+    public int LiveCompletedRepetitions
+    {
+        get
+        {
+            if (hold30Timeline != null) return CompletedDemonstrations;
+            int completed = 0;
+            foreach (var repetition in recordedRepetitions) if (elapsed >= repetition.end) completed++;
+            return completed;
+        }
+    }
+    public int LiveHoldRemaining
+    {
+        get
+        {
+            if (!running) return 0;
+            foreach (var beat in beats)
+                if (elapsed >= beat.upTime && elapsed < beat.holdEndTime)
+                    return Mathf.CeilToInt((float)(beat.holdEndTime - elapsed));
+            return 0;
+        }
+    }
     public double Elapsed => elapsed;
     public float SourceTime => SourceTimeAt(elapsed);
     public float ExtraRecordedHoldSeconds { get; set; }

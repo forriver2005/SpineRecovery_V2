@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 
 namespace SpineRecovery.App
 {
-    public sealed class TrainingSessionService : MonoBehaviour
+    public sealed partial class TrainingSessionService : MonoBehaviour
     {
         [Serializable]
         private sealed class SavedSession
@@ -135,6 +135,7 @@ namespace SpineRecovery.App
 
         public void ClearCurrentPlan()
         {
+            EndLiveProgress();
             CurrentPlan = null;
             CurrentResult = null;
             actionOffset = 0;
@@ -177,6 +178,7 @@ namespace SpineRecovery.App
             CurrentPlan = plan;
             CurrentResult = null;
             SaveCheckpoint(SpineFlowTrainingSession.CaptureUnifiedResult());
+            BeginLiveProgress();
             TrainingStarted?.Invoke(plan);
             ScreenOrientationService.SetLandscape();
             SceneManager.LoadScene(plan.targetScene, LoadSceneMode.Single);
@@ -198,6 +200,7 @@ namespace SpineRecovery.App
             CurrentResult = null;
             ReplaySessionContext.Clear();
             SaveCheckpoint(SpineFlowTrainingSession.CaptureUnifiedResult());
+            BeginLiveProgress();
             TrainingStarted?.Invoke(plan);
             ScreenOrientationService.SetLandscape();
             SceneManager.LoadScene(plan.targetScene);

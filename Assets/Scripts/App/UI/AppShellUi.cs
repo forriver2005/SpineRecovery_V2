@@ -35,6 +35,7 @@ namespace SpineRecovery.App
         private Text trainingMenuMessage;
         private EventSystem appEventSystem;
         private Button trackingCompleteButton;
+        private bool waitingForQuickCalibration;
         private Button adminImuCommitButton;
         private RectTransform adminImuBindingContent;
         private Text trackingStatusTitle;
@@ -428,6 +429,19 @@ namespace SpineRecovery.App
         private void OnApplicationFocus(bool focused)
         {
             if (!focused) return;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (waitingForQuickCalibration)
+            {
+                using (var calibration = new AndroidJavaClass("com.metaspine.training.SupineCalibrationActivity"))
+                {
+                    bool completed = calibration.GetStatic<bool>("completed");
+                    trackingCompleteButton.interactable = completed;
+                    trackingStatusTitle.text = completed ? "卧姿校准已完成" : "校准未完成";
+                    trackingMessage.text = completed ? "可点击下方按钮继续" : "请重新打开快速校准";
+                }
+                waitingForQuickCalibration = false;
+            }
+#endif
             if (adminImuBindingContent != null && adminImuBindingContent.gameObject.activeInHierarchy) RefreshAdminImuBindingPage();
             RefreshTrainingPreparationStatus();
             if (!NativeMobileService.Available || bootstrap?.State?.Session == null) return;
@@ -917,7 +931,7 @@ namespace SpineRecovery.App
             QuestionnaireUi.Label(steps, "校准步骤", 20, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 20f, 18f, 310f, 34f);
             AddCalibrationStep(steps, 1, "连接并佩戴追踪器", "更换设备时先重新匹配传感器", 72f);
-            AddCalibrationStep(steps, 2, "打开快速校准", "按提示完成校准", 151f);
+            AddCalibrationStep(steps, 2, "打开快速校准", "点击下一步，听语音完成两个卧姿", 151f);
             AddCalibrationStep(steps, 3, "返回此页确认", "完成后点击下方按钮继续", 230f);
 
             RectTransform footer = QuestionnaireUi.Footer(root, 212f);
@@ -953,7 +967,8 @@ namespace SpineRecovery.App
                 trackingMessage.text = error;
                 return;
             }
-            trackingCompleteButton.interactable = true;
+            waitingForQuickCalibration = true;
+            trackingCompleteButton.interactable = false;
             trackingStatusTitle.text = "快速校准已打开";
             trackingMessage.text = "完成后返回此页面确认";
         }

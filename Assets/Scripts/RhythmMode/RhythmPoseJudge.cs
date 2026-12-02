@@ -58,8 +58,15 @@ public sealed class RhythmPoseJudge : MonoBehaviour
         }
         // The note owns its extension pose throughout the arrival window. The
         // live coach may already be returning or starting the opposite pair.
-        return reference.TryEndpoint(poseScorer,target,out float progress,out poseScore)&&
-            progress>=GameDifficultyPolicy.MinimumExtension(Difficulty,target)&&poseScore>=SuccessThreshold;
+        return MeetsEndpoint(poseScorer,reference,target,Difficulty,out poseScore);
+    }
+
+    public static bool MeetsEndpoint(DeadBugGamingPoseScorer scorer,RhythmMovementRange reference,
+        RhythmBodyTarget target,string difficulty,out float score)
+    {
+        score=0;
+        return reference!=null&&reference.TryEndpoint(scorer,target,out float progress,out score)&&
+            progress>=GameDifficultyPolicy.MinimumExtension(difficulty,target)&&score>=GameDifficultyPolicy.HitThreshold(difficulty);
     }
 
     public float GetScore(RhythmBodyTarget target)

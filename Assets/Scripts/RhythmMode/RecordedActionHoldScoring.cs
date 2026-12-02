@@ -145,6 +145,15 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
         else if(!Accepted)continuous=0;
     }
     public void BreakContinuity(){continuous=confirm=0;Accepted=false;}
+    // The trail uses the exact per-limb endpoint HIT rule of the repetition game.
+    // Hold-dose scoring remains the existing whole-pose rule above.
+    public bool TryLimbHit(RhythmBodyTarget target,out float score)
+    {
+        score=0;
+        return IsLimbAction&&Ready&&Measured&&calibration.IsCalibrated&&calibration.HasCurrentUserInput&&
+            (target==FirstTarget||target==SecondTarget)&&
+            RhythmPoseJudge.MeetsEndpoint(calibration,range,target,difficulty,out score);
+    }
     public void Stop(){crunch?.CancelSession();cat?.CancelSession();Accepted=false;}
     void OnDisable()=>Stop();
     static string TargetName(RhythmBodyTarget target)=>target==RhythmBodyTarget.LeftHand?"左手":target==RhythmBodyTarget.RightHand?"右手":target==RhythmBodyTarget.LeftFoot?"左腿":"右腿";

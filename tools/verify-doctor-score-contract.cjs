@@ -1,4 +1,4 @@
-// Run: node tools/verify-doctor-score-contract.cjs <MetaSpineDoctor checkout> <Unity score-delivery output>
+// Run: node tools/verify-doctor-score-contract.cjs <MetaSpineDoctor checkout> <Unity score-delivery output> [expected mode count]
 // Uses the doctor's actual backend validator and frontend parsers. Does not upload data.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -57,7 +57,9 @@ async function main() {
     }
     results.push({ name, score: mode.score, status: mode.status, backend: 'accepted', doctorDisplay: parsed.itemResults[0].modeResults[1].score });
   }
-  assert.equal(results.length, 19, 'Expected all 16 games and missing/preview/zero cases');
+  const expected = process.argv[4] === undefined ? 19 : Number(process.argv[4]);
+  assert.ok(Number.isInteger(expected) && expected >= 1, 'Expected mode count must be a positive integer');
+  assert.equal(results.length, expected, 'Expected all games and missing/preview/zero cases');
   const template = structuredClone(fixture);
   template.itemResults[0].modeResults[1].score = 101;
   assert.throws(() => validateResult(template));

@@ -13,8 +13,8 @@ public static class AllGamePrescriptionFlowVerification
 {
     const string Flag="AllGamePrescriptionFlowVerification",Output="output/all-game-prescriptions/";
     const BindingFlags P=BindingFlags.Instance|BindingFlags.NonPublic;
-    static readonly string[] AllKeys={"birddog","birddog_hold30","deadbug","deadbug_hold30","hipthrust","hipthrust_hold30","sidebridge","sidebridge_hold30","rightsidebridge","rightsidebridge_hold30","crunch","crunch_hold30","lying_cat","lyingcat_hold30","hipthrust_taiko","hipthrust_curve"};
-    static string[] Keys => SessionState.GetBool("FieldRegression",false)
+    static readonly string[] AllKeys={"birddog","birddog_hold30","deadbug","deadbug_hold30","hipthrust","hipthrust_hold30","sidebridge","sidebridge_hold30","rightsidebridge","rightsidebridge_hold30","crunch","crunch_hold30","lying_cat","lyingcat_hold30","hipthrust_taiko","hipthrust_curve","birddog_star_hold","deadbug_star_hold"};
+    static string[] Keys => SessionState.GetBool("StarHoldsRegression",false)?new[]{"birddog_star_hold","deadbug_star_hold"}:SessionState.GetBool("FieldRegression",false)
         ? new[]{"crunch","crunch_hold30","lyingcat_hold30","birddog_hold30","deadbug_hold30","hipthrust_hold30","hipthrust_curve"}:AllKeys;
     static GameWorkoutScene entry;static Animator patient,coach;static AvatarMotionSource input;
     static HumanPoseHandler from,to;
@@ -24,8 +24,9 @@ public static class AllGamePrescriptionFlowVerification
     static string runtimeException;
     static AllGamePrescriptionFlowVerification(){if(SessionState.GetBool(Flag,false)){EditorApplication.update+=Tick;Application.logMessageReceived+=ObserveLog;}}
     [MenuItem("Tools/Training/Verify All Prescriptions and Workouts")]
-    public static void Run(){SessionState.SetBool("FieldRegression",false);StartRun();}
-    public static void RunFieldRegression(){SessionState.SetBool("FieldRegression",true);StartRun();}
+    public static void Run(){SessionState.SetBool("StarHoldsRegression",false);SessionState.SetBool("FieldRegression",false);StartRun();}
+    public static void RunFieldRegression(){SessionState.SetBool("StarHoldsRegression",false);SessionState.SetBool("FieldRegression",true);StartRun();}
+    public static void RunStarHolds(){SessionState.SetBool("StarHoldsRegression",true);SessionState.SetBool("FieldRegression",false);StartRun();}
     static void StartRun()
     {
         Directory.CreateDirectory(Output);File.WriteAllText(Output+"verification.txt",$"{Keys.Length} training scenes: public JSON doses and real UI/executor. Synthetic calibrated patient; no hardware/network doctor delivery claim. Playback speed=4, countdown=5 game seconds, workout rests=30 real seconds.\n");
@@ -174,6 +175,7 @@ public static class AllGamePrescriptionFlowVerification
         {
             var actions=Keys.Select((key,i)=>new GameWorkoutAction{action=key,difficulty=i%3==0?"simple":i%3==1?"standard":"hard",sets=i==1?2:1,reps=1,holdSeconds=GameWorkoutPlan.IsTimedHold(key)?2+i%3:0}).ToArray();
             string json=JsonUtility.ToJson(new GameWorkoutPlan{actions=actions},true);File.WriteAllText(Output+"mixed-workout.json",json);
+            session.Finished-=CountFinalSet;session.Finished+=CountFinalSet;
             Check(session.SetPlanJson(json,out string error),error);Check(session.StartPlan(out error),error);Time.timeScale=4;stage=11;lastAction=lastSet=-1;completionSeen=false;restBegan=0;return;
         }
         if(session.IsComplete)
@@ -197,12 +199,11 @@ public static class AllGamePrescriptionFlowVerification
         {
             if(restBegan>0)Check(EditorApplication.timeSinceStartup-restBegan>=29.8,"30-second rest ended early");
             lastAction=session.ActionIndex;lastSet=session.CompletedSets;action=session.Plan.actions[lastAction];completionSeen=false;CheckDose();
-            // Count the final naturally completed set when the executor raises Finished.
-            if(lastAction==Keys.Length-1)entry.bridgeWave.Completed+=()=>{completedSets++;};
         }
     }
+    static void CountFinalSet()=>completedSets++;
     static object Get(object o,string n)=>o.GetType().GetField(n,P).GetValue(o);
     static void Set(object o,string n,object v)=>o.GetType().GetField(n,P).SetValue(o,v);
     static void DisposeHandlers(){from?.Dispose();to?.Dispose();from=to=null;}
-    static void Finish(int code){SessionState.SetBool(Flag,false);EditorApplication.update-=Tick;DisposeHandlers();Time.timeScale=1;if(Application.isBatchMode)EditorApplication.Exit(code);else EditorApplication.isPlaying=false;}
+    static void Finish(int code){SessionState.SetBool(Flag,false);EditorApplication.update-=Tick;GameWorkoutSession.Instance.Finished-=CountFinalSet;DisposeHandlers();Time.timeScale=1;if(Application.isBatchMode)EditorApplication.Exit(code);else EditorApplication.isPlaying=false;}
 }

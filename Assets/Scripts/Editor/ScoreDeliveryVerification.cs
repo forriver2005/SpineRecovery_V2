@@ -65,7 +65,7 @@ public static class ScoreDeliveryVerification
             score.Reset(FinalTrainingScore.Mode.TimedHold,new[]{new FinalTrainingScore.Plan(3,1,1,1)});
             Check(snapshot.Score==saved,"Export retained a mutable source reference");
             index++;
-            if(index==GameTestMenu.Scenes.Length){Log("PASS all 16 scene bindings and lifecycle cases; checks="+checks);Finish(0);}
+            if(index==GameTestMenu.Scenes.Length){Log("PASS all "+GameTestMenu.Scenes.Length+" scene bindings and lifecycle cases; checks="+checks);Finish(0);}
             else SceneManager.LoadScene(GameTestMenu.Scenes[index]);
         }
         catch(Exception e){Log("FAIL "+e);Finish(1);}

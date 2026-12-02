@@ -1,0 +1,18 @@
+{
+    "actions": [
+        {
+            "action": "birddog_star_hold",
+            "difficulty": "simple",
+            "sets": 1,
+            "reps": 1,
+            "holdSeconds": 2.0
+        },
+        {
+            "action": "deadbug_star_hold",
+            "difficulty": "standard",
+            "sets": 2,
+            "reps": 1,
+            "holdSeconds": 3.0
+        }
+    ]
+}

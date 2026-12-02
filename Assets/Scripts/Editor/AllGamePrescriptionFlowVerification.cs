@@ -90,7 +90,7 @@ public static class AllGamePrescriptionFlowVerification
             if(stage==3)
             {
                 Check(EditorApplication.timeSinceStartup-started<110,"Game never naturally completed: "+Keys[index]);
-                if(!ResultVisible())return;
+                if(!ResultVisible()||!entry.FinalScore.Finished)return;
                 Time.timeScale=1;Check(!Running(),"Result shown while running");Check(!Music().isPlaying,"Music continued on result: "+Keys[index]);CheckCompletedDose();
                 Log("PASS standalone "+Keys[index]+$": JSON sets=2, per-run reps={action.reps}, hold={action.holdSeconds}; sensor gate, actual 5s countdown, pause, natural completion, shared result.");
                 ResultPanel().ReturnButton.onClick.Invoke();Check(entry.IsMenuVisible&&!ResultVisible(),"Result return failed");
@@ -155,6 +155,12 @@ public static class AllGamePrescriptionFlowVerification
     }
     static void CheckCompletedDose()
     {
+        if(entry.FinalScore.Finished)
+        {
+            var published=SpineFlowTrainingSession.LastGameResult;
+            Check(published!=null&&published.Action==entry.actionId,"Natural completion did not export this action");
+            Check(published.Available==entry.FinalScore.CanPublish&&published.Score==(entry.FinalScore.CanPublish?(int?)entry.FinalScore.Score:null),"Natural completion export differs from final score");
+        }
         if(entry.taiko!=null)Check(entry.taiko.CompletedDemonstrations==action.reps||entry.taiko.Hold30Timeline==null,"Ring actual count wrong");
         else if(entry.taikoNightAction!=null)Check(entry.taikoNightAction.CompletedRepetitions==action.reps,"Taiko completed wrong count");
         else if(entry.bridgeWave==null)Check(entry.coach.AssessmentDurations.Length==action.reps,"Limb prescribed reps rounded to loop count");

@@ -79,7 +79,8 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
                     Sample(cycle.liftStartFrame+sample*timeline.sourceClip.frameRate/sampleRate);
                     bool valid=SideBridgePoseGeometry.TryMeasure(measured,rightSupport,out var pose)&&SideBridgePoseGeometry.HasStableSupport(pose,top,rightSupport);
                     if(valid)referenceSignal.Sample(geometry.RawProgress(pose),geometry.TopLift-geometry.RestLift,1f/sampleRate);
-                    referenceRule.Step(referenceSignal.Progress,valid?geometry.Quality(pose,top,referenceRule.QualityTolerance):0,1f/sampleRate,valid,-1,valid,Mathf.Abs(referenceSignal.LiftSpeed)<=referenceRule.StableSpeed);
+                    double frame=cycle.liftStartFrame+sample*timeline.sourceClip.frameRate/(double)sampleRate;
+                    referenceRule.Step(referenceSignal.Progress,valid?geometry.Quality(pose,top,referenceRule.QualityTolerance):0,1f/sampleRate,valid,-1,valid,Mathf.Abs(referenceSignal.LiftSpeed)<=referenceRule.StableSpeed,true,frame>=cycle.holdStartFrame,frame>=cycle.lowerStartFrame);
                 }
                 achievable=Mathf.Min(achievable,referenceRule.RoundValidHoldSeconds);
             }
@@ -167,13 +168,17 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
         if(activeRepetition<0||transport==null||Geometry==null)
         {Rule.Step(0,0,deltaTime,false,0);return;}
         float eligible=-1;
-        if(Rule.RequiresContinuousHold&&transport.Hold30Timeline!=null)
+        bool allowHoldEntry=true,allowCompletion=true;
+        var repetitions=transport.AssessmentRepetitions();
+        if(repetitions!=null&&activeRepetition<repetitions.Length)
         {
-            var rep=transport.Hold30Timeline.Repetitions[activeRepetition];
+            var rep=repetitions[activeRepetition];
+            allowHoldEntry=transport.Elapsed>=rep.top;
+            allowCompletion=transport.Elapsed>=rep.lower;
             // Raised time before/after the instructed hold cannot fill its 30-second goal.
-            eligible=(float)System.Math.Max(0,System.Math.Min(transport.Elapsed,rep.lower)-System.Math.Max(transport.Elapsed-deltaTime,rep.top));
+            if(Rule.RequiresContinuousHold)eligible=(float)System.Math.Max(0,System.Math.Min(transport.Elapsed,rep.lower)-System.Math.Max(transport.Elapsed-deltaTime,rep.top));
         }
-        Rule.Step(progress,HighAmplitudeReady?quality:0,deltaTime,valid,eligible,SupportReady,Stable,PostureReady);
+        Rule.Step(progress,HighAmplitudeReady?quality:0,deltaTime,valid,eligible,SupportReady,Stable,PostureReady,allowHoldEntry,allowCompletion);
     }
 
     public bool Matches(Animator user,Animator coach)

@@ -23,6 +23,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public TMP_FontAsset font;
     public DeadBugStartMenuController Menu => menu;
     public DeadBugGamingPoseScorer Scorer => scorer;
+    public FinalTrainingScore FinalScore => bridgeWave!=null?bridgeWave.FinalScore:taikoNightAction!=null?taikoNightAction.FinalScore:GetComponent<GameTrainingAssessment>()?.FinalScore;
     public bool IsPlaying { get; private set; }
     public bool IsMenuVisible => taikoNightAction != null ? taikoNightAction.IsMenuVisible : menu.IsTrainingMenuVisible;
     public bool CanStartTraining
@@ -78,6 +79,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
 
     private void OnDestroy()
     {
+        SpineFlowTrainingSession.ReleaseFinalGameTraining(FinalScore);
         if (menu != null) { menu.TrainingStarted -= OnStarted; menu.TrainingStartAllowed = null; menu.ExternalTrainingStart = null; }
         if (bridgeWave != null) bridgeWave.Completed -= OnCompleted;
         else if (taiko != null) taiko.Completed -= OnCompleted;
@@ -87,7 +89,11 @@ public sealed class GameWorkoutScene : MonoBehaviour
         if (uiRoot != null) Destroy(uiRoot);
     }
 
-    private void OnStarted() { IsPlaying = true; session.OnSetStarted(this); Refresh(); }
+    private void OnStarted()
+    {
+        SpineFlowTrainingSession.BeginFinalGameTraining(FinalScore,actionId,menu.SelectedDifficultyKey,IsCalibrationBypassed);
+        IsPlaying = true; session.OnSetStarted(this); Refresh();
+    }
     private void OnCompleted() { IsPlaying = false; session.OnSetCompleted(this); Refresh(); }
     private void Update()
     {
@@ -144,6 +150,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
 
     public void StopTraining()
     {
+        SpineFlowTrainingSession.ReleaseFinalGameTraining(FinalScore);
         IsPlaying = false;
         if (bridgeWave != null) bridgeWave.ReturnToSetup();
         if (countdown != null) countdown.CancelCountdown();

@@ -1,0 +1,127 @@
+HipThrust_RingBridge_NewScoring follow: final=100.00, target=100.00, process=100.00, return=100.00, validHold=0.000/11.400, coverage=1.000, publish=True
+  rep 1: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 3: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 4: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.400
+  rep 5: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 6: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 7: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 8: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.400
+HipThrust_RingBridge_NewScoring delay_350ms: final=100.00, target=100.00, process=100.00, return=100.00, validHold=0.000/11.400, coverage=1.000, publish=True
+  rep 1: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 3: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 4: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.400
+  rep 5: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 6: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 7: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 8: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.400
+HipThrust_RingBridge_NewScoring delay_500ms: final=99.99, target=99.99, process=100.00, return=100.00, validHold=0.000/11.400, coverage=1.000, publish=True
+  rep 1: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 3: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 4: score=99.96 movement=True targetReached=True returned=True hold=0.000/1.400
+  rep 5: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 6: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 7: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 8: score=99.96 movement=True targetReached=True returned=True hold=0.000/1.400
+HipThrust_RingBridge_NewScoring jitter_3deg: final=100.00, target=100.00, process=100.00, return=100.00, validHold=0.000/11.400, coverage=1.000, publish=True
+  rep 1: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 3: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 4: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.400
+  rep 5: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 6: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 7: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 8: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.400
+HipThrust_RingBridge_NewScoring jitter_5deg: final=99.99, target=99.99, process=99.99, return=100.00, validHold=0.000/11.400, coverage=1.000, publish=True
+  rep 1: score=99.99 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 3: score=99.99 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 4: score=99.96 movement=True targetReached=True returned=True hold=0.000/1.400
+  rep 5: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 6: score=100.00 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 7: score=99.99 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 8: score=99.97 movement=True targetReached=True returned=True hold=0.000/1.400
+HipThrust_RingBridge_NewScoring spike_100ms_mid: final=94.37, target=92.96, process=100.00, return=100.00, validHold=0.000/11.400, coverage=1.000, publish=True
+  rep 1: score=94.15 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 2: score=94.15 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 3: score=94.89 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 4: score=94.29 movement=True targetReached=True returned=True hold=0.000/1.400
+  rep 5: score=94.15 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 6: score=94.15 movement=True targetReached=True returned=True hold=0.000/1.367
+  rep 7: score=94.89 movement=True targetReached=True returned=True hold=0.000/1.567
+  rep 8: score=94.29 movement=True targetReached=True returned=True hold=0.000/1.400
+SideBridge_RingBridge_Dynamic follow: final=100.00, target=100.00, process=100.00, return=100.00, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=100.00 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=100.00 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridge_RingBridge_Dynamic delay_350ms: final=98.47, target=99.34, process=100.00, return=93.33, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=97.00 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=98.41 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridge_RingBridge_Dynamic delay_500ms: final=92.66, target=98.34, process=99.86, return=60.00, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=87.12 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=90.87 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridge_RingBridge_Dynamic jitter_3deg: final=99.99, target=100.00, process=99.82, return=100.00, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=100.00 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=99.97 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=100.00 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridge_RingBridge_Dynamic jitter_5deg: final=99.93, target=100.00, process=98.66, return=100.00, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=99.98 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=99.85 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=99.97 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridge_RingBridge_Dynamic spike_100ms_mid: final=98.51, target=98.13, process=100.00, return=100.00, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=98.88 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=98.22 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=98.41 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridgeRight_RingBridge_Dynamic follow: final=100.00, target=100.00, process=100.00, return=100.00, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=100.00 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=100.00 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridgeRight_RingBridge_Dynamic delay_350ms: final=98.65, target=99.56, process=100.00, return=93.33, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=97.00 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=98.94 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridgeRight_RingBridge_Dynamic delay_500ms: final=92.79, target=98.49, process=99.82, return=60.00, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=87.50 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=100.00 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=90.86 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridgeRight_RingBridge_Dynamic jitter_3deg: final=100.00, target=100.00, process=99.95, return=100.00, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=100.00 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=99.99 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=100.00 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridgeRight_RingBridge_Dynamic jitter_5deg: final=98.86, target=99.56, process=97.57, return=95.56, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=99.89 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=97.80 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=98.88 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridgeRight_RingBridge_Dynamic spike_100ms_mid: final=98.51, target=98.13, process=100.00, return=100.00, validHold=0.000/16.700, coverage=1.000, publish=True
+  rep 1: score=98.88 movement=True targetReached=True returned=True hold=0.000/7.167
+  rep 2: score=98.22 movement=True targetReached=True returned=True hold=0.000/4.500
+  rep 3: score=98.41 movement=True targetReached=True returned=True hold=0.000/5.033
+SideBridgeRight_RingBridge_Hold30 follow: final=100.00, target=0.00, process=0.00, return=0.00, validHold=90.000/90.000, coverage=1.000, publish=True
+  rep 1: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+  rep 2: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+  rep 3: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+SideBridgeRight_RingBridge_Hold30 delay_350ms: final=99.96, target=0.00, process=0.00, return=0.00, validHold=89.967/90.000, coverage=1.000, publish=True
+  rep 1: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+  rep 2: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+  rep 3: score=0.00 movement=False targetReached=False returned=False hold=29.967/30.000
+SideBridgeRight_RingBridge_Hold30 delay_500ms: final=99.81, target=0.00, process=0.00, return=0.00, validHold=89.833/90.000, coverage=1.000, publish=True
+  rep 1: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+  rep 2: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+  rep 3: score=0.00 movement=False targetReached=False returned=False hold=29.833/30.000
+SideBridgeRight_RingBridge_Hold30 jitter_3deg: final=100.00, target=0.00, process=0.00, return=0.00, validHold=90.000/90.000, coverage=1.000, publish=True
+  rep 1: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+  rep 2: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+  rep 3: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+SideBridgeRight_RingBridge_Hold30 jitter_5deg: final=100.00, target=0.00, process=0.00, return=0.00, validHold=90.000/90.000, coverage=1.000, publish=True
+  rep 1: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+  rep 2: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+  rep 3: score=0.00 movement=False targetReached=False returned=False hold=30.000/30.000
+SideBridgeRight_RingBridge_Hold30 spike_100ms_mid: final=99.67, target=0.00, process=0.00, return=0.00, validHold=89.700/90.000, coverage=1.000, publish=True
+  rep 1: score=0.00 movement=False targetReached=False returned=False hold=29.900/30.000
+  rep 2: score=0.00 movement=False targetReached=False returned=False hold=29.900/30.000
+  rep 3: score=0.00 movement=False targetReached=False returned=False hold=29.900/30.000
+Audit completed.

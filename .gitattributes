@@ -11,4 +11,6 @@
 *.asset text eol=lf
 *.prefab text eol=lf
 *.unity text eol=lf
+# Unified patches contain significant leading context spaces and blank context lines.
+NativeAndroid/slimevr-patches/*.patch text eol=lf -whitespace
 

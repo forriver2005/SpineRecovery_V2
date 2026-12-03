@@ -278,6 +278,7 @@ object UnifiedMobileBridge {
                         BoundPatientIdentity(identity.getString("displayName"), identity.getString("idCardMasked"), identity.getString("doctorUsername"))))
                 }
                 users.saveActiveAccountId(account)
+                if (!patientId.isNullOrBlank()) sync.resumeAfterCredentialsUpdate(syncable(users.loadUser(account)))
                 watchAccount(account, token)
                 foreground()
                 return JSONObject(load(account))

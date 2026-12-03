@@ -101,6 +101,7 @@ namespace SpineRecovery.App
         {
             actionOffset++;
             SpineFlowTrainingSession.AdvanceUnifiedPrescription(actionOffset);
+            PublishCurrentLiveProgress();
             return CurrentStep.sceneName;
         }
 
@@ -235,6 +236,7 @@ namespace SpineRecovery.App
         {
             if (!IsV2Prescription || !SpineFlowTrainingSession.CurrentPrescriptionGameCompleted || HasNextStepInItem || openingSurvey) return false;
             openingSurvey = true;
+            PublishCurrentLiveProgress();
             SaveCheckpoint(SpineFlowTrainingSession.CaptureUnifiedResult());
             CurrentResult.feedbackPending = true;
             Persist();

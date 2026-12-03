@@ -21,6 +21,7 @@ object UnifiedMobileBridge {
     private lateinit var routineStore: RoutineQuestionnaireStore
     private lateinit var routine: RoutineQuestionnaireCoordinator
     private lateinit var liveTraining: LiveTrainingPublisher
+    private lateinit var imuSync: ImuSync
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val identityGeneration = AtomicInteger()
     private val main = Handler(Looper.getMainLooper())
@@ -37,6 +38,7 @@ object UnifiedMobileBridge {
         routineStore = RoutineQuestionnaireStore(context)
         routine = RoutineQuestionnaireCoordinator(routineStore)
         liveTraining = LiveTrainingPublisher(context, scope)
+        imuSync = ImuSync(context, scope) { users.activeAccountId() }
         foreground()
     }
 
@@ -121,14 +123,19 @@ object UnifiedMobileBridge {
         main.post {
             users.activeAccountId()?.let { sync.onUserChanged(syncable(users.loadUser(it)), immediate = true) }
             sync.onForeground()
+            imuSync.wake()
         }
     }
 
-    @JvmStatic fun logout() { identityGeneration.incrementAndGet(); users.saveActiveAccountId(null); main.post { liveTraining.stop() } }
+    @JvmStatic fun logout() { identityGeneration.incrementAndGet(); users.saveActiveAccountId(null); main.post { liveTraining.stop(); imuSync.stop() } }
 
     @JvmStatic fun publishTrainingProgress(account: String, raw: String) {
         main.post {
-            if (users.activeAccountId() == account) liveTraining.publish(account, raw)
+            if (users.activeAccountId() == account) {
+                liveTraining.publish(account, raw)
+                try { imuSync.update(account,raw) }
+                catch (error:Exception) { android.util.Log.e("RawImu","原始传感器采集不可用",error) }
+            }
         }
     }
 

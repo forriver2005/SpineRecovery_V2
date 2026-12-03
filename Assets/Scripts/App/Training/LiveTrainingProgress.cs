@@ -11,6 +11,7 @@ namespace SpineRecovery.App
         public long sequence, prescriptionItemId;
         public int itemIndex, itemCount, stepIndex, stepCount, setIndex, setCount;
         public int completedReps, targetReps, holdRemaining, elapsedSeconds;
+        public bool itemCompleted;
     }
 
     public sealed partial class TrainingSessionService
@@ -30,6 +31,14 @@ namespace SpineRecovery.App
             nextLiveSample = 0;
             terminalRetryUntil = 0;
             lastLiveProgress = null;
+            PublishCurrentLiveProgress();
+        }
+
+        private void PublishCurrentLiveProgress()
+        {
+            if (!liveSession || CurrentPlan == null) return;
+            lastLiveProgress = CaptureLiveProgress();
+            PublishLiveProgress(CurrentPlan.accountId, lastLiveProgress);
         }
 
         private void LateUpdate()
@@ -90,7 +99,10 @@ namespace SpineRecovery.App
             // During transitions, never attach the previous action's counters to the next item.
             if (scene.name == step.sceneName) LiveTrainingSceneProgress.Read(value);
             if (SpineFlowTrainingSession.CurrentPrescriptionGameCompleted && value.mode == "game")
-            { value.completedReps = value.targetReps; value.state = "resting"; }
+            {
+                value.completedReps = value.targetReps; value.state = "resting";
+                value.itemCompleted = !HasNextStepInItem;
+            }
             if (value.mode == "coach" && SpineFlowTrainingSession.CurrentPrescriptionCoachReady)
                 value.state = "resting";
             if (openingSurvey) value.state = "feedback";

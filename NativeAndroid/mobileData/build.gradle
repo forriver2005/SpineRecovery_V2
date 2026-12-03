@@ -13,6 +13,7 @@ android {
     namespace 'com.metaspine.mobile.unified'
     compileSdk 36
     defaultConfig {
+        consumerProguardFiles 'consumer-rules.pro'
         minSdk 29
         buildConfigField 'String', 'LOCAL_DISCOVERY_SERVICE_ID', '"hospital-a"'
         buildConfigField 'String', 'LOCAL_DISCOVERY_HOSPITAL_KEY', '"hospital-a"'

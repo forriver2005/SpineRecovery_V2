@@ -260,6 +260,7 @@ namespace SpineRecovery.App
                 nativeBusy = false;
                 loginGeneration++;
                 NativeMobileService.Call("logout");
+                if (loginMessage != null) loginMessage.text = NativeMobileService.SessionMessage ?? "";
             }
         }
 
@@ -826,6 +827,7 @@ namespace SpineRecovery.App
 
         private void HandleRegisterClicked()
         {
+            if (nativeBusy) return;
             if (registerAccountInput == null || registerPasswordInput == null || registerConfirmInput == null) return;
             if (string.IsNullOrWhiteSpace(registerAccountInput.text) || string.IsNullOrWhiteSpace(registerPasswordInput.text))
             {
@@ -839,6 +841,20 @@ namespace SpineRecovery.App
                 bootstrap.Router.Navigate(AppRoute.Login);
                 return;
             }
+            if (NativeMobileService.Available)
+            {
+                nativeBusy = true;
+                int generation = ++loginGeneration;
+                NativeMobileService.Instance.Request("register", new NativeRequest
+                { accountId = registerAccountInput.text, password = registerPasswordInput.text }, reply =>
+                {
+                    nativeBusy = false;
+                    if (generation != loginGeneration) return;
+                    if (!reply.ok) { loginMessage.text = reply.error; bootstrap.Router.Navigate(AppRoute.Login); return; }
+                    CompleteRegistration(JsonUtility.FromJson<UserSession>(reply.dataJson));
+                });
+                return;
+            }
             AccountRegistrationResult result = bootstrap.Users.TryRegister(registerAccountInput.text, registerPasswordInput.text, out UserSession session);
             if (result != AccountRegistrationResult.Success)
             {
@@ -847,6 +863,11 @@ namespace SpineRecovery.App
                 bootstrap.Router.Navigate(AppRoute.Login);
                 return;
             }
+            CompleteRegistration(session);
+        }
+
+        private void CompleteRegistration(UserSession session)
+        {
             bootstrap.State.SetSession(session);
             bootstrap.Training.RestoreForCurrentUser();
             activationCodeInput.text = "";
@@ -1060,6 +1081,11 @@ namespace SpineRecovery.App
 
         private void HandleAuthenticated(UserSession session)
         {
+            if (NativeMobileService.Available && !session.profile.activationBound)
+            {
+                CompleteRegistration(session);
+                return;
+            }
             bootstrap.State.SetSession(session);
             RefreshHomeSummary();
             if (session.IsReturningUser)

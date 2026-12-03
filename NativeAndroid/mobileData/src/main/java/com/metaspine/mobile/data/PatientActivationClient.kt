@@ -79,8 +79,8 @@ object PatientActivationClient {
         request("POST", PREVIEW_PATH, buildPreviewBody(activationCode, installationId))
             .mapCatching(::parsePreview)
 
-    suspend fun redeem(body: JSONObject): Result<ActivationRedeemResult> =
-        request("POST", REDEEM_PATH, body).mapCatching(::parseRedeem)
+    suspend fun redeem(body: JSONObject, token: String? = null): Result<ActivationRedeemResult> =
+        request("POST", REDEEM_PATH, body, token).mapCatching(::parseRedeem)
 
     internal fun parsePreview(data: JSONObject): ActivationPreview = ActivationPreview(
         displayName = data.getString("displayName"),
@@ -149,9 +149,10 @@ object PatientActivationClient {
     private suspend fun request(
         method: String,
         path: String,
-        body: JSONObject? = null
+        body: JSONObject? = null,
+        token: String? = null
     ): Result<JSONObject> = patientRequestResult {
-        val response = PatientHttpTransport.shared.request(path, method, body = body?.toString())
+        val response = PatientHttpTransport.shared.request(path, method, token = token, body = body?.toString())
         response.requireSuccess("激活请求失败，HTTP "+response.status)
         val json = JSONObject(response.text)
         check(json.optInt("code", -1) == 0) { json.optString("message", "服务器返回错误") }

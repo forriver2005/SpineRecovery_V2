@@ -22,6 +22,10 @@ object UnifiedMobileBridge {
     private lateinit var routine: RoutineQuestionnaireCoordinator
     private lateinit var liveTraining: LiveTrainingPublisher
     private lateinit var imuSync: ImuSync
+    private lateinit var accounts: MobileAccountClient
+    private var accountPoll: Job? = null
+    private var callbackTarget = ""
+    private var uploadedSnapshot: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val identityGeneration = AtomicInteger()
     private val main = Handler(Looper.getMainLooper())
@@ -31,6 +35,9 @@ object UnifiedMobileBridge {
         context = host.applicationContext
         LocalServerDiscovery.initialize(context)
         users = DemoUserStore(context)
+        accounts = MobileAccountClient(context)
+        // Old local passwords do not grant a server session after this upgrade.
+        users.saveActiveAccountId(null)
         SpineFlowServerConfig.baseUrlOverride = PatientCredentials.serverUrlOverride(context)
         sync = ServerSyncCoordinator(context, scope)
         loginGuard = AccountLoginGuard(context, users, sync::forgetAccount)
@@ -42,13 +49,10 @@ object UnifiedMobileBridge {
         foreground()
     }
 
-    @JvmStatic fun authenticate(account: String, password: String): Boolean =
-        users.authenticate(account, password)
+    @JvmStatic fun authenticate(account: String, password: String): Boolean = false
 
     @JvmStatic fun register(account: String, password: String): Int {
-        val result = users.registerAccount(account, password)
-        if (result == AccountRegistrationResult.Success) users.saveActiveAccountId(account.trim().lowercase())
-        return result.ordinal
+        return AccountRegistrationResult.InvalidInput.ordinal
     }
 
     @JvmStatic @Synchronized fun load(account: String): String = toUnity(users.loadUser(account)).toString()
@@ -56,6 +60,7 @@ object UnifiedMobileBridge {
     @JvmStatic @Synchronized fun save(raw: String) {
         val input = JSONObject(raw)
         val id = input.getString("accountId").trim().lowercase()
+        if (users.activeAccountId() != id || accounts.token(id) == null) return
         val old = users.loadUser(id)
         val profile = input.optJSONObject("profile") ?: JSONObject()
         val points = strings(input.optJSONArray("painParts")).mapIndexed { index, part ->
@@ -127,7 +132,50 @@ object UnifiedMobileBridge {
         }
     }
 
-    @JvmStatic fun logout() { identityGeneration.incrementAndGet(); users.saveActiveAccountId(null); main.post { liveTraining.stop(); imuSync.stop() } }
+    @JvmStatic fun logout() {
+        identityGeneration.incrementAndGet()
+        val account = users.activeAccountId()
+        val token = account?.let(accounts::token)
+        users.saveActiveAccountId(null)
+        main.post {
+            accountPoll?.cancel(); liveTraining.stop(); imuSync.stop()
+            account?.let { sync.forgetAccount(it); accounts.clear(it); PatientCredentials.clearAccount(context, it) }
+            if (token != null) scope.launch { runCatching { accounts.request("logout", token) } }
+        }
+    }
+
+    private fun watchAccount(account: String, token: String) {
+        accountPoll?.cancel()
+        uploadedSnapshot = null
+        accountPoll = scope.launch {
+            while (users.activeAccountId() == account && accounts.token(account) == token) {
+                try {
+                    accounts.request("session", token)
+                    val snapshot = users.serverSnapshot(account).toString()
+                    if (snapshot != uploadedSnapshot) {
+                        accounts.request("snapshot", token, JSONObject(snapshot))
+                        uploadedSnapshot = snapshot
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) {
+                    if (error is ApiHttpException && error.httpStatus in setOf(401, 403) &&
+                        users.activeAccountId() == account && accounts.token(account) == token) {
+                        logout()
+                        unityMessage("OnSessionRevoked", error.message ?: "登录已失效，请重新登录")
+                        return@launch
+                    }
+                }
+                delay(5_000)
+            }
+        }
+    }
+
+    private fun unityMessage(method: String, value: String) {
+        if (callbackTarget.isBlank()) return
+        Class.forName("com.unity3d.player.UnityPlayer")
+            .getMethod("UnitySendMessage", String::class.java, String::class.java, String::class.java)
+            .invoke(null, callbackTarget, method, value)
+    }
 
     @JvmStatic fun publishTrainingProgress(account: String, raw: String) {
         main.post {
@@ -186,6 +234,7 @@ object UnifiedMobileBridge {
     }
 
     @JvmStatic fun dispatch(requestId: String, command: String, raw: String, callbackObject: String) {
+        callbackTarget = callbackObject
         val generation = identityGeneration.get()
         scope.launch {
             val response = JSONObject().put("requestId", requestId)
@@ -212,12 +261,24 @@ object UnifiedMobileBridge {
     private suspend fun execute(command: String, body: JSONObject, generation: Int): JSONObject {
         val account = body.optString("accountId").trim().lowercase()
         when (command) {
-            "login" -> {
-                require(users.authenticate(account, body.getString("password"))) { "账号或密码错误" }
-                val checked = loginGuard.verify(account)
-                require(checked is AccountLoginResult.Allowed) { (checked as AccountLoginResult.Blocked).message }
+            "login", "register" -> {
+                val hasCache = accounts.hasCache(account)
+                val result = accounts.request(command, body = JSONObject().put("accountId", account)
+                    .put("password", body.getString("password")).put("installationId", PatientCredentials.installationId(context)))
                 require(identityGeneration.get() == generation) { "登录请求已取消" }
+                val token = result.getString("token")
+                if (!result.optBoolean("resumeLocal") || !hasCache)
+                    users.restoreServerUser(account, result.optJSONObject("snapshot"))
+                PatientCredentials.clearAccount(context, account)
+                accounts.saveToken(account, token)
+                val patientId = result.opt("patientId") as? String
+                if (!patientId.isNullOrBlank()) {
+                    val identity = result.getJSONObject("identity")
+                    check(PatientCredentials.saveActivatedCredential(context, account, PatientServerCredential(patientId, token), null,
+                        BoundPatientIdentity(identity.getString("displayName"), identity.getString("idCardMasked"), identity.getString("doctorUsername"))))
+                }
                 users.saveActiveAccountId(account)
+                watchAccount(account, token)
                 foreground()
                 return JSONObject(load(account))
             }
@@ -228,15 +289,17 @@ object UnifiedMobileBridge {
             }
             "activate" -> {
                 val code = PatientActivationClient.normalizeInput(body.getString("code"))
+                val token = requireNotNull(accounts.token(account)) { "请先登录医院账号" }
                 require(PatientActivationClient.isComplete(code)) { "请输入有效的11位建档手机号" }
                 val pending = PatientCredentials.activationPending(context, account)
                     ?: PendingActivationBinding(PatientActivationClient.newRequestId(), code,
-                        PatientActivationClient.newProposedToken(), PatientCredentials.installationId(context), account)
+                        token, PatientCredentials.installationId(context), account)
                 require(pending.activationCode == code) { "有未确认的激活请求，请先使用原手机号重试" }
                 check(PatientCredentials.saveActivationPending(context, pending)) { "激活请求未能安全保存" }
                 val redeemed = PatientActivationClient.redeem(PatientActivationClient.buildRedeemBody(
                     pending.requestId, pending.activationCode, pending.proposedToken, pending.installationId, account
-                )).getOrThrow()
+                ), token).getOrThrow()
+                require(identityGeneration.get() == generation && users.activeAccountId() == account) { "绑定请求已取消，请重新登录" }
                 check(PatientCredentials.saveActivatedCredential(context, account,
                     PatientServerCredential(redeemed.patientId, pending.proposedToken), redeemed.prescription, redeemed.identity))
                 sync.resumeAfterCredentialsUpdate(syncable(users.loadUser(account)))

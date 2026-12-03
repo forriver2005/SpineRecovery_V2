@@ -247,6 +247,15 @@ class DemoUserStore(
             .apply()
     }
 
+    fun serverSnapshot(accountId: String): JSONObject = loadUser(accountId).toJson()
+
+    fun restoreServerUser(accountId: String, snapshot: JSONObject?) {
+        val restored = snapshot?.let { parseUser(it.toString()) } ?: defaultNewUser(accountId)
+        require(restored.accountId == accountId) { "服务器账号数据不一致" }
+        preferences.edit().remove("deleted_$accountId").remove("deletion_pending_$accountId").commit()
+        saveUser(restored)
+    }
+
     fun close() {
         database.close()
     }

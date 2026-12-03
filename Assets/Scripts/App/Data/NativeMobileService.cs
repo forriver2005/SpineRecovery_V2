@@ -33,6 +33,7 @@ namespace SpineRecovery.App
         private const string BridgeClass = "com.metaspine.mobile.UnifiedMobileBridge";
         private readonly Dictionary<string, Action<NativeReply>> pending = new Dictionary<string, Action<NativeReply>>();
         public static NativeMobileService Instance { get; private set; }
+        public static string SessionMessage { get; private set; }
 
         public static bool Available
         {
@@ -98,6 +99,18 @@ namespace SpineRecovery.App
             if (reply == null || !pending.TryGetValue(reply.requestId, out var callback)) return;
             pending.Remove(reply.requestId);
             callback(reply);
+        }
+
+        [UnityEngine.Scripting.Preserve]
+        public void OnSessionRevoked(string message)
+        {
+            SessionMessage = message;
+            pending.Clear();
+            var app = AppBootstrap.Instance;
+            if (app == null) return;
+            app.Training.ClearCurrentPlan();
+            app.State.ClearSession();
+            app.Training.FinishAndReturn();
         }
 
         private void OnApplicationPause(bool paused)

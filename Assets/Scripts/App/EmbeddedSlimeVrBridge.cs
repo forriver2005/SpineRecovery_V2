@@ -92,7 +92,7 @@ namespace SpineRecovery.App
                 using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
                 using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
                 using (var classApi = new AndroidJavaClass("java.lang.Class"))
-                using (var activityClass = classApi.CallStatic<AndroidJavaObject>("forName", quickCalibration ? "com.metaspine.training.SupineCalibrationActivity" : ActivityClass))
+                using (var activityClass = classApi.CallStatic<AndroidJavaObject>("forName", ActivityClass))
                 using (var intent = new AndroidJavaObject("android.content.Intent", activity, activityClass))
                 {
                     string route = quickCalibration ? "/quick-calibration" : "/checklist";

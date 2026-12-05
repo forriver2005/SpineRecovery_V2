@@ -1,7 +1,6 @@
 package dev.slimevr.tracking.trackers.udp
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.metaspine.training.SupinePose
 import dev.slimevr.tracking.trackers.Tracker
 import io.github.axisangles.ktmath.Quaternion
 import io.github.axisangles.ktmath.Vector3
@@ -52,7 +51,7 @@ object LiveImuTap {
                 "hardwareId" to device.hardwareIdentifier, "sensorId" to sensorId,
                 "bodyPosition" to tracker.trackerPosition!!.designation,
                 "protocolVersion" to device.protocolVersion, "status" to tracker.status.name,
-                "needsReset" to (tracker.needReset && !SupinePose.isCalibrated(tracker)),
+                "needsReset" to tracker.needReset,
                 "capturedAtNs" to now.toString(), "rotationAtNs" to reading.rotationNs.toString(),
                 "accelerationAtNs" to reading.accelerationNs.toString(),
                 "quaternionWxyz" to listOf(raw.w, raw.x, raw.y, raw.z),

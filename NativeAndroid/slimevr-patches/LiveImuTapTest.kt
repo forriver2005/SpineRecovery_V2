@@ -36,6 +36,7 @@ class LiveImuTapTest {
         val frame=ObjectMapper().readTree(received.single())
         assertEquals(listOf(1.0,0.0,0.0,0.0),frame["quaternionWxyz"].map{it.asDouble()})
         assertEquals(listOf(0.5,0.5,0.5,0.5),frame["referenceQuaternionWxyz"].map{it.asDouble()})
+        assertEquals(tracker.needReset, frame["needsReset"].asBoolean())
         assertEquals(adjusted,tracker.getRawRotation())
         LiveImuTap.setListener(null)
         LiveImuTap.setListener(Consumer { received.add(it) })

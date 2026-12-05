@@ -2,9 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.metaspine.unity.trackerbindings">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:usesCleartextTraffic="true">
-        <activity android:name="com.metaspine.training.SupineCalibrationActivity" android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
-    </application>
+    <application android:usesCleartextTraffic="true" />
     <queries>
         <provider android:authorities="com.metaspine.mobile.trackerbindings" />
     </queries>

@@ -21,7 +21,7 @@ object UnifiedMobileBridge {
     private lateinit var routineStore: RoutineQuestionnaireStore
     private lateinit var routine: RoutineQuestionnaireCoordinator
     private lateinit var liveTraining: LiveTrainingPublisher
-    private lateinit var imuSync: ImuSync
+    private lateinit var liveImu: LiveImuPublisher
     private lateinit var accounts: MobileAccountClient
     private var accountPoll: Job? = null
     private var callbackTarget = ""
@@ -45,7 +45,14 @@ object UnifiedMobileBridge {
         routineStore = RoutineQuestionnaireStore(context)
         routine = RoutineQuestionnaireCoordinator(routineStore)
         liveTraining = LiveTrainingPublisher(context, scope)
-        imuSync = ImuSync(context, scope) { users.activeAccountId() }
+        liveImu = LiveImuPublisher(context, scope) { users.activeAccountId() }
+        scope.launch(Dispatchers.IO) {
+            // Retired raw archive queue; never resume uploads after this upgrade.
+            val oldQueue = java.io.File(context.noBackupFilesDir, "training-imu")
+            check(oldQueue.canonicalFile.parentFile == context.noBackupFilesDir.canonicalFile)
+            if (oldQueue.exists() && !oldQueue.deleteRecursively())
+                android.util.Log.e("LiveImu", "旧 IMU 缓存清理失败")
+        }
         foreground()
     }
 
@@ -128,7 +135,6 @@ object UnifiedMobileBridge {
         main.post {
             users.activeAccountId()?.let { sync.onUserChanged(syncable(users.loadUser(it)), immediate = true) }
             sync.onForeground()
-            imuSync.wake()
         }
     }
 
@@ -138,7 +144,7 @@ object UnifiedMobileBridge {
         val token = account?.let(accounts::token)
         users.saveActiveAccountId(null)
         main.post {
-            accountPoll?.cancel(); liveTraining.stop(); imuSync.stop()
+            accountPoll?.cancel(); liveTraining.stop(); liveImu.stop()
             account?.let { sync.forgetAccount(it); accounts.clear(it); PatientCredentials.clearAccount(context, it) }
             if (token != null) scope.launch { runCatching { accounts.request("logout", token) } }
         }
@@ -181,8 +187,8 @@ object UnifiedMobileBridge {
         main.post {
             if (users.activeAccountId() == account) {
                 liveTraining.publish(account, raw)
-                try { imuSync.update(account,raw) }
-                catch (error:Exception) { android.util.Log.e("RawImu","原始传感器采集不可用",error) }
+                try { liveImu.update(account,raw) }
+                catch (error:Exception) { android.util.Log.e("LiveImu","实时传感器采集不可用",error) }
             }
         }
     }

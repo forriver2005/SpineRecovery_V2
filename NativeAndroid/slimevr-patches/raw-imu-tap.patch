@@ -35,9 +35,9 @@ index 09f6f84..1939ed3 100644
 -						.filterNotNull()
 -						.forEach { processPacket(received, it, connection) }
 +					val packets = parser.parse(bb, connection).filterNotNull()
-+					// Recording must never interrupt tracking or mutate the parsed packets.
-+					try { RawImuTap.record(received, packets, connection) } catch (_: Exception) {}
 +					packets.forEach { processPacket(received, it, connection) }
++					// Read the same adjusted rotation as SolarXR, after dataTick.
++					try { LiveImuTap.record(packets, connection) } catch (_: Exception) {}
  
  					queues.forEach { (t, p) ->
  						val q = p.firstOrNull() ?: return@forEach

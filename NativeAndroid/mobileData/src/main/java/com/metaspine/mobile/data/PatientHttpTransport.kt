@@ -33,7 +33,8 @@ internal class PatientHttpTransport(
         connectTimeoutMs: Int = 10_000,
         readTimeoutMs: Int = 15_000,
         readErrorStatuses: Set<Int> = emptySet(),
-        directiveVersion: Boolean = false
+        directiveVersion: Boolean = false,
+        liveBody: (() -> String)? = null
     ): Response = withContext(Dispatchers.IO) {
         val context = currentCoroutineContext()
         context.ensureActive()
@@ -54,10 +55,17 @@ internal class PatientHttpTransport(
             token?.takeIf(String::isNotBlank)?.let {
                 connection.setRequestProperty("Authorization", "Bearer $it")
             }
-            if (body != null) {
+            if (body != null || liveBody != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                if (liveBody != null) {
+                    // Discovery and TLS may take seconds. Build live batches only after connection setup.
+                    connection.connect()
+                    LocalServerDiscovery.validateConnection(connection)
+                    context.ensureActive()
+                }
+                val payload = liveBody?.invoke() ?: requireNotNull(body)
+                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             }
             context.ensureActive()
             val status = connection.responseCode

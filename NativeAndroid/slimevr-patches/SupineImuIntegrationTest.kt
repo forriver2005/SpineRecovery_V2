@@ -15,15 +15,18 @@ class SupineImuIntegrationTest {
         val tracker = Tracker(null, 1, "imu", trackerPosition = TrackerPosition.WAIST,
             hasRotation = true, isInternal = true, trackRotDirection = false)
         val raw = tracker.getRawRotation()
+        assertFalse(SupinePose.isCalibrated(tracker))
         val original = tracker.getRotationNoResetSmooth()
         assertEquals(raw, original)
         SupinePose.active = mapOf(tracker to SupinePose.Fit(
             SupinePose.Q(1.0, 0.0, 0.0, 0.0), SupinePose.Q(raw), "WAIST"))
         val calibrated = tracker.getRotationNoResetSmooth()
+        assertTrue(SupinePose.isCalibrated(tracker))
         assertEquals(sqrt(0.5).toFloat(), calibrated.w, 0.00001f)
         assertEquals(sqrt(0.5).toFloat(), calibrated.x, 0.00001f)
         assertEquals(raw, tracker.getRawRotation())
         tracker.trackerPosition = TrackerPosition.CHEST
+        assertFalse(SupinePose.isCalibrated(tracker))
         assertEquals(original, tracker.getRotationNoResetSmooth(), "Changed bindings must not reuse old calibration")
     }
 

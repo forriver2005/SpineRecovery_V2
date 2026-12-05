@@ -54,6 +54,10 @@ public final class SupinePose {
   }
   return new Fit(Q.yaw(heading),a,role);
  }
+ public static boolean isCalibrated(Tracker t){
+  Fit f=active.get(t);
+  return f!=null&&t.getTrackerPosition()!=null&&f.role.equals(t.getTrackerPosition().name());
+ }
  public static Quaternion apply(Quaternion original,Tracker t){
   Fit f=active.get(t);
   if(f==null||t.getTrackerPosition()==null||!f.role.equals(t.getTrackerPosition().name()))return original;

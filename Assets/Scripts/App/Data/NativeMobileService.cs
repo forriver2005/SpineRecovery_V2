@@ -74,6 +74,23 @@ namespace SpineRecovery.App
 #endif
         }
 
+        public static void OpenWorkstationScanner()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using (var unity = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+            using (var activity = unity.GetStatic<AndroidJavaObject>("currentActivity"))
+                Call("openWorkstationScanner", activity, Instance.gameObject.name);
+#endif
+        }
+
+        [UnityEngine.Scripting.Preserve]
+        public void OnWorkstationBound(string message)
+        {
+            SessionMessage = message;
+            pending.Clear();
+            AppBootstrap.Instance.State.ClearSession();
+        }
+
         public void Request(string command, NativeRequest request, Action<NativeReply> callback)
         {
             if (!Available)

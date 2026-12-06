@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** The Unity shell uses the same databases, Keystore and patient protocol as the phone app. */
 object UnifiedMobileBridge {
+    private lateinit var application: Context
     private lateinit var context: Context
     private lateinit var users: DemoUserStore
     private lateinit var sync: ServerSyncCoordinator
@@ -32,8 +33,13 @@ object UnifiedMobileBridge {
 
     @JvmStatic @Synchronized fun initialize(host: Context) {
         if (::context.isInitialized) return
-        context = host.applicationContext
-        LocalServerDiscovery.initialize(context)
+        application = host.applicationContext
+        LocalServerDiscovery.initialize(application)
+        initializeStores()
+    }
+
+    private fun initializeStores() {
+        context = WorkstationStorageContext(application, LocalServerDiscovery.binding?.workstationId ?: "unbound")
         users = DemoUserStore(context)
         accounts = MobileAccountClient(context)
         // Old local passwords do not grant a server session after this upgrade.
@@ -54,6 +60,31 @@ object UnifiedMobileBridge {
                 android.util.Log.e("LiveImu", "旧 IMU 缓存清理失败")
         }
         foreground()
+    }
+
+    @JvmStatic fun workstationName(): String = LocalServerDiscovery.binding?.hospitalName ?: "未绑定医生端"
+    @JvmStatic fun workstationBound(): Boolean = LocalServerDiscovery.binding != null
+    @JvmStatic fun openWorkstationScanner(host: android.app.Activity, target: String) {
+        check(users.activeAccountId() == null) { "请先退出患者账号再更换工作站" }
+        callbackTarget = target
+        host.runOnUiThread { host.startActivity(Intent(host, WorkstationPairingActivity::class.java)) }
+    }
+    suspend fun acceptWorkstation(binding: WorkstationBinding) = withContext(Dispatchers.Main) {
+        check(users.activeAccountId() == null) { "请先退出登录" }
+        if (binding == LocalServerDiscovery.binding) return@withContext
+        identityGeneration.incrementAndGet()
+        sync.close()
+        liveTraining.stop()
+        liveImu.stop()
+        val jobs = scope.coroutineContext[Job]!!.children.toList()
+        jobs.forEach { it.cancel() }
+        jobs.joinAll()
+        users.close()
+        routineStore.close()
+        WorkstationBinding.save(application, binding)
+        LocalServerDiscovery.initialize(application)
+        initializeStores()
+        unityMessage("OnWorkstationBound", "已绑定：${binding.hospitalName}，请注册或登录")
     }
 
     @JvmStatic fun authenticate(account: String, password: String): Boolean = false

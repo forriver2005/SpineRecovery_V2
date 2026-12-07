@@ -1,0 +1,153 @@
+{
+  "fixtureOnly": true,
+  "networkSent": false,
+  "results": [
+    {
+      "name": "BirdDog_RingBridge_Hold30-mode.json",
+      "score": 90,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": 90
+    },
+    {
+      "name": "BirdDog_RingSkinC_Recorded-mode.json",
+      "score": 95,
+      "status": "COMPLETED",
+      "backend": "accepted",
+      "doctorDisplay": 95
+    },
+    {
+      "name": "BirdDog_RingStar_Hold-mode.json",
+      "score": 90,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": 90
+    },
+    {
+      "name": "BridgeWave_StandardFollow-mode.json",
+      "score": 95,
+      "status": "COMPLETED",
+      "backend": "accepted",
+      "doctorDisplay": 95
+    },
+    {
+      "name": "CrunchPractice_TaikoNight-mode.json",
+      "score": 95,
+      "status": "COMPLETED",
+      "backend": "accepted",
+      "doctorDisplay": 95
+    },
+    {
+      "name": "Crunch_RingBridge_Hold30-mode.json",
+      "score": 90,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": 90
+    },
+    {
+      "name": "DeadBug_RingBridge_Hold30-mode.json",
+      "score": 90,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": 90
+    },
+    {
+      "name": "DeadBug_RingSkinC_Recorded-mode.json",
+      "score": 95,
+      "status": "COMPLETED",
+      "backend": "accepted",
+      "doctorDisplay": 95
+    },
+    {
+      "name": "DeadBug_RingStar_Hold-mode.json",
+      "score": 90,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": 90
+    },
+    {
+      "name": "HipThrust_RingBridge_Hold30-mode.json",
+      "score": 90,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": 90
+    },
+    {
+      "name": "HipThrust_RingBridge_NewScoring-mode.json",
+      "score": 95,
+      "status": "COMPLETED",
+      "backend": "accepted",
+      "doctorDisplay": 95
+    },
+    {
+      "name": "HipThrust_TaikoNight_Dynamic-mode.json",
+      "score": 95,
+      "status": "COMPLETED",
+      "backend": "accepted",
+      "doctorDisplay": 95
+    },
+    {
+      "name": "LyingCatPractice_TaikoNight-mode.json",
+      "score": 95,
+      "status": "COMPLETED",
+      "backend": "accepted",
+      "doctorDisplay": 95
+    },
+    {
+      "name": "LyingCat_RingBridge_Hold30-mode.json",
+      "score": 90,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": 90
+    },
+    {
+      "name": "missing-mode.json",
+      "score": null,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": null
+    },
+    {
+      "name": "preview-mode.json",
+      "score": null,
+      "status": "NOT_STARTED",
+      "backend": "accepted",
+      "doctorDisplay": null
+    },
+    {
+      "name": "SideBridgeRight_RingBridge_Dynamic-mode.json",
+      "score": 95,
+      "status": "COMPLETED",
+      "backend": "accepted",
+      "doctorDisplay": 95
+    },
+    {
+      "name": "SideBridgeRight_RingBridge_Hold30-mode.json",
+      "score": 90,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": 90
+    },
+    {
+      "name": "SideBridge_RingBridge_Dynamic-mode.json",
+      "score": 95,
+      "status": "COMPLETED",
+      "backend": "accepted",
+      "doctorDisplay": 95
+    },
+    {
+      "name": "SideBridge_RingBridge_Hold30-mode.json",
+      "score": 90,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": 90
+    },
+    {
+      "name": "stationary-mode.json",
+      "score": 0,
+      "status": "INTERRUPTED",
+      "backend": "accepted",
+      "doctorDisplay": 0
+    }
+  ]
+}

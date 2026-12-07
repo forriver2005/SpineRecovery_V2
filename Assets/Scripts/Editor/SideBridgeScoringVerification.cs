@@ -83,9 +83,10 @@ public static class SideBridgeScoringVerification
     }
     static void VerifyRecordings()
     {
+        foreach(bool right in new[]{false,true})
         foreach(bool dynamic in new[]{true,false})
         {
-            var scene=EditorSceneManager.OpenScene(dynamic?SideBridgeGameBuilder.Dynamic:SideBridgeGameBuilder.Hold30);
+            var scene=EditorSceneManager.OpenScene(right?"Assets/Scenes/SideBridgeRight_RingBridge_"+(dynamic?"Dynamic":"Hold30")+".unity":dynamic?SideBridgeGameBuilder.Dynamic:SideBridgeGameBuilder.Hold30);
             var transport=scene.GetRootGameObjects().SelectMany(r=>r.GetComponentsInChildren<HipThrustTaikoController>(true)).Single();
             var policy=transport.GetComponent<SideBridgePoseScoring>();
             var host=UnityEngine.Object.Instantiate(transport.CoachAnimator.gameObject);
@@ -107,8 +108,8 @@ public static class SideBridgeScoringVerification
                     {
                         double time=i/(double)fps;typeof(HipThrustTaikoController).GetField("elapsed",Private).SetValue(transport,time);
                         timeline.Evaluate(time,out float frame,out _,out _);
-                        if(timeline.TryGetWrapProgress(time,out float wrap))avatar.Play("sidebridge_wrap",0,wrap);
-                        else avatar.Play("sidebridge_routine",0,frame/transport.PhaseTimeline.sourceClip.frameRate/transport.PhaseTimeline.sourceClip.length);
+                        if(timeline.TryGetWrapProgress(time,out float wrap))avatar.Play(right?"sidebridgeright_wrap":"sidebridge_wrap",0,wrap);
+                        else avatar.Play(transport.RoutineStateName,0,frame/transport.PhaseTimeline.sourceClip.frameRate/transport.PhaseTimeline.sourceClip.length);
                         avatar.Update(0);policy.UpdateReference();
                         bool valid=policy.Evaluate(avatar,out float progress,out float quality,1f/fps);
                         policy.Step(progress,quality,dt,valid);
@@ -119,18 +120,18 @@ public static class SideBridgeScoringVerification
                         }
                     }
                     Check(policy.Rule.CompletedRounds==6&&policy.Rule.QualifiedRounds==6,$"Exact coach replay not 6/6: {dynamic}/{difficulty}/{fps}, complete={policy.Rule.CompletedRounds}, qualified={policy.Rule.QualifiedRounds}");
-                    report.AppendLine($"PASS {(dynamic?"dynamic":"hold30")} {difficulty} {fps}fps: all six recorded repetitions score >=98 and qualify; targets {string.Join(", ",policy.RecordedHoldTargets.Select(t=>t.ToString("F3")))} seconds.");
+                    report.AppendLine($"PASS {(right?"right":"left")} {(dynamic?"dynamic":"hold30")} {difficulty} {fps}fps: all six recorded repetitions score >=98 and qualify; targets {string.Join(", ",policy.RecordedHoldTargets.Select(t=>t.ToString("F3")))} seconds.");
                 }
                 var target=policy.Geometry.Top;
                 var bad=new SideBridgePoseGeometry.Pose {lift=target.lift,trunkAngle=target.trunkAngle,kneeAngle=target.kneeAngle,elbowAngle=target.elbowAngle+45,
                     armAngle=target.armAngle+65,stackAngle=target.stackAngle,
                     shoulderOverElbow=target.shoulderOverElbow+.2f,shoulderStack=target.shoulderStack,pelvisStack=target.pelvisStack,torsoVertical=target.torsoVertical,
-                    thigh=target.thigh,shin=target.shin,shoulderAxis=target.shoulderAxis,pelvisAxis=target.pelvisAxis};
-                Check(policy.Geometry.Quality(bad,target)>=69.9f&&!SideBridgePoseGeometry.HasStableSupport(bad,target),"Composite quality masked invalid support arm");
+                    thigh=target.thigh,shin=target.shin,shoulderAxis=target.shoulderAxis,pelvisAxis=target.pelvisAxis,rightSupport=right};
+                Check(policy.Geometry.Quality(bad,target)>=69.9f&&!policy.Geometry.HasStableSupportForSide(bad,target),"Composite quality masked invalid support arm");
                 bad.elbowAngle=target.elbowAngle;bad.shoulderOverElbow=target.shoulderOverElbow;
                 bad.armAngle=target.armAngle;
                 bad.shoulderAxis=Quaternion.AngleAxis(65,Vector3.forward)*target.shoulderAxis;
-                Check(!SideBridgePoseGeometry.HasStableSupport(bad,target),"Shoulder-pelvis twist accepted");
+                Check(!policy.Geometry.HasStableSupportForSide(bad,target),"Shoulder-pelvis twist accepted");
             }
             finally{UnityEngine.Object.DestroyImmediate(host);}
         }

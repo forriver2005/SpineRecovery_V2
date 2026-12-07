@@ -122,7 +122,7 @@ public sealed class RhythmNoteView : MonoBehaviour
         }
     }
 
-    private static Vector3 EvaluateHermite(
+    public static Vector3 EvaluateHermite(
         Vector3 startPosition,
         Vector3 startVelocity,
         Vector3 endPosition,

@@ -91,6 +91,8 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         public int sets;
         public int reps;
         public string motionPackageUri;
+        public long prescriptionItemId;
+        public int prescriptionPosition;
     }
 
     [Serializable]
@@ -146,6 +148,9 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         public int overallScore;
         public int rawOverallScore;
         public string trainingMode;
+        public long prescriptionItemId;
+        public int prescriptionPosition;
+        public bool prescriptionModeCompleted;
         public int plannedRepetitions;
         public int completedRepetitions;
         public int durationSeconds;
@@ -156,6 +161,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         public int scoreSampleCount;
         public string trackingQuality;
         public string timelineStatus;
+        public bool scoreAvailable;
         public string scoreMappingVersion;
         public float minimumUserMotionDegrees;
         public float minimumCoachMotionDegrees;
@@ -224,13 +230,15 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         public int durationSeconds;
         public string level;
         public string trackingQuality;
+        public FinalTrainingResult finalResult;
+        public string MappingVersion => finalResult!=null?finalResult.Version:ScoreMappingVersion;
 
         public bool IsAcceptable =>
-            HasScoreSummary &&
+            HasScoreSummary && (finalResult!=null ? finalResult.Completed>0 :
             userMotionDegrees >= MinimumAcceptedMotionDegrees &&
-            coachMotionDegrees >= MinimumAcceptedMotionDegrees;
+            coachMotionDegrees >= MinimumAcceptedMotionDegrees);
 
-        public bool HasScoreSummary =>
+        public bool HasScoreSummary => finalResult!=null ? finalResult.Available :
             durationSeconds > 0 &&
             scoreSampleCount >= MinimumAcceptedSamples &&
             averageScore >= 0 && averageScore <= 100 &&
@@ -251,6 +259,14 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
     private CoachEndReason coachEndReason = CoachEndReason.TechnicalError;
     private bool coachOutcomeSet;
     private bool gameTiming;
+    private FinalTrainingScore finalGameSource;
+    private string finalGameAction,finalGameAttempt;
+    private bool finalGamePreview;
+    private bool finalGameOwned;
+    public static FinalTrainingResult LastGameResult { get; private set; }
+    // The V2 mobile host attaches the frozen mode result to its original item/session
+    // identity; it must not recompute a score or manufacture prescription identity.
+    public static event Action<FinalTrainingResult> GameResultReady;
     private bool resultSent;
     private string pendingGameLevel = "standard";
     private string lastAcceptedLaunchJson;
@@ -534,9 +550,11 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
 
     private void OnDestroy()
     {
+        DetachFinalGame();
         SceneManager.sceneLoaded -= OnSceneLoaded;
         if (instance == this)
         {
+            LastGameResult=null;
             instance = null;
         }
     }
@@ -663,9 +681,14 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             return;
         }
 
+        // The shared scene starts authoritative scoring before the legacy menu callback.
+        if(instance.finalGameSource!=null)return;
+
         // A replay replaces only the game attempt; the completed practice
         // measurement remains part of this phone-launched training session.
         instance.gameMeasurement = null;
+        LastGameResult=null;
+        instance.finalGameOwned=false;
         instance.gameStartedAt = Time.realtimeSinceStartup;
         instance.gamePausedSecondsAtStart = MobileCoachControls.TotalPausedSeconds;
         instance.gameTiming = true;
@@ -682,6 +705,8 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             return;
         }
 
+        if(instance.finalGameOwned)return;
+
         instance.gameMeasurement = BuildGameMeasurement(
             scores,
             userMotionDegrees,
@@ -692,6 +717,41 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
                 instance.gamePausedSecondsAtStart),
             instance.pendingGameLevel);
         instance.gameTiming = false;
+    }
+
+    public static void BeginFinalGameTraining(FinalTrainingScore source,string action,string level,bool preview)
+    {
+        if(instance==null||source==null)return;
+        instance.DetachFinalGame();
+        BeginGameTraining(level);
+        instance.finalGameSource=source;instance.finalGameAction=action;
+        instance.finalGameOwned=true;
+        instance.finalGameAttempt=Guid.NewGuid().ToString("N");instance.finalGamePreview=preview;
+        source.Settled+=instance.CompleteFinalGame;
+    }
+
+    private void CompleteFinalGame(FinalTrainingScore score)
+    {
+        if(score!=finalGameSource||!score.Finished)return;
+        var snapshot=new FinalTrainingResult(score,finalGameAction,finalGameAttempt,finalGamePreview);
+        LastGameResult=snapshot;
+        gameMeasurement=new ModeMeasurement {finalResult=snapshot,averageScore=snapshot.Score??0,rawAverageScore=snapshot.Score??0,
+            bestScore=snapshot.Score??0,rawBestScore=snapshot.Score??0,scoreSampleCount=snapshot.Samples,
+            completedRepetitions=snapshot.Completed,durationSeconds=snapshot.DurationSeconds,level=pendingGameLevel};
+        gameTiming=false;
+        GameResultReady?.Invoke(snapshot);
+    }
+
+    public static void ReleaseFinalGameTraining(FinalTrainingScore source)
+    {
+        if(instance==null||source!=instance.finalGameSource)return;
+        if(!source.Finished){instance.gameMeasurement=null;LastGameResult=null;instance.gameTiming=false;}
+        instance.DetachFinalGame();
+    }
+    private void DetachFinalGame()
+    {
+        if(finalGameSource!=null)finalGameSource.Settled-=CompleteFinalGame;
+        finalGameSource=null;
     }
 
     public static bool TryReturnToMobile()
@@ -1048,13 +1108,24 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
                     coachMeasurement.rawAverageScore,
                     gameMeasurement.rawAverageScore)
                 : 0,
-            scoreMappingVersion = ScoreMappingVersion,
+            scoreMappingVersion = gameMeasurement?.finalResult!=null?"coach-formal-core-v3_game-"+FinalTrainingScore.Version:ScoreMappingVersion,
             abnormalEvents = new string[0]
         };
 
         if (!hasCompleteScoreSummary)
         {
-            result.actionResults = new ActionResultPayload[0];
+            // The mobile V2 adapter preserves partial modes and uses scoreAvailable
+            // to emit null. Do not erase measured rows merely because another mode
+            // has no publishable score yet.
+            var partial=new List<ActionResultPayload>();
+            foreach(var action in startPayload.trainingPlan.recommendedActions)
+            {
+                string mode=ResolveMode(action);
+                var measurement=mode=="coach"?coachMeasurement:gameMeasurement;
+                if(action.prescriptionItemId>0&&measurement!=null&&measurement.finalResult?.Preview!=true)
+                    partial.Add(BuildActionResult(action,mode,measurement));
+            }
+            result.actionResults = partial.ToArray();
             result.gameResults = new GameResultPayload[0];
             return JsonUtility.ToJson(result);
         }
@@ -1201,6 +1272,10 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             overallScore = measurement.averageScore,
             rawOverallScore = measurement.rawAverageScore,
             trainingMode = mode,
+            prescriptionItemId = action.prescriptionItemId,
+            prescriptionPosition = action.prescriptionPosition,
+            prescriptionModeCompleted = measurement.finalResult!=null ? measurement.finalResult.Finished&&!measurement.finalResult.Preview :
+                measurement.HasScoreSummary&&measurement.completedRepetitions>=SafeRepetitionProduct(action.sets,action.reps),
             plannedRepetitions = SafeRepetitionProduct(action.sets, action.reps),
             completedRepetitions = measurement.completedRepetitions,
             durationSeconds = measurement.durationSeconds,
@@ -1213,7 +1288,8 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             timelineStatus = coachOutcomeSet
                 ? CoachTimelineStatusToWire(coachTimelineStatus)
                 : string.Empty,
-            scoreMappingVersion = ScoreMappingVersion,
+            scoreAvailable = measurement.HasScoreSummary,
+            scoreMappingVersion = measurement.MappingVersion,
             minimumUserMotionDegrees = measurement.userMotionDegrees,
             minimumCoachMotionDegrees = measurement.coachMotionDegrees,
             metrics = new MetricPayload(),
@@ -1243,7 +1319,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             rawBestScore = measurement.rawBestScore,
             scoreSampleCount = measurement.scoreSampleCount,
             completedRepetitions = measurement.completedRepetitions,
-            scoreMappingVersion = ScoreMappingVersion,
+            scoreMappingVersion = measurement.MappingVersion,
             level = measurement.level,
             durationSeconds = measurement.durationSeconds
         };
@@ -1525,6 +1601,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
 
     private void ResetMeasurementsForNewSession()
     {
+        DetachFinalGame();LastGameResult=null;finalGameOwned=false;
         coachMeasurement = null;
         gameMeasurement = null;
         coachTiming = false;

@@ -9,6 +9,8 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
     public HipThrustTaikoController transport;
     public GameWorkoutScene entry;
     public RingBridge.RingBridgeChart chart;
+    [Tooltip("Disable only when a separate note presentation replaces the three-phase ring.")]
+    public bool renderPhaseChart=true;
     public Camera presentationCamera;
     public GameObject artwork;
     public Canvas gamingCanvas;
@@ -162,7 +164,7 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
         CurrentSample = transport.PhaseTimeline.Evaluate(frame, repeated);
         if (transport.IsRunning && transport.Hold30Timeline != null)
             CurrentSample = transport.Hold30Timeline.Evaluate(transport.Elapsed,out _,out _,out _);
-        chart.RenderRecorded(CurrentSample);
+        if(renderPhaseChart)chart.RenderRecorded(CurrentSample);
     }
 
     public void SetCaptureResolution(int width, int height)

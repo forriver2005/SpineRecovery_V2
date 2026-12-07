@@ -41,6 +41,7 @@ internal class LiveImuPublisher(private val context: Context, private val scope:
             tap.invoke(null, Consumer<String> { buffer.offer(it) })
             job = scope.launch {
                 var sequence = 0L
+                val encoding = LiveImuEncoding()
                 while (isActive && activeAccount() == account) {
                     delay(50)
                     val state = progress ?: continue
@@ -60,7 +61,8 @@ internal class LiveImuPublisher(private val context: Context, private val scope:
                     }
                     try {
                         PatientHttpTransport.shared.request("/api/training/live-imu", "POST", token,
-                            connectTimeoutMs = 1000, readTimeoutMs = 1000, liveBody = ::body).requireSuccess("实时 IMU 发送失败")
+                            connectTimeoutMs = 1000, readTimeoutMs = 1000, liveBody = ::body,
+                            liveImuEncoding = encoding).requireSuccess("实时 IMU 发送失败")
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (error: Exception) {
                         if (error is ApiHttpException && error.httpStatus in setOf(401, 403, 404, 410)) break

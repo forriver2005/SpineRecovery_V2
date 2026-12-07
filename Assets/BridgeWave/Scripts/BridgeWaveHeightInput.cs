@@ -17,6 +17,8 @@ namespace BridgeWave
         public bool Calibrated { get; private set; }
         public bool Calibrating { get; private set; }
         public bool Fresh { get; private set; }
+        internal bool UsesFiveImu => FiveImuVmcSession.UsesModel(gameObject.scene);
+        int modelCalibrationRevision = -1;
         public bool PoseReady => Fresh && SupineGameCalibration.IsLying(patient);
         public float CalibrationProgress => Mathf.Clamp01(stableSeconds / CalibrationSeconds);
         public float Height { get; private set; }
@@ -81,7 +83,31 @@ namespace BridgeWave
             float measured = RawHeight;
             Fresh = motion != null && motion.HasFreshFrame && TryHeight(patient, out measured);
             RawHeight = measured;
+            if (UsesFiveImu)
+            {
+                Fresh &= FiveImuVmcSession.IsReady(gameObject.scene);
+                if (!FiveImuVmcSession.HasCalibration(gameObject.scene) ||
+                    modelCalibrationRevision != FiveImuVmcSession.CalibrationRevision)
+                    Calibrated = false;
+                Calibrating = false;
+                if (!Calibrated && Fresh && referenceHeightSpan >= .05f &&
+                    FiveImuVmcSession.TryGetCalibratedHeight(gameObject.scene, out int revision, out float restHeight))
+                {
+                    lowHeight = restHeight;
+                    highHeight = lowHeight + referenceHeightSpan;
+                    modelCalibrationRevision = revision;
+                    Calibrated = true;
+                }
+            }
             if (Fresh && Calibrated) Height = NormalizeHeight(RawHeight, lowHeight, highHeight);
+            if (UsesFiveImu)
+            {
+                Message = !Fresh ? "请完成 5IMU 校准并等待姿态数据" :
+                    referenceHeightSpan < .05f ? "标准动作参考缺失，请重新生成场景" :
+                    !Calibrated ? "正在应用 5IMU 校准参考" :
+                    AboveQualifiedHeight ? "已达到标准高度 · 小球保持在上限" : "5IMU 校准完成 · 臀部高度控制小球";
+                return;
+            }
             Message = !Fresh ? "未收到动作传感器信号，请连接设备" :
                 referenceHeightSpan < .05f ? "标准动作参考缺失，请重新生成场景" :
                 Calibrating ? !PoseReady ? "请仰卧屈膝、臀部放平，保持不动" :
@@ -98,6 +124,11 @@ namespace BridgeWave
         public void BeginCalibration()
         {
             if (!EditingAllowed) return;
+            if (UsesFiveImu)
+            {
+                GetComponent<GameWorkoutScene>()?.OpenFiveImuCalibration();
+                return;
+            }
             Read();
             if (!Fresh || referenceHeightSpan < .05f) return;
             Calibrated = false; Calibrating = true; Height = 0;

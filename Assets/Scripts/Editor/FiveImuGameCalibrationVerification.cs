@@ -1,0 +1,190 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+// Exercises production retarget -> loopback UDP -> receiver -> game gates.
+// Only the model's accepted calibration result is synthetic; no wearable claim.
+[InitializeOnLoad]
+public static class FiveImuGameCalibrationVerification
+{
+    const string Flag = "FiveImuGameCalibrationVerification";
+    const string Report = "output/fiveimu-game-calibration/verification.txt";
+    const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    static readonly Type SessionType = typeof(GameWorkoutScene).Assembly.GetType("FiveImuVmcSession");
+    static readonly Type FrameType = SessionType.GetNestedType("Frame", BindingFlags.NonPublic);
+    static readonly Type ActionType = SessionType.GetNestedType("ActionState", BindingFlags.NonPublic);
+    static int index, stage, frameNumber, checks;
+    static double began, at;
+    static GameWorkoutScene game;
+    static Animator patient;
+    static AvatarMotionSource motion;
+    static object session, frame;
+    static string runtimeError;
+    static float originalHeight;
+    static FiveImuGameCalibrationVerification()
+    {
+        if (SessionState.GetBool(Flag, false)) Subscribe();
+    }
+    static void Subscribe() { EditorApplication.update -= Tick; EditorApplication.update += Tick; Application.logMessageReceived += Observe; }
+    public static void Run()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Report));
+        File.WriteAllText(Report, "Synthetic accepted 5IMU calibration; real retarget, UDP receiver and 18 game scenes. No hardware validation.\n");
+        index = stage = checks = 0;
+        EditorSceneManager.OpenScene("Assets/Scenes/" + GameTestMenu.Scenes[0] + ".unity");
+        SessionState.SetBool(Flag, true); Subscribe(); EditorApplication.isPlaying = true;
+    }
+    static void Observe(string message, string stack, LogType type)
+    { if (type == LogType.Exception && runtimeError == null) runtimeError = message + "\n" + stack; }
+    static object Get(object owner, string name) => owner.GetType().GetField(name, Fields).GetValue(owner);
+    static void Set(object owner, string name, object value) => owner.GetType().GetField(name, Fields).SetValue(owner, value);
+    static object Call(object owner, string name, params object[] args) => owner.GetType().GetMethod(name, Fields).Invoke(owner, args);
+    static void Check(bool value, string message) { checks++; if (!value) throw new Exception(message); }
+    static void Log(string value) { File.AppendAllText(Report, value + "\n"); Debug.Log(value); }
+    static void RemovePanel()
+    {
+        foreach (var panel in UnityEngine.Object.FindObjectsOfType<CoachCalibrationPanel>())
+            UnityEngine.Object.DestroyImmediate(panel);
+    }
+    static void Admit(float rootAngle = 0)
+    {
+        Call(session, "StopReceiving", false);
+        string action = (string)SessionType.GetMethod("ActionForScene", BindingFlags.Static | BindingFlags.NonPublic)
+            .Invoke(null, new object[] { SceneManager.GetActiveScene().name });
+        var state = Activator.CreateInstance(ActionType); Set(state, "action", action);
+        Set(state, "startPose", "synthetic-accepted"); Set(state, "calibrationSessionId", index + 1);
+        frame = Activator.CreateInstance(FrameType);
+        var joints = new float[96]; for (int i = 0; i < 24; i++) joints[i * 4 + 3] = 1;
+        var rotation = Quaternion.Euler(rootAngle, 0, 0);
+        joints[0] = rotation.x; joints[1] = rotation.y; joints[2] = rotation.z; joints[3] = rotation.w;
+        Set(frame, "joints", joints); Set(frame, "rootTranslation", new float[3]); Set(frame, "actionState", state);
+        Set(session, "action", action); Set(session, "startPose", "synthetic-accepted");
+        Set(session, "calibrationSessionId", index + 1); Set(session, "newestFrame", -1);
+        Set(session, "calibrationFrame", frame); Set(session, "calibrationRevision", (int)Get(session, "calibrationRevision") + 1);
+        Set(session, "lifetime", new CancellationTokenSource()); frameNumber = 0;
+    }
+    static void Feed()
+    {
+        Set(frame, "frame", ++frameNumber); Call(session, "Accept", frame);
+    }
+    static void Tick()
+    {
+        if (!EditorApplication.isPlaying || EditorApplication.isCompiling) return;
+        try
+        {
+            Check(runtimeError == null, "Runtime exception: " + runtimeError);
+            if (began == 0) began = EditorApplication.timeSinceStartup;
+            Check(EditorApplication.timeSinceStartup - began < 360, "Timeout stage=" + stage + " scene=" + index);
+            if (stage == 10)
+            {
+                if (SceneManager.GetActiveScene().name != "HipThrustPractice") return;
+                session = SessionType.GetField("instance", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+                if (Get(session, "receiver") == null) return;
+                Admit(25f); at = EditorApplication.timeSinceStartup; stage = 11; return;
+            }
+            if (stage == 11)
+            {
+                Feed();
+                if (EditorApplication.timeSinceStartup - at < 1) return;
+                Check((bool)SessionType.GetProperty("HasAppliedPose", Fields).GetValue(session), "Coach did not apply accepted pose");
+                SceneManager.LoadScene("BridgeWave_StandardFollow"); at = EditorApplication.timeSinceStartup; stage = 12; return;
+            }
+            if (stage == 12)
+            {
+                Feed();
+                game = UnityEngine.Object.FindObjectOfType<GameWorkoutScene>();
+                if (game == null || game.gameObject.scene.name != "BridgeWave_StandardFollow") return;
+                if (EditorApplication.timeSinceStartup - at < 2.5) return;
+                Check(game.CanStartTraining, "Coach-to-game handoff required another calibration");
+                Check(game.GetComponent<CoachCalibrationPanel>() == null, "Coach-to-game handoff opened redundant calibration panel");
+                Check(game.bridgeWave.input.Calibrated && Mathf.Abs(game.bridgeWave.input.Height) < .01f, "Handoff lost accepted height baseline");
+                Log("PASS coach-to-game handoff: preserved accepted model pose and automatic height reference");
+                Log("PASS all 18 scenes and coach handoff; checks=" + checks); Finish(0); return;
+            }
+            if (stage == 0)
+            {
+                game = UnityEngine.Object.FindObjectOfType<GameWorkoutScene>();
+                if (game == null || game.gameObject.scene.name != GameTestMenu.Scenes[index]) return;
+                if (game.taikoNightAction != null && game.taikoNightAction.ResultPanel == null) return;
+                patient = game.bridgeWave != null ? game.bridgeWave.input.patient : game.taikoNightAction != null ?
+                    game.taikoNightAction.recorder.UserAnimator : game.scorer.UserAnimator;
+                motion = UnityEngine.Object.FindObjectsOfType<AvatarMotionSource>(true).Single(m => m.Model == patient.gameObject);
+                session = SessionType.GetField("instance", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+                Call(session, "StopReceiving", false); RemovePanel();
+                motion.ReportFrame(1, 24);
+                Check(!game.CanStartTraining, "Raw telemetry admitted a game without model calibration");
+                Admit(); at = EditorApplication.timeSinceStartup; stage = 1; return;
+            }
+            if (stage == 1 || stage == 3 || stage == 4) Feed();
+            if (stage == 1 && EditorApplication.timeSinceStartup - at > 1.5)
+            {
+                RemovePanel();
+                Check(motion.HasFreshFrame, "Retarget UDP did not reach patient");
+                Check(game.CanStartTraining, "Accepted 5IMU pose still blocked: " + game.ReadinessStatus);
+                Check(game.menu.TrainingStartAllowed(), "Start menu rejected accepted calibration");
+                if (game.scorer != null && game.taikoNightAction == null && game.bridgeWave == null)
+                {
+                    Check(game.scorer.IsCalibrated && !game.scorer.IsCalibrationBypassed, "Model route used preview bypass");
+                    Check(Get(game.scorer, "calibrationRoutine") == null, "Legacy sampling coroutine still running");
+                    game.scorer.BeginCalibration();
+                    Check(game.scorer.IsCalibrated && Get(game.scorer, "calibrationRoutine") == null,
+                        "Re-entry started legacy calibration");
+                }
+                if (game.bridgeWave != null)
+                {
+                    originalHeight = game.bridgeWave.input.lowHeight;
+                    Check(!game.bridgeWave.calibrationButton.gameObject.activeSelf, "Legacy lying calibration button visible");
+                }
+                at = EditorApplication.timeSinceStartup; stage = 2; return;
+            }
+            if (stage == 2 && EditorApplication.timeSinceStartup - at > .9)
+            {
+                Check(!motion.HasFreshFrame, "Stale UDP remained fresh");
+                Check(!game.CanStartTraining && !game.menu.TrainingStartAllowed(), "Lost model stream allowed start");
+                at = EditorApplication.timeSinceStartup; stage = 3; return;
+            }
+            if (stage == 3 && EditorApplication.timeSinceStartup - at > .8)
+            {
+                Check(game.CanStartTraining, "Fresh stream did not restore start");
+                if (game.bridgeWave != null)
+                    Check(Mathf.Abs(game.bridgeWave.input.lowHeight - originalHeight) < .0001f, "Reconnect changed height baseline");
+                Call(session, "StopReceiving", false);
+                Check(!game.CanStartTraining, "Invalidated model calibration allowed start");
+                Admit(game.bridgeWave != null ? 25f : 0f);
+                at = EditorApplication.timeSinceStartup; stage = 4; return;
+            }
+            if (stage == 4 && EditorApplication.timeSinceStartup - at > .8)
+            {
+                Check(game.CanStartTraining, "New model calibration did not restore readiness");
+                if (game.bridgeWave != null)
+                {
+                    Check(Mathf.Abs(game.bridgeWave.input.lowHeight - originalHeight) > .01f, "New calibration kept old height baseline");
+                    Check(Mathf.Abs(game.bridgeWave.input.Height) < .01f, "Accepted rest pose is not zero height");
+                    var rotations = patient.GetComponentsInChildren<Transform>().Select(t => t.localRotation).ToArray();
+                    var args = new object[] { game.gameObject.scene, 0, 0f };
+                    Check((bool)SessionType.GetMethod("TryGetCalibratedHeight", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, args), "Cannot measure accepted pose");
+                    Check(patient.GetComponentsInChildren<Transform>().Select((t, i) => Quaternion.Angle(t.localRotation, rotations[i]) < .001f).All(v => v), "Height evaluation changed live rig");
+                }
+                Log("PASS " + game.gameObject.scene.name + ": model admission, no legacy gate, disconnect/reconnect, recalibration");
+                Call(session, "StopReceiving", false);
+                if (++index == GameTestMenu.Scenes.Length)
+                {
+                    stage = 10; SceneManager.LoadScene("HipThrustPractice"); return;
+                }
+                stage = 0; SceneManager.LoadScene(GameTestMenu.Scenes[index]);
+            }
+        }
+        catch (Exception error) { Log("FAIL " + error); Finish(1); }
+    }
+    static void Finish(int code)
+    {
+        SessionState.SetBool(Flag, false); EditorApplication.update -= Tick; Application.logMessageReceived -= Observe;
+        if (Application.isBatchMode) EditorApplication.Exit(code); else EditorApplication.isPlaying = false;
+    }
+}

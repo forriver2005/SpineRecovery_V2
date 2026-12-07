@@ -54,7 +54,8 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     private string action, startPose, sessionId;
     private int calibrationSessionId;
     private int prescriptionItemNumber;
-    private Frame pending;
+    private Frame pending, calibrationFrame;
+    private int calibrationRevision;
     private int newestFrame;
     private float pendingAt, firstSentAt;
 
@@ -105,6 +106,17 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     internal static bool IsReady(Scene scene) => !UsesModel(scene) ||
         (instance != null && instance.trainingScene == scene && instance.HasAppliedPose);
+
+    // Preserve the model's accepted rest pose across coach/game transitions.
+    internal static bool TryGetCalibratedHeight(Scene scene, out int revision, out float height)
+    {
+        revision = CalibrationRevision;
+        height = 0f;
+        return UsesModel(scene) && IsReady(scene) && instance.calibrationFrame != null &&
+            instance.retarget != null && instance.retarget.TryMeasureHeight(instance.calibrationFrame, out height);
+    }
+
+    internal static int CalibrationRevision => instance != null ? instance.calibrationRevision : 0;
 
     internal static bool HasCalibration(Scene scene)
     {
@@ -209,6 +221,8 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         action = firstFrame.actionState.action;
         startPose = firstFrame.actionState.startPose;
         calibrationSessionId = firstFrame.actionState.calibrationSessionId;
+        calibrationFrame = firstFrame;
+        calibrationRevision++;
         newestFrame = -1;
         firstSentAt = 0;
         Accept(firstFrame);
@@ -317,6 +331,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         lifetime = null;
         modelSocket = null;
         pending = null;
+        calibrationFrame = null;
         firstSentAt = 0;
         action = null;
         startPose = null;

@@ -25,6 +25,7 @@ internal sealed class FiveImuVmcRetarget
     };
     internal const int JointCount = 24;
 
+    private readonly Animator animator;
     private readonly Transform user, root;
     private readonly Transform[] bones = new Transform[JointToBone.Length];
     private readonly Quaternion[] bindRotations = new Quaternion[JointToBone.Length];
@@ -35,6 +36,7 @@ internal sealed class FiveImuVmcRetarget
 
     internal FiveImuVmcRetarget(Animator animator, ExternalReceiver receiver)
     {
+        this.animator = animator;
         user = animator.transform;
         root = receiver.RootPositionTransform != null ? receiver.RootPositionTransform : user;
         Quaternion inverseBind = Quaternion.Inverse(user.rotation);
@@ -82,6 +84,34 @@ internal sealed class FiveImuVmcRetarget
         bundle.Add(new Message { address = "/VMC/Ext/OK", values = new object[] { 1 } });
         bundle.Add(new Message { address = "/VMC/Ext/T", values = new object[] { time } });
         return bundle;
+    }
+
+    internal bool TryMeasureHeight(FiveImuVmcSession.Frame frame, out float height)
+    {
+        // Evaluate the accepted calibration pose on this rig without changing its
+        // transforms, animation, or live stream. This also works across scenes.
+        ReadPose(frame);
+        var rotations = new Dictionary<Transform, Quaternion>();
+        for (int i = 0; i < bones.Length; i++)
+            if (bones[i] != null) rotations[bones[i]] = LocalRotation(i);
+        var matrices = new Dictionary<Transform, Matrix4x4>();
+        Matrix4x4 World(Transform bone)
+        {
+            if (matrices.TryGetValue(bone, out var cached)) return cached;
+            var local = Matrix4x4.TRS(bone.localPosition,
+                rotations.TryGetValue(bone, out var rotation) ? rotation : bone.localRotation, bone.localScale);
+            return matrices[bone] = bone.parent == null ? local : World(bone.parent) * local;
+        }
+        Vector3 Position(HumanBodyBones bone) => World(animator.GetBoneTransform(bone)).MultiplyPoint3x4(Vector3.zero);
+        height = 0f;
+        foreach (var bone in new[] { HumanBodyBones.Hips, HumanBodyBones.LeftFoot,
+            HumanBodyBones.RightFoot, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg })
+            if (animator.GetBoneTransform(bone) == null) return false;
+        Vector3 foot = Position(HumanBodyBones.LeftFoot), knee = Position(HumanBodyBones.LeftLowerLeg);
+        float length = Vector3.Distance(Position(HumanBodyBones.LeftUpperLeg), knee) + Vector3.Distance(knee, foot);
+        if (length < .01f) return false;
+        height = (Position(HumanBodyBones.Hips).y - (foot.y + Position(HumanBodyBones.RightFoot).y) * .5f) / length;
+        return !float.IsNaN(height) && !float.IsInfinity(height);
     }
 
     private void ReadPose(FiveImuVmcSession.Frame frame)

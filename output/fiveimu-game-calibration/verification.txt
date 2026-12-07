@@ -1,0 +1,21 @@
+Synthetic accepted 5IMU calibration; real retarget, UDP receiver and 18 game scenes. No hardware validation.
+PASS BirdDog_RingSkinC_Recorded: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS BirdDog_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS DeadBug_RingSkinC_Recorded: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS DeadBug_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS HipThrust_RingBridge_NewScoring: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS HipThrust_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS SideBridge_RingBridge_Dynamic: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS SideBridge_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS SideBridgeRight_RingBridge_Dynamic: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS SideBridgeRight_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS CrunchPractice_TaikoNight: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS Crunch_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS LyingCatPractice_TaikoNight: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS LyingCat_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS HipThrust_TaikoNight_Dynamic: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS BridgeWave_StandardFollow: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS BirdDog_RingStar_Hold: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS DeadBug_RingStar_Hold: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS coach-to-game handoff: preserved accepted model pose and automatic height reference
+PASS all 18 scenes and coach handoff; checks=237475

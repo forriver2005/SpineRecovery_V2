@@ -158,12 +158,9 @@ public sealed class GameWorkoutScene : MonoBehaviour
     internal void OpenFiveImuCalibration()
     {
         if (!CanOpenFiveImuCalibration) return;
-        FiveImuVmcSession.OpenGameCalibration(this, () =>
-        {
-            if (bridgeWave != null) bridgeWave.input.InvalidateCalibration();
-            else if (taikoNightAction != null) taikoNightAction.Preparation?.Begin();
-            else scorer?.BeginCalibration();
-        });
+        // All game adapters observe the same model session as coach mode.
+        // Reopening this panel must never restart a legacy pose calibration.
+        FiveImuVmcSession.OpenGameCalibration(this, () => menu.RefreshCalibrationGate());
     }
 
     public void PrepareMenu(string difficulty)

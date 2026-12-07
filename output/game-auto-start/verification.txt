@@ -1,0 +1,40 @@
+Synthetic accepted 5IMU calibration; real retarget, UDP receiver and 18 game scenes. No hardware validation.
+PASS BirdDog_RingSkinC_Recorded: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO BirdDog_RingSkinC_Recorded: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS BirdDog_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO BirdDog_RingBridge_Hold30: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS DeadBug_RingSkinC_Recorded: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO DeadBug_RingSkinC_Recorded: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS DeadBug_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO DeadBug_RingBridge_Hold30: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS HipThrust_RingBridge_NewScoring: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO HipThrust_RingBridge_NewScoring: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS HipThrust_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO HipThrust_RingBridge_Hold30: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS SideBridge_RingBridge_Dynamic: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO SideBridge_RingBridge_Dynamic: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS SideBridge_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO SideBridge_RingBridge_Hold30: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS SideBridgeRight_RingBridge_Dynamic: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO SideBridgeRight_RingBridge_Dynamic: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS SideBridgeRight_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO SideBridgeRight_RingBridge_Hold30: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS CrunchPractice_TaikoNight: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO CrunchPractice_TaikoNight: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS Crunch_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO Crunch_RingBridge_Hold30: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS LyingCatPractice_TaikoNight: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO LyingCatPractice_TaikoNight: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS LyingCat_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO LyingCat_RingBridge_Hold30: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS HipThrust_TaikoNight_Dynamic: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO HipThrust_TaikoNight_Dynamic: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS BridgeWave_StandardFollow: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO BridgeWave_StandardFollow: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS BirdDog_RingStar_Hold: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO BirdDog_RingStar_Hold: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS DeadBug_RingStar_Hold: model admission, no legacy gate, disconnect/reconnect, recalibration
+PASS AUTO DeadBug_RingStar_Hold: ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return
+PASS live ten-second clock through production LateUpdate and the real start button
+PASS coach-to-game handoff: preserved accepted model pose and automatic height reference
+PASS all 18 scenes and coach handoff; checks=323937

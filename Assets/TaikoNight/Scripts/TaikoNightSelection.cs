@@ -119,6 +119,7 @@ namespace TaikoNight
             { difficulties[i].image.sprite = Keys[i] == key ? selected : normal; difficulties[i].interactable = !Prescribed; }
             times.text = (Prescribed ? SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1).TotalRepetitions : readDose()).ToString();
         }
+        internal bool IsPreparationVisible => isActiveAndEnabled && dialog == null;
         void OnEnable() { if (start != null) RefreshInput(); }
         void Update() => RefreshInput();
         bool HasInput()

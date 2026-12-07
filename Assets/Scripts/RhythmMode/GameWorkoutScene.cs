@@ -26,6 +26,13 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public FinalTrainingScore FinalScore => bridgeWave!=null?bridgeWave.FinalScore:taikoNightAction!=null?taikoNightAction.FinalScore:GetComponent<GameTrainingAssessment>()?.FinalScore;
     public bool IsPlaying { get; private set; }
     public bool IsMenuVisible => taikoNightAction != null ? taikoNightAction.IsMenuVisible : menu.IsTrainingMenuVisible;
+    internal GamePreparationAutoStart PreparationAutoStart { get; set; }
+    internal bool CanAutoStartFromPreparation => IsMenuVisible && !IsPlaying &&
+        Time.timeScale > 0f && !AudioListener.pause && session != null && !session.IsRunning &&
+        (panel == null || !panel.activeInHierarchy) &&
+        GetComponent<GameTestMenu>()?.IsOpen != true &&
+        taikoNightAction?.ResultPanel?.gameObject.activeInHierarchy != true &&
+        CanStartTraining && menu.TrainingStartAllowed?.Invoke() != false;
     internal bool UsesFiveImu => usesFiveImu;
     internal bool FiveImuReady => !usesFiveImu || (FiveImuVmcSession.IsReady(gameObject.scene) &&
         GetComponent<CoachCalibrationPanel>()?.IsOpen != true);
@@ -91,7 +98,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
     private void Start()
     {
         BuildUI();
-        if (usesFiveImu && taikoNightAction == null &&
+        if (taikoNightAction == null &&
             FindObjectOfType<TaikoNight.TaikoNightBridgePresentation>() == null)
             GameFiveImuControls.Attach(bridgeWave != null ? bridgeWave.startButton : menu.TrainingStartButton,
                 this, belowGuide: bridgeWave != null);

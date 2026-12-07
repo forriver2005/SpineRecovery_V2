@@ -10,6 +10,7 @@ internal sealed class GameFiveImuControls : MonoBehaviour
 
     internal static void Attach(Button start, GameWorkoutScene game, bool belowGuide = false)
     {
+        GamePreparationAutoStart.Attach(start, game);
         if (start == null || !game.UsesFiveImu) return;
         var font = start.GetComponentInChildren<TMP_Text>(true)?.font ?? game.font;
         var root = new GameObject("5IMU game setup", typeof(RectTransform));
@@ -39,7 +40,9 @@ internal sealed class GameFiveImuControls : MonoBehaviour
     private void Update()
     {
         bool hasCalibration = FiveImuVmcSession.HasCalibration(game.gameObject.scene);
-        status.text = game.FiveImuReady ? string.Empty :
+        status.text = game.FiveImuReady
+            ? (game.PreparationAutoStart?.IsCounting == true
+                ? $"{Mathf.CeilToInt(game.PreparationAutoStart.SecondsRemaining)} 秒后自动开始" : string.Empty) :
             hasCalibration ? "等待 5IMU 姿态数据" : "请完成 5IMU 校准";
         buttonLabel.text = hasCalibration ? "重新校准 5IMU" : "校准 5IMU";
         recalibrate.interactable = game.CanOpenFiveImuCalibration;

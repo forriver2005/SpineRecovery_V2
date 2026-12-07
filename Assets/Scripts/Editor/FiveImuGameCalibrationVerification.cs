@@ -14,7 +14,14 @@ using UnityEngine.SceneManagement;
 public static class FiveImuGameCalibrationVerification
 {
     const string Flag = "FiveImuGameCalibrationVerification";
-    const string Report = "output/fiveimu-game-calibration/verification.txt";
+    const string AutoFlag = "GamePreparationAutoStartVerification";
+    static bool VerifyAutoStart => SessionState.GetBool(AutoFlag, false);
+    static string Report => VerifyAutoStart ? "output/game-auto-start/verification.txt" :
+        "output/fiveimu-game-calibration/verification.txt";
+    static GamePreparationAutoStart autoStart;
+    static UnityEngine.UI.Button startButton;
+    static int starts;
+    static void CountStart() => starts++;
     const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
     static readonly Type SessionType = typeof(GameWorkoutScene).Assembly.GetType("FiveImuVmcSession");
     static readonly Type FrameType = SessionType.GetNestedType("Frame", BindingFlags.NonPublic);
@@ -32,8 +39,11 @@ public static class FiveImuGameCalibrationVerification
         if (SessionState.GetBool(Flag, false)) Subscribe();
     }
     static void Subscribe() { EditorApplication.update -= Tick; EditorApplication.update += Tick; Application.logMessageReceived += Observe; }
-    public static void Run()
+    public static void Run() => StartRun(false);
+    public static void RunAutoStart() => StartRun(true);
+    static void StartRun(bool auto)
     {
+        SessionState.SetBool(AutoFlag, auto);
         Directory.CreateDirectory(Path.GetDirectoryName(Report));
         File.WriteAllText(Report, "Synthetic accepted 5IMU calibration; real retarget, UDP receiver and 18 game scenes. No hardware validation.\n");
         index = stage = checks = 0;
@@ -107,6 +117,78 @@ public static class FiveImuGameCalibrationVerification
                 Log("PASS coach-to-game handoff: preserved accepted model pose and automatic height reference");
                 Log("PASS all 18 scenes and coach handoff; checks=" + checks); Finish(0); return;
             }
+            if (stage == 22)
+            {
+                Feed();
+                double elapsed = EditorApplication.timeSinceStartup - at;
+                if (elapsed < 9.8) Check(starts == 2, "Live clock started before ten seconds");
+                if (starts < 3) { Check(elapsed < 15, "Production LateUpdate did not auto-start"); return; }
+                Check(starts == 3 && elapsed >= 9.8, "Live clock did not start exactly once at ten seconds");
+                Log("PASS live ten-second clock through production LateUpdate and the real start button");
+                game.menu.TrainingStarted -= CountStart;
+                game.StopTraining(); NextScene(); return;
+            }
+            if (stage == 20 || stage == 21)
+            {
+                Feed();
+                if (EditorApplication.timeSinceStartup - at < .8) return;
+                Check(game.CanStartTraining, "Game not ready for auto-start test");
+                if (stage == 20)
+                {
+                    autoStart = (GamePreparationAutoStart)typeof(GameWorkoutScene).GetProperty("PreparationAutoStart", Fields).GetValue(game);
+                    Check(autoStart != null, "Visible start button has no auto-start timer");
+                    startButton = autoStart.GetComponent<UnityEngine.UI.Button>();
+                    autoStart.enabled = false; // Test exact deadlines without waiting 10 seconds per case.
+                    Call(autoStart, "OnApplicationFocus", true);
+                    starts = 0; game.menu.TrainingStarted += CountStart;
+                    Call(autoStart, "Tick", 100d);
+                    Check(autoStart.IsCounting && autoStart.SecondsRemaining == 10f, "Timer did not start at ten seconds");
+                    Call(autoStart, "Tick", 109.99d); Check(starts == 0, "Started before ten seconds");
+                    var admission = game.menu.TrainingStartAllowed;
+                    game.menu.TrainingStartAllowed = () => false;
+                    Call(autoStart, "Tick", 110d); Check(starts == 0 && !autoStart.IsCounting, "Blocked admission did not cancel timer");
+                    game.menu.TrainingStartAllowed = admission;
+                    Call(autoStart, "Tick", 111d); Check(autoStart.SecondsRemaining == 10f, "Readiness recovery reused expired timer");
+                    if (game.taikoNightAction != null)
+                    {
+                        game.taikoNightAction.ResultPanel.gameObject.SetActive(true);
+                        Call(autoStart, "Tick", 130d);
+                        Check(starts == 0 && !autoStart.IsCounting, "Result screen allowed automatic replay");
+                        game.taikoNightAction.ResultPanel.Hide();
+                    }
+                    game.TogglePanel(); Call(autoStart, "Tick", 130d);
+                    Check(starts == 0 && !autoStart.IsCounting, "Workout panel allowed auto start"); game.TogglePanel();
+                    var navigation = game.GetComponent<GameTestMenu>();
+                    if (navigation != null)
+                    {
+                        navigation.Open(); Call(autoStart, "Tick", 140d);
+                        Check(starts == 0 && !autoStart.IsCounting, "Navigation panel allowed auto start"); navigation.Close();
+                    }
+                    Call(autoStart, "OnApplicationPause", true); Call(autoStart, "Tick", 150d);
+                    Check(!autoStart.IsCounting, "Backgrounded game kept counting");
+                    Call(autoStart, "OnApplicationPause", false); Call(autoStart, "Tick", 160d);
+                    Check(autoStart.SecondsRemaining == 10f, "Resume did not restart ten seconds");
+                    startButton.onClick.Invoke();
+                    Check(starts == 1, "Manual click did not start exactly once");
+                    Call(autoStart, "Tick", 180d); Check(starts == 1, "Manual start was followed by duplicate auto start");
+                    game.StopTraining(); at = EditorApplication.timeSinceStartup; stage = 21; return;
+                }
+                Call(autoStart, "OnEnable"); // The test disabled automatic LateUpdate; reproduce showing the button again.
+                Call(autoStart, "Tick", 1000d); Call(autoStart, "Tick", 1009.99d);
+                Check(starts == 1, "Returned preparation started before ten seconds");
+                Call(autoStart, "Tick", 1010d);
+                Check(starts == 2, "Ten-second timeout did not invoke the real start flow exactly once");
+                Call(autoStart, "Tick", 1020d); Check(starts == 2, "Auto-start invoked more than once");
+                Log("PASS AUTO " + game.gameObject.scene.name + ": ten-second boundary, manual start, single auto start, blocked admission, dialogs, background, return");
+                game.StopTraining();
+                if (index == GameTestMenu.Scenes.Length - 1)
+                {
+                    autoStart.enabled = true; Call(autoStart, "OnApplicationFocus", true);
+                    at = EditorApplication.timeSinceStartup; stage = 22; return;
+                }
+                game.menu.TrainingStarted -= CountStart;
+                NextScene(); return;
+            }
             if (stage == 0)
             {
                 game = UnityEngine.Object.FindObjectOfType<GameWorkoutScene>();
@@ -172,15 +254,20 @@ public static class FiveImuGameCalibrationVerification
                     Check(patient.GetComponentsInChildren<Transform>().Select((t, i) => Quaternion.Angle(t.localRotation, rotations[i]) < .001f).All(v => v), "Height evaluation changed live rig");
                 }
                 Log("PASS " + game.gameObject.scene.name + ": model admission, no legacy gate, disconnect/reconnect, recalibration");
-                Call(session, "StopReceiving", false);
-                if (++index == GameTestMenu.Scenes.Length)
-                {
-                    stage = 10; SceneManager.LoadScene("HipThrustPractice"); return;
-                }
-                stage = 0; SceneManager.LoadScene(GameTestMenu.Scenes[index]);
+                if (VerifyAutoStart) { stage = 20; at = EditorApplication.timeSinceStartup; return; }
+                NextScene();
             }
         }
         catch (Exception error) { Log("FAIL " + error); Finish(1); }
+    }
+    static void NextScene()
+    {
+        Call(session, "StopReceiving", false);
+        if (++index == GameTestMenu.Scenes.Length)
+        {
+            stage = 10; SceneManager.LoadScene("HipThrustPractice"); return;
+        }
+        stage = 0; SceneManager.LoadScene(GameTestMenu.Scenes[index]);
     }
     static void Finish(int code)
     {

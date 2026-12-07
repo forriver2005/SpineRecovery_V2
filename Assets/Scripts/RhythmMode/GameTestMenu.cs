@@ -28,6 +28,7 @@ public sealed class GameTestMenu : MonoBehaviour
         get => true;
     }
     public GameObject Panel => panel;
+    internal bool IsOpen => opened || loading || IsPaused;
     public Button[] GameButtons { get; private set; }
     public bool IsPaused => entry != null && (entry.bridgeWave!=null?entry.bridgeWave.State==BridgeWave.BridgeWaveFollowController.RunState.Paused:entry.taikoNightAction!=null?TaikoNight.TaikoNightPracticeClock.IsPaused:entry.taiko != null ? entry.taiko.IsPaused : entry.coach!=null&&entry.coach.IsActionPaused);
     GameWorkoutScene entry;

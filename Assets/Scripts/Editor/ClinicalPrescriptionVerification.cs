@@ -128,7 +128,7 @@ public static class ClinicalPrescriptionVerification
 
     private static void VerifyAllGamesAndRepeats(TrainingSessionService service, PracticeSessionController practice)
     {
-        string[] keys = { "dead_bug_hold30", "bird_dog_hold30", "curl_up_hold30", "cat_camel_hold30", "hip_thrust_curve", "hip_thrust_curve" };
+        string[] keys = { "dead_bug_hold30", "bird_dog_hold30", "dead_bug_star_hold", "bird_dog_star_hold", "curl_up_hold30", "cat_camel_hold30", "hip_thrust_curve", "hip_thrust_curve" };
         var actions = keys.SelectMany((key, index) => new[] { true, false }.Select(coach => {
             var action = Action(key, coach);
             action.prescriptionItemId = 100 + index;
@@ -171,6 +171,7 @@ public static class ClinicalPrescriptionVerification
                     var dose = workout.taiko.PrescriptionDose;
                     Call(dose, "Awake");
                     Check(dose.Total == 6 && dose.HoldSeconds == 45, "Recorded hold scene applies prescribed count and seconds: " + keys[index]);
+                    VerifyFrozenPrescriptionScore(entry.Key);
                     SpineFlowTrainingSession.MarkPrescriptionGameCompleted(6);
                 }
                 Check(SpineFlowTrainingSession.CurrentPrescriptionGameCompleted && (bool)Call(service, "PrepareActionFeedback"), "Game opens its action questionnaire: " + keys[index]);
@@ -183,6 +184,29 @@ public static class ClinicalPrescriptionVerification
             }
             finally { EditorSceneManager.CloseScene(scene, true); }
         }
+    }
+
+    [Serializable] private sealed class ScoreExport { public ScoreRow[] actionResults; public GameRow[] gameResults; }
+    [Serializable] private sealed class ScoreRow { public string trainingMode; public int overallScore; public bool scoreAvailable; }
+    [Serializable] private sealed class GameRow { public string playedGameId; public int score; public int plannedRepetitions; public float trackingCoverage; }
+
+    private static void VerifyFrozenPrescriptionScore(string key)
+    {
+        var score = new FinalTrainingScore();
+        score.Reset(FinalTrainingScore.Mode.TimedHold, Enumerable.Range(0, 6).Select(_ => new FinalTrainingScore.Plan(47,45,1,1)).ToArray());
+        SpineFlowTrainingSession.BeginFinalGameTraining(score,key,"standard",false);
+        for (int i=0;i<6;i++) { score.ObserveCoverage(i,47,true); score.ObserveHold(i,45,true,true); }
+        score.Finish();
+        SpineFlowTrainingSession.SaveUnifiedGameAssessment(key,"standard",new TrainingQualitySummary(),0);
+        SpineFlowTrainingSession.SaveUnifiedFinalGameAssessment(key,"standard",new FinalTrainingScore(),0,0,0);
+        score.Reset(FinalTrainingScore.Mode.TimedHold,new[]{new FinalTrainingScore.Plan(3,1,1,1)});
+        var result=JsonUtility.FromJson<ScoreExport>(SpineFlowTrainingSession.CaptureUnifiedResult());
+        var action=result.actionResults.Last(a=>a.trainingMode=="game");
+        var game=result.gameResults.Last();
+        Check(action.scoreAvailable&&action.overallScore==100&&game.score==100,
+            "Frozen prescription score survives legacy callbacks and source reset: "+key);
+        Check(game.playedGameId==key&&game.plannedRepetitions==6&&game.trackingCoverage==1,
+            "Frozen prescription keeps game identity, dose and coverage: "+key);
     }
 
     private static TrainingAction Action(string key, bool coach)

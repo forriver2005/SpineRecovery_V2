@@ -131,4 +131,10 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/LyingCat_RingBridge_Hold30.unity
     guid: 2218ba924bbc02644a7287290b8bdae2
+  - enabled: 1
+    path: Assets/Scenes/BirdDog_RingStar_Hold.unity
+    guid: 6cf5c3465f4002e498d24424f820281a
+  - enabled: 1
+    path: Assets/Scenes/DeadBug_RingStar_Hold.unity
+    guid: de3b5f649da7a7e4f987169407218f7d
   m_configObjects: {}

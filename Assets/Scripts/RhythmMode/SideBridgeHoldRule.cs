@@ -65,7 +65,7 @@ public sealed class SideBridgeHoldRule
         hasProgress=false;peak=speed=phaseSeconds=supportLoss=0;
     }
 
-    public void Step(float progress,float quality,float deltaTime,bool validInput,float eligibleHoldDelta=-1,bool sideSupport=true,bool stable=true,bool lowPosture=true)
+    public void Step(float progress,float quality,float deltaTime,bool validInput,float eligibleHoldDelta=-1,bool sideSupport=true,bool stable=true,bool lowPosture=true,bool allowHoldEntry=true,bool allowCompletion=true)
     {
         float dt=float.IsNaN(deltaTime)||float.IsInfinity(deltaTime)?0:Mathf.Clamp(deltaTime,0,.1f);
         float holdDt=float.IsNaN(eligibleHoldDelta)||float.IsInfinity(eligibleHoldDelta)?0:eligibleHoldDelta<0?dt:Mathf.Clamp(eligibleHoldDelta,0,dt);
@@ -92,10 +92,12 @@ public sealed class SideBridgeHoldRule
                 else
                 {
                     confirmation=0;
-                    if(LowConfirmed&&progress>=start){ChangePhase(Stage.Raising);StepRaising(progress,quality,dt,holdDt,sideSupport,stable);}
+                    if(LowConfirmed&&progress>=start){ChangePhase(Stage.Raising);if(allowHoldEntry)StepRaising(progress,quality,dt,holdDt,sideSupport,stable);}
                 }
                 break;
-            case Stage.Raising: StepRaising(progress,quality,dt,holdDt,sideSupport,stable);break;
+            case Stage.Raising:
+                if(allowHoldEntry)StepRaising(progress,quality,dt,holdDt,sideSupport,stable);
+                break;
             case Stage.Holding:
                 peak=Mathf.Max(peak,progress);
                 HoldingCorrectly=sideSupport&&stable&&progress>=SustainProgress&&quality>=ValidQuality;
@@ -122,11 +124,18 @@ public sealed class SideBridgeHoldRule
                 else confirmation=0;
                 break;
             case Stage.Lowering:
+                // A correction during the prescribed hold may resume this attempt.
+                // Reconfirm the high pose; never join its continuous timer to the old hold.
+                if(!allowCompletion&&allowHoldEntry&&sideSupport&&stable&&progress>=EnterProgress&&quality>=ValidQuality)
+                {ChangePhase(Stage.Raising);StepRaising(progress,quality,dt,holdDt,sideSupport,stable);break;}
                 if(progress<=rest&&lowPosture)
                 {
                     confirmation+=dt;
                     if(confirmation+.00001f>=.08f&&phaseSeconds+.00001f>=.20f)
                     {
+                        // Pre-target ripples and a mid-hold adjustment cannot consume
+                        // the demonstrated repetition before its instructed return.
+                        if(!allowCompletion){ChangePhase(Stage.Rest);LowConfirmed=true;break;}
                         float achieved=RequiresContinuousHold?BestContinuousSeconds:RoundValidHoldSeconds;
                         CompletedRounds++;if(TrainingScoringTolerance.HoldQualified(achieved,TargetHoldSeconds,RequiresContinuousHold))QualifiedRounds++;
                         LastRoundBest=RoundBest;LastRoundHoldSeconds=achieved;
@@ -148,7 +157,7 @@ public sealed class SideBridgeHoldRule
     void StepRaising(float progress,float quality,float dt,float holdDt,bool sideSupport,bool stable)
     {
         peak=Mathf.Max(peak,progress);
-        if(progress>=recognizeTop&&sideSupport)
+        if(progress>=EnterProgress&&quality>=ValidQuality&&sideSupport&&stable)
         {
             badSeconds=0;confirmation+=dt;
             if(progress>=EnterProgress&&quality>=ValidQuality&&stable)pendingHold+=holdDt;

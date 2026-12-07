@@ -1,0 +1,9 @@
+{
+  "source": "圆环C_星轨光环_Unity交付.zip",
+  "sha256": "fc62452677a7239743866f6260bcd127b5c3aaf349da1c9ef5a6eafa4830fc7b",
+  "imported": "Assets/RingStar",
+  "scenes": [
+    "Assets/Scenes/BirdDog_RingStar_Hold.unity",
+    "Assets/Scenes/DeadBug_RingStar_Hold.unity"
+  ]
+}

@@ -18,6 +18,24 @@ public static class SideBridgeRightGameBuilder
     const string Dynamic = "Assets/Scenes/SideBridgeRight_RingBridge_Dynamic.unity";
     const string Hold30 = "Assets/Scenes/SideBridgeRight_RingBridge_Hold30.unity";
 
+    // Update imported references in place, retaining scene and asset GUIDs.
+    public static void RefreshRightReferences()
+    {
+        AssetDatabase.ImportAsset(Recording,ImportAssetOptions.ForceUpdate|ImportAssetOptions.ForceSynchronousImport);
+        var scene=EditorSceneManager.OpenScene(Dynamic);
+        var game=scene.GetRootGameObjects().SelectMany(r=>r.GetComponentsInChildren<HipThrustTaikoController>(true)).Single();
+        var clip=AssetDatabase.LoadAllAssetsAtPath(Recording).OfType<AnimationClip>().Single(c=>c.name=="sidebridgeright_routine");
+        var generated=BakeTimeline(game.CoachAnimator,clip,"sidebridgeright_routine");
+        generated.name="SideBridgeRightTimeline";
+        var existing=AssetDatabase.LoadAssetAtPath<HipThrustPhaseTimeline>(TimelinePath);
+        EditorUtility.CopySerialized(generated,existing);UnityEngine.Object.DestroyImmediate(generated);EditorUtility.SetDirty(existing);
+        var frames=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(Recording)).segments[0].frames;
+        var wrap=RecordedCoachMotionImporter.Bake("sidebridgeright_wrap",new[]{frames[1459],frames[435]},0,1,1f/HipThrustHold30Timeline.WrapSeconds,0,false,true);
+        var originalWrap=AssetDatabase.LoadAssetAtPath<AnimationClip>(Root+"SideBridgeRight_Wrap.anim");
+        EditorUtility.CopySerialized(wrap,originalWrap);UnityEngine.Object.DestroyImmediate(wrap);EditorUtility.SetDirty(originalWrap);
+        AssetDatabase.SaveAssets();
+    }
+
     [MenuItem("Tools/Ring Bridge/Create Right Side Bridge Games")]
     public static void Build()
     {

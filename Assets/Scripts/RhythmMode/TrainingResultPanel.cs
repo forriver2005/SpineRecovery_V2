@@ -8,7 +8,7 @@ public sealed class TrainingResultPanel : MonoBehaviour
 {
     CanvasScaler scaler;
     TMP_FontAsset font;
-    TMP_Text title,score,scoreCaption,quality,holdTime,followingTime,repetitions,workoutStatus;
+    TMP_Text title,score,scoreCaption,quality,holdTime,followingTime,repetitions,workoutStatus,returnLabel;
     Action onReturn;
     public TMP_Text ScoreLabel => score;
     public Button ReturnButton { get; private set; }
@@ -34,7 +34,7 @@ public sealed class TrainingResultPanel : MonoBehaviour
         ReturnButton.onClick.AddListener(ReturnOrContinue);
         var training=SpineRecovery.App.AppBootstrap.Instance?.Training;
         bool prescribed=training?.IsV2Prescription==true;
-        Label(prescribed?training.GameContinueLabel:"返回选择",new Vector2(0,-390),new Vector2(350,65),30);
+        returnLabel=Label(prescribed?training.GameContinueLabel:"返回选择",new Vector2(0,-390),new Vector2(350,65),30);
         workoutStatus=Label("",new Vector2(0,-318),new Vector2(1450,42),26);
     }
     public void Show(string actionName,FinalTrainingScore s,bool preview=false)
@@ -45,12 +45,17 @@ public sealed class TrainingResultPanel : MonoBehaviour
     {
         var training=SpineRecovery.App.AppBootstrap.Instance?.Training;
         if(training?.IsV2Prescription==true){training.ContinuePrescription();return;}
+        if(SpineFlowTrainingSession.HasMobileSession&&SpineFlowTrainingSession.TryReturnToMobile())return;
         Hide();if(GameWorkoutSession.Instance.IsRunning)GameWorkoutSession.Instance.Cancel();onReturn?.Invoke();
     }
     public void Hide()=>gameObject.SetActive(false);
     public void Refresh(string actionName,FinalTrainingScore s,bool preview=false)
     {
         bool available=s.CanPublish&&!preview,hold=s.Kind==FinalTrainingScore.Mode.TimedHold;
+        ReturnButton.interactable=s.Finished||preview;
+        var training=SpineRecovery.App.AppBootstrap.Instance?.Training;
+        returnLabel.text=training?.IsV2Prescription==true?training.GameContinueLabel:
+            SpineFlowTrainingSession.HasMobileSession?"返回手机":"返回选择";
         title.text=actionName+" · 本组训练报告";
         score.text=preview?"流程测试":available?s.Score.ToString():"数据不足";score.fontSize=available?150:60;
         scoreCaption.text=preview?"本次未记录训练成绩":hold?"保持达标率 / 100":"往复总成绩 / 100";

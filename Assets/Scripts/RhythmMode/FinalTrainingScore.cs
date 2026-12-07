@@ -49,6 +49,7 @@ public sealed class FinalTrainingScore
     public Mode Kind { get; private set; }
     public Attempt[] Attempts { get; private set; }=Array.Empty<Attempt>();
     public bool Finished { get; private set; }
+    public int MeasuredSamples { get; private set; }
     public event Action<FinalTrainingScore> Settled;
     public int Planned => Attempts.Length;
     public int Complete { get {int n=0;foreach(var a in Attempts)if(a.Complete)n++;return n;} }
@@ -79,7 +80,7 @@ public sealed class FinalTrainingScore
     public float UpperBound => Kind==Mode.TimedHold&&TargetHold>0?Mathf.Clamp((float)(100*(ValidHold+Math.Max(0,Expected-Tracked))/TargetHold),0,100):100;
     public void Reset(Mode mode,Plan[] plans)
     {
-        Kind=mode;Finished=false;Attempts=new Attempt[plans.Length];
+        Kind=mode;Finished=false;MeasuredSamples=0;Attempts=new Attempt[plans.Length];
         for(int i=0;i<plans.Length;i++)
         {
             var p=plans[i];if(!Finite(p.duration)||p.duration<=0||p.target<0||p.lift<0||p.lower<0)throw new ArgumentException("Invalid settlement plan");
@@ -98,7 +99,7 @@ public sealed class FinalTrainingScore
     {
         if(Finished||index<0||index>=Planned||!Finite(seconds)||seconds<=0)return;
         var a=Attempts[index];double limit=Kind==Mode.TimedHold?a.plan.target:a.plan.duration;
-        double dt=Math.Min(seconds,Math.Max(0,limit-a.observed));a.observed+=dt;if(tracked)a.tracked+=dt;
+        double dt=Math.Min(seconds,Math.Max(0,limit-a.observed));a.observed+=dt;if(tracked){a.tracked+=dt;if(dt>0)MeasuredSamples++;}
     }
     public void ObservePart(int index,Part part,double seconds,bool tracked,float quality)
     {

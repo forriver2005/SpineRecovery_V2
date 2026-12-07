@@ -120,6 +120,13 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         return true;
     }
 
+    internal static CoachCalibrationPanel BeginCoachPreparation(PracticeSessionController coach,
+        CoachFlowPresentation guide, Action<bool> showUser, Action onComplete)
+    {
+        string required = ActionForScene(coach.gameObject.scene.name);
+        return CoachCalibrationPanel.ShowGuided(coach, instance, required, guide, showUser, onComplete);
+    }
+
     internal static void OpenGameCalibration(GameWorkoutScene game, Action onComplete)
     {
         Scene scene = game.gameObject.scene;

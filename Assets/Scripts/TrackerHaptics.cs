@@ -617,7 +617,7 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
 
         foreach (SlimeVrHapticTrackerSnapshot tracker in trackers)
         {
-            if (tracker == null || !tracker.connected || string.IsNullOrWhiteSpace(tracker.ip))
+            if (tracker == null || !tracker.connected)
             {
                 continue;
             }
@@ -634,7 +634,7 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
             if (string.Equals(tracker.status, "OK", StringComparison.OrdinalIgnoreCase))
                 trackedLocations.Add(location);
 
-            if (!discovered.ContainsKey(location))
+            if (!string.IsNullOrWhiteSpace(tracker.ip) && !discovered.ContainsKey(location))
             {
                 discovered.Add(location, tracker.ip.Trim());
             }

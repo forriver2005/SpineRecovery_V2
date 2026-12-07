@@ -2,6 +2,15 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 
+public enum TorsoHighlightArea
+{
+    Full,
+    Abdomen,
+    Back,
+    LeftWaist,
+    RightWaist
+}
+
 /// <summary>
 /// Builds skinned overlay meshes from the avatar's existing bone weights, so a
 /// body part glows directly on the user model without destructively editing the
@@ -36,6 +45,8 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
     private MaterialPropertyBlock colorPropertyBlock;
     private bool isBuilt;
     private bool hipPelvisBuiltAtTarget;
+    private TorsoHighlightArea torsoArea;
+    private bool preparationSegmentsOnly;
     private float nextAutomaticBuildAttemptTime;
     private int buildAttemptCount;
 
@@ -91,20 +102,31 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
         runtimeMaterial.SetFloat("_Pulse", Mathf.Lerp(pulseRange.x, pulseRange.y, wave));
     }
 
-    public void Configure(Animator animator)
+    public void Configure(Animator animator, TorsoHighlightArea area = TorsoHighlightArea.Full)
     {
         if (animator == null)
         {
             return;
         }
 
-        if (targetAnimator == animator && isBuilt)
+        if (targetAnimator == animator && torsoArea == area && isBuilt)
         {
             return;
         }
 
         targetAnimator = animator;
+        torsoArea = area;
         hipPelvisBuiltAtTarget = false;
+        Rebuild();
+    }
+
+    internal void ConfigurePreparationSegments(Animator animator)
+    {
+        preparationSegmentsOnly = true;
+        targetAnimator = animator;
+        highlightColor = new Color(1f, 0.68f, 0.19f, 0.96f);
+        minimumTriangleWeight = 0.42f;
+        SetPulseEnabled(false);
         Rebuild();
     }
 
@@ -394,7 +416,9 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
             return;
         }
 
-        BodyPart[] parts = pelvisOnly ? new[] { BodyPart.HipPelvis } : new[]
+        BodyPart[] parts = pelvisOnly ? new[] { BodyPart.HipPelvis } : preparationSegmentsOnly
+            ? new[] { BodyPart.LeftArm, BodyPart.RightArm, BodyPart.LeftLeg, BodyPart.RightLeg, BodyPart.Torso }
+            : new[]
         {
             BodyPart.LeftArm,
             BodyPart.RightArm,
@@ -406,12 +430,23 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
 
         var weightsByPart = new Dictionary<BodyPart, float[]>();
         var trianglesByPart = new Dictionary<BodyPart, List<int>>();
-        bool[] hipPelvisRegion = BuildHipPelvisRegion(source, sourceMesh);
+        bool[] hipPelvisRegion = preparationSegmentsOnly ? null : BuildHipPelvisRegion(source, sourceMesh);
+        bool[] torsoRegion = pelvisOnly || torsoArea == TorsoHighlightArea.Full
+            ? null : BuildTorsoHighlightRegion(source, sourceMesh);
+        BodyPart[] preparationBoneParts = null;
+        if (preparationSegmentsOnly)
+        {
+            preparationBoneParts = new BodyPart[bones.Length];
+            for (int i = 0; i < bones.Length; i++)
+            {
+                if (bones[i] != null) preparationBoneParts[i] = ClassifyPreparationBone(bones[i]);
+            }
+        }
         foreach (BodyPart part in parts)
         {
             weightsByPart[part] = part == BodyPart.HipPelvis
                 ? BuildHipPelvisVertexWeights(weights, bones, hipPelvisRegion)
-                : BuildVertexWeights(weights, bones, part);
+                : BuildVertexWeights(weights, bones, part, preparationBoneParts);
             trianglesByPart[part] = new List<int>();
         }
 
@@ -419,7 +454,8 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
             sourceMesh,
             parts,
             weightsByPart,
-            trianglesByPart);
+            trianglesByPart,
+            torsoRegion);
         foreach (BodyPart part in parts)
         {
             List<int> selectedTriangles = trianglesByPart[part];
@@ -435,17 +471,18 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
         }
     }
 
-    private float[] BuildVertexWeights(BoneWeight[] weights, Transform[] bones, BodyPart part)
+    private float[] BuildVertexWeights(BoneWeight[] weights, Transform[] bones, BodyPart part,
+        BodyPart[] preparationBoneParts)
     {
         float[] result = new float[weights.Length];
         for (int index = 0; index < weights.Length; index++)
         {
             BoneWeight weight = weights[index];
             result[index] =
-                GetWeightForBone(weight.boneIndex0, weight.weight0, bones, part) +
-                GetWeightForBone(weight.boneIndex1, weight.weight1, bones, part) +
-                GetWeightForBone(weight.boneIndex2, weight.weight2, bones, part) +
-                GetWeightForBone(weight.boneIndex3, weight.weight3, bones, part);
+                GetWeightForBone(weight.boneIndex0, weight.weight0, bones, part, preparationBoneParts) +
+                GetWeightForBone(weight.boneIndex1, weight.weight1, bones, part, preparationBoneParts) +
+                GetWeightForBone(weight.boneIndex2, weight.weight2, bones, part, preparationBoneParts) +
+                GetWeightForBone(weight.boneIndex3, weight.weight3, bones, part, preparationBoneParts);
         }
 
         return result;
@@ -487,6 +524,71 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
             (IsInBranch(bone, HumanBodyBones.LeftUpperLeg) && !IsInBranch(bone, HumanBodyBones.LeftLowerLeg)) ||
             (IsInBranch(bone, HumanBodyBones.RightUpperLeg) && !IsInBranch(bone, HumanBodyBones.RightLowerLeg)) ||
             ContainsAny(bone.name.ToLowerInvariant(), "pelvis", "glute", "butt");
+    }
+
+    private bool[] BuildTorsoHighlightRegion(SkinnedMeshRenderer source, Mesh mesh)
+    {
+        Transform hips = targetAnimator.GetBoneTransform(HumanBodyBones.Hips);
+        Transform left = targetAnimator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+        Transform right = targetAnimator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        var region = new bool[mesh.vertexCount];
+        if (hips == null || left == null || right == null) return region;
+
+        // Classify the skin in its bind pose so the mask follows the same vertices
+        // as the user bends or turns. Some meshes omit unused landmark bones.
+        Transform[] bones = source.bones;
+        Matrix4x4[] bindPoses = mesh.bindposes;
+        Vector3[] vertices;
+        if (TryGetBindPosition(hips, bones, bindPoses, out Vector3 origin) &&
+            TryGetBindPosition(left, bones, bindPoses, out Vector3 leftJoint) &&
+            TryGetBindPosition(right, bones, bindPoses, out Vector3 rightJoint))
+        {
+            vertices = mesh.vertices;
+        }
+        else
+        {
+            origin = source.transform.InverseTransformPoint(hips.position);
+            leftJoint = source.transform.InverseTransformPoint(left.position);
+            rightJoint = source.transform.InverseTransformPoint(right.position);
+            var baked = new Mesh();
+            source.BakeMesh(baked);
+            vertices = baked.vertices;
+            DisposeUnityObject(baked);
+        }
+
+        Vector3 trunk = (leftJoint + rightJoint) * 0.5f - origin;
+        float trunkLength = trunk.magnitude;
+        Vector3 up = trunk.normalized;
+        Vector3 lateral = Vector3.ProjectOnPlane(rightJoint - leftJoint, up);
+        float shoulderWidth = lateral.magnitude;
+        if (trunkLength <= 0.0001f || shoulderWidth <= 0.0001f) return region;
+        lateral /= shoulderWidth;
+        Vector3 forward = Vector3.Cross(lateral, up);
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            Vector3 offset = vertices[i] - origin;
+            float height = Vector3.Dot(offset, up) / trunkLength;
+            float across = Vector3.Dot(offset, lateral) / shoulderWidth;
+            float depth = Vector3.Dot(offset, forward) / trunkLength;
+            region[i] = torsoArea switch
+            {
+                TorsoHighlightArea.Abdomen => height >= 0.14f && height <= 0.63f &&
+                    Mathf.Abs(across) <= 0.33f && depth >= 0.035f,
+                TorsoHighlightArea.Back => height >= 0.17f && height <= 0.90f &&
+                    Mathf.Abs(across) <= 0.29f && depth <= -0.035f,
+                _ => height >= 0.10f && height <= 0.65f &&
+                    (torsoArea == TorsoHighlightArea.LeftWaist ? -across : across) >= 0.16f
+            };
+        }
+        return region;
+    }
+
+    private static bool TryGetBindPosition(Transform bone, Transform[] bones, Matrix4x4[] bindPoses, out Vector3 position)
+    {
+        int index = System.Array.IndexOf(bones, bone);
+        position = index >= 0 && index < bindPoses.Length
+            ? bindPoses[index].inverse.MultiplyPoint3x4(Vector3.zero) : Vector3.zero;
+        return index >= 0 && index < bindPoses.Length;
     }
 
     private bool[] BuildHipPelvisRegion(
@@ -537,18 +639,36 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
             region[index] = alongTorso >= -1.0f && alongTorso <= 0.45f &&
                 acrossPelvis <= 1.25f && depth <= 0.75f;
         }
-        Destroy(posedMesh);
+        DisposeUnityObject(posedMesh);
         return region;
     }
 
-    private float GetWeightForBone(int index, float weight, Transform[] bones, BodyPart part)
+    private float GetWeightForBone(int index, float weight, Transform[] bones, BodyPart part,
+        BodyPart[] preparationBoneParts)
     {
         if (weight <= 0f || index < 0 || index >= bones.Length || bones[index] == null)
         {
             return 0f;
         }
 
-        return ClassifyBone(bones[index]) == part ? weight : 0f;
+        BodyPart bonePart = preparationBoneParts == null
+            ? ClassifyBone(bones[index]) : preparationBoneParts[index];
+        return bonePart == part ? weight : 0f;
+    }
+
+    private BodyPart ClassifyPreparationBone(Transform bone)
+    {
+        if (IsInBranch(bone, HumanBodyBones.LeftLowerArm) && !IsInBranch(bone, HumanBodyBones.LeftHand))
+            return BodyPart.LeftArm;
+        if (IsInBranch(bone, HumanBodyBones.RightLowerArm) && !IsInBranch(bone, HumanBodyBones.RightHand))
+            return BodyPart.RightArm;
+        if (IsInBranch(bone, HumanBodyBones.LeftLowerLeg) && !IsInBranch(bone, HumanBodyBones.LeftFoot))
+            return BodyPart.LeftLeg;
+        if (IsInBranch(bone, HumanBodyBones.RightLowerLeg) && !IsInBranch(bone, HumanBodyBones.RightFoot))
+            return BodyPart.RightLeg;
+        if (ClassifyBone(bone) == BodyPart.Torso)
+            return BodyPart.Torso;
+        return BodyPart.None;
     }
 
     private BodyPart ClassifyBone(Transform bone)
@@ -701,7 +821,8 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
         Mesh mesh,
         IReadOnlyList<BodyPart> parts,
         IReadOnlyDictionary<BodyPart, float[]> weightsByPart,
-        IReadOnlyDictionary<BodyPart, List<int>> trianglesByPart)
+        IReadOnlyDictionary<BodyPart, List<int>> trianglesByPart,
+        bool[] torsoRegion)
     {
         for (int subMesh = 0; subMesh < mesh.subMeshCount; subMesh++)
         {
@@ -745,7 +866,9 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
                         ? Mathf.Max(minimumTriangleWeight, 0.36f)
                         : minimumTriangleWeight;
                 if (dominantPart == BodyPart.None ||
-                    dominantWeight < requiredWeight)
+                    dominantWeight < requiredWeight ||
+                    (dominantPart == BodyPart.Torso && torsoRegion != null &&
+                     !(torsoRegion[a] && torsoRegion[b] && torsoRegion[c])))
                 {
                     continue;
                 }
@@ -844,6 +967,13 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
         runtimeMaterial.name = "Runtime Body Part Highlight";
         runtimeMaterial.SetColor("_Color", highlightColor);
         runtimeMaterial.SetFloat("_Pulse", 1f);
+        if (preparationSegmentsOnly)
+        {
+            // The translucent coach skin can write depth before the cue mesh on mobile.
+            // The highlighted mesh follows only the demonstrated segment during preparation.
+            runtimeMaterial.SetInt("_DepthTest", (int)CompareFunction.Always);
+            runtimeMaterial.renderQueue = (int)RenderQueue.Overlay - 5;
+        }
     }
 
     private void InitializePartLists()

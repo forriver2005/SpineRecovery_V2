@@ -19,6 +19,10 @@ All clips are staged before publication. Existing Unity .meta GUIDs are retained
 `audio-manifest.json` records text, voice parameters, duration and SHA-256.
 Playback nodes and rationale: `docs/coach-mode-redesign/14-module-a-audio-table.md`.
 
+Regenerate the five-IMU manual calibration clips with `python Assets/Audio/CoachLessons/generate_coach_lessons.py --action calibration`. Use `--action calibration_guide` for the coach's starting-position and breathing prompts. The coach screen continues to show preparation cues while the model handles timing in the background.
+
+Use `--action calibration_guide_feedback` for the coach's preparation corrections. These clips describe a body part and the next adjustment in everyday language.
+
 ## Voice match evidence (2026-10-29)
 
 Original speech in `Assets/Audio/VoicePrompts` has no voice-name metadata.

@@ -390,6 +390,8 @@ namespace EVMC4U
         private bool calibratedModelInput;
         private float modelFrameInterval;
 
+        public bool UsesCalibratedModelInput => calibratedModelInput;
+
         public void ConfigureCalibratedModelInput()
         {
             calibratedModelInput = true;

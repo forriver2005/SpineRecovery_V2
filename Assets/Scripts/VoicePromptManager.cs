@@ -704,6 +704,8 @@ public class VoicePromptManager : MonoBehaviour
     private IEnumerator LessonCountdownSequence(Action completed)
     {
         AudioClip recordedPreparation = LoadPracticeLessonClip("recorded_prepare");
+        if (recordedPreparation == null && FiveImuVmcSession.UsesModel(gameObject.scene))
+            recordedPreparation = LoadCoachClip("Coach_calibration_guide_prepare");
         if (recordedPreparation != null)
         {
             yield return PlayIntroductionClipOrFallback(recordedPreparation);

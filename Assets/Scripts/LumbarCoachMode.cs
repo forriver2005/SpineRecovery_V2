@@ -15,6 +15,7 @@ public sealed class LumbarCoachProfile
     public float from, peak, returnFrom, to;
     public string preparation, instruction, recovery;
     public PoseGuidanceRegionMask active, support;
+    public TorsoHighlightArea torsoHighlightArea;
     public HumanBodyBones[] scoringBones, movementBones;
     public TrackerWearLocation[] targetHapticLocations;
     public HumanBodyBones[][] targetHapticMovementBones;
@@ -56,6 +57,7 @@ public static class LumbarCoachMode
             instruction = "缓慢拱起胸腰背部，收紧腹部并随呼吸活动脊柱，不追求极限幅度",
             recovery = "缓慢回到中立支撑位，保持颈部放松，短暂休息",
             active = PoseGuidanceRegionMask.Torso, support = BothLegs | BothArms,
+            torsoHighlightArea = TorsoHighlightArea.Back,
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
@@ -73,6 +75,7 @@ public static class LumbarCoachMode
             instruction = "收紧腹部，小幅抬起肩胛下角，保持腰椎舒适并正常呼吸",
             recovery = "缓慢放下上背，保持腹部控制，回到仰卧准备位休息",
             active = PoseGuidanceRegionMask.Torso, support = BothLegs,
+            torsoHighlightArea = TorsoHighlightArea.Abdomen,
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
@@ -100,6 +103,7 @@ public static class LumbarCoachMode
             recovery = "缓慢放下骨盆，回到侧卧支撑位休息",
             active = PoseGuidanceRegionMask.Torso,
             support = BothLegs | (rightSupport ? PoseGuidanceRegionMask.RightArm : PoseGuidanceRegionMask.LeftArm),
+            torsoHighlightArea = rightSupport ? TorsoHighlightArea.RightWaist : TorsoHighlightArea.LeftWaist,
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { movement },
             positiveHighlightAtTarget = true,

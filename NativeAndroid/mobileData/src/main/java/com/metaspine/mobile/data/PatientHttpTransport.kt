@@ -13,13 +13,15 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.zip.Deflater
 import java.util.zip.GZIPOutputStream
+import org.json.JSONObject
 
 /** Bounded JSON transport. Business status/DTOs and retry decisions belong to each client. */
 internal class PatientHttpTransport(
     private val origin: () -> String = { SpineFlowServerConfig.BASE_URL },
     private val openConnection: (URL) -> HttpURLConnection = LocalServerDiscovery::openConnection
 ) {
-    data class Response(val status: Int, val bytes: ByteArray, val retryAfterSeconds: Long?) {
+    data class Response(val status: Int, val bytes: ByteArray, val retryAfterSeconds: Long?,
+                        val liveImuSnapshotRequired: Boolean = false) {
         val text: String get() = decodeUtf8(bytes)
 
         fun requireSuccess(message: String) {
@@ -37,13 +39,15 @@ internal class PatientHttpTransport(
         readErrorStatuses: Set<Int> = emptySet(),
         directiveVersion: Boolean = false,
         liveBody: (() -> String)? = null,
-        liveImuEncoding: LiveImuEncoding? = null
+        liveImuEncoding: LiveImuEncoding? = null,
+        liveImuBody: (() -> JSONObject)? = null
     ): Response = withContext(Dispatchers.IO) {
         val context = currentCoroutineContext()
         context.ensureActive()
         val url = resolveUrl(origin(), path)
         require(method == "GET" || method == "POST")
-        require(liveImuEncoding == null || (path == LiveImuEncoding.PATH && method == "POST" && liveBody != null))
+        require(liveImuEncoding == null || (path == LiveImuEncoding.PATH && method == "POST" && (liveBody != null || liveImuBody != null)))
+        require(liveImuBody == null || (liveImuEncoding != null && liveBody == null && body == null))
         val connection = openConnection(url)
         try {
             connection.instanceFollowRedirects = false
@@ -59,18 +63,19 @@ internal class PatientHttpTransport(
             token?.takeIf(String::isNotBlank)?.let {
                 connection.setRequestProperty("Authorization", "Bearer $it")
             }
-            if (body != null || liveBody != null) {
+            if (body != null || liveBody != null || liveImuBody != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 val gzip = liveImuEncoding?.useGzip(LocalServerDiscovery.connectionKey(connection)) == true
                 if (gzip) connection.setRequestProperty("Content-Encoding", "gzip")
-                if (liveBody != null) {
+                if (liveBody != null || liveImuBody != null) {
                     // Discovery and TLS may take seconds. Build live batches only after connection setup.
                     connection.connect()
                     LocalServerDiscovery.validateConnection(connection)
                     context.ensureActive()
                 }
-                val payload = liveBody?.invoke() ?: requireNotNull(body)
+                val payload = if (liveImuBody != null) requireNotNull(liveImuEncoding).encode(liveImuBody()).toString()
+                    else liveBody?.invoke() ?: requireNotNull(body)
                 val bytes = payload.toByteArray(Charsets.UTF_8)
                 if (gzip) {
                     // Finish each batch independently; never buffer multiple live batches.
@@ -103,8 +108,12 @@ internal class PatientHttpTransport(
             } else byteArrayOf()
             context.ensureActive()
             decodeUtf8(bytes) // Never silently replace invalid UTF-8 with replacement characters.
-            liveImuEncoding?.observe(status, connection.getHeaderField(LiveImuEncoding.HEADER))
-            Response(status, bytes, retryAfter)
+            liveImuEncoding?.observe(status, connection.getHeaderField(LiveImuEncoding.HEADER),
+                connection.getHeaderField(LiveImuEncoding.PROTOCOL_HEADER),
+                connection.getHeaderField(LiveImuEncoding.SNAPSHOT_HEADER),
+                connection.getHeaderField(LiveImuEncoding.SNAPSHOT_REQUIRED_HEADER))
+            Response(status, bytes, retryAfter, liveImuEncoding != null && status == 409 &&
+                connection.getHeaderField(LiveImuEncoding.SNAPSHOT_REQUIRED_HEADER) == "1")
         } catch (error: java.io.IOException) {
             liveImuEncoding?.reset()
             LocalServerDiscovery.invalidateConnection(connection)

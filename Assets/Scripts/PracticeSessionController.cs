@@ -2067,6 +2067,12 @@ public class PracticeSessionController : MonoBehaviour
 
     public void SkipToPrescriptionGame()
     {
+        StopForTrainingNavigation();
+        SpineFlowTrainingSession.SkipPrescriptionCoach();
+    }
+
+    public void StopForTrainingNavigation()
+    {
         // Finalize measured progress before stopping the timeline, without the
         // interrupted-session navigation used by an ordinary early exit.
         coachResultFinalized = true;
@@ -2077,7 +2083,6 @@ public class PracticeSessionController : MonoBehaviour
             coachActionController != null ? coachActionController.CompletedRepetitions : 0,
             CoachTimelineStatus.EndedEarly, CoachEndReason.UserEnded);
         StopPractice();
-        SpineFlowTrainingSession.SkipPrescriptionCoach();
     }
 
     public void StopPractice()

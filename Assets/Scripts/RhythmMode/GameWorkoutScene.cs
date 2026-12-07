@@ -59,7 +59,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
         if (taikoNightAction == null)
             foreach (var candidate in FindObjectsOfType<TaikoNight.TaikoNightActionRuntime>(true))
                 if (candidate.gameObject.scene == gameObject.scene) { taikoNightAction = candidate; break; }
-        if (training?.IsV2Prescription != true && GameTestMenu.EnabledForBuild && System.Array.IndexOf(GameTestMenu.Scenes, gameObject.scene.name) >= 0)
+        if (training?.CurrentPlan == null && GameTestMenu.EnabledForBuild && System.Array.IndexOf(GameTestMenu.Scenes, gameObject.scene.name) >= 0)
             gameObject.AddComponent<GameTestMenu>().Initialize(this);
         if (bridgeWave == null)
         {
@@ -91,6 +91,8 @@ public sealed class GameWorkoutScene : MonoBehaviour
     private void Start()
     {
         BuildUI();
+        if (SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null)
+            SpineRecovery.App.TrainingPauseMenu.Attach(this);
         if (usesFiveImu && taikoNightAction == null &&
             FindObjectOfType<TaikoNight.TaikoNightBridgePresentation>() == null)
             GameFiveImuControls.Attach(bridgeWave != null ? bridgeWave.startButton : menu.TrainingStartButton,

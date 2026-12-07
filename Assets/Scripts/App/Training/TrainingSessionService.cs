@@ -23,6 +23,24 @@ namespace SpineRecovery.App
             public bool completed;
             public string createdAt;
             public string endReason;
+            public StepState[] actionResults;
+        }
+
+        [Serializable]
+        private sealed class StepState
+        {
+            public long prescriptionItemId;
+            public string trainingMode;
+            public bool prescriptionModeSkipped;
+        }
+
+        private bool WasItemSkipped(int index)
+        {
+            if (!IsV2Prescription || string.IsNullOrEmpty(CurrentResult?.resultJson)) return false;
+            var result = JsonUtility.FromJson<ResultState>(CurrentResult.resultJson);
+            return Array.Exists(result.actionResults ?? Array.Empty<StepState>(), step =>
+                step.prescriptionItemId == PrescriptionItems[index].prescriptionItemId &&
+                step.trainingMode == "game" && step.prescriptionModeSkipped);
         }
 
         private int actionOffset;
@@ -46,7 +64,7 @@ namespace SpineRecovery.App
                 int last = CurrentResult.completed ? FeedbackActionCount - 1 :
                     Mathf.Min(CurrentResult.feedbackActionIndex, FeedbackActionCount - 1);
                 for (int index = 0; index <= last; index++)
-                    if (!Array.Exists(CurrentResult.actionFeedbacks ?? Array.Empty<ActionTrainingFeedback>(), row => row.actionIndex == index)) return index;
+                    if (!WasItemSkipped(index) && !Array.Exists(CurrentResult.actionFeedbacks ?? Array.Empty<ActionTrainingFeedback>(), row => row.actionIndex == index)) return index;
                 return -1;
             }
         }
@@ -255,7 +273,8 @@ namespace SpineRecovery.App
                 sessionId = CurrentPlan.sessionId, actionId = CurrentPlan.actionId,
                 completedAt = state.createdAt, completed = state.completed,
                 resultJson = resultJson, preTrainingEventId = CurrentPlan.preTrainingEventId,
-                endReason = state.completed ? state.endReason : "", feedbackPending = state.completed || previous?.feedbackPending == true,
+                endReason = state.completed || state.endReason == "SKIPPED_ACTIONS" || state.endReason == "USER_EXIT" ? state.endReason : "",
+                feedbackPending = state.completed || previous?.feedbackPending == true,
                 planJson = JsonUtility.ToJson(CurrentPlan),
                 replaySessionId = ReplaySessionContext.SessionId ?? previous?.replaySessionId,
                 feedbackActionIndex = IsV2Prescription ? CurrentItemIndex : 0,
@@ -267,18 +286,92 @@ namespace SpineRecovery.App
 
         public void FinishAndReturn()
         {
+            PrepareExit(true);
+            ReturnToApp();
+        }
+
+        public void EndTraining(bool saveProgress)
+        {
+            StopActiveTraining();
+            PrepareExit(saveProgress);
+            ReturnToApp();
+        }
+
+        public void SkipCurrentAction()
+        {
+            if (!IsV2Prescription) return;
+            StopActiveTraining();
+            string next = SkipCurrentItem();
+            if (next == null)
+            {
+                PrepareExit(true);
+                ReturnToApp();
+            }
+            else
+            {
+                ScreenOrientationService.SetLandscape();
+                SceneManager.LoadScene(next, LoadSceneMode.Single);
+            }
+        }
+
+        private string SkipCurrentItem()
+        {
+            if (!IsV2Prescription) return null;
+            long item = CurrentStep.prescriptionItemId;
+            do
+            {
+                SpineFlowTrainingSession.SkipCurrentPrescriptionStep();
+                if (actionOffset + 1 == CurrentPlan.actions.Length) return null;
+                AdvanceStep();
+            } while (CurrentStep.prescriptionItemId == item);
+            openingSurvey = false;
+            return CurrentStep.sceneName;
+        }
+
+        private static void StopActiveTraining()
+        {
+            FindObjectOfType<MobileCoachControls>(true)?.SetPaused(false);
+            FindObjectOfType<PracticeSessionController>(true)?.StopForTrainingNavigation();
+            SpineFlowTrainingSession.CapturePartialGameTraining();
+            FindObjectOfType<GameWorkoutSession>(true)?.Cancel();
+            FindObjectOfType<GameWorkoutScene>(true)?.StopTraining();
+        }
+
+        private void PrepareExit(bool saveProgress)
+        {
+            if (!saveProgress)
+            {
+                var app = AppBootstrap.Instance;
+                var user = app?.State?.Session;
+                if (CurrentPlan != null && user?.accountId == CurrentPlan.accountId)
+                {
+                    user.trainingHistory = (user.trainingHistory ?? Array.Empty<TrainingHistoryRecord>())
+                        .Where(row => row.sessionId != CurrentPlan.sessionId).ToArray();
+                    app.Users.Save(user);
+                }
+                ClearCurrentPlan();
+                ReplaySessionContext.Clear();
+                return;
+            }
             if (CurrentPlan != null)
             {
-                string snapshot = SpineFlowTrainingSession.CaptureUnifiedResult();
+                string snapshot = SpineFlowTrainingSession.CaptureUnifiedResult("USER_EXIT");
                 if (!string.IsNullOrEmpty(snapshot)) SaveCheckpoint(snapshot);
                 if (CurrentResult != null)
                 {
-                    CurrentResult.feedbackPending = true;
-                    if (!CurrentResult.completed) CurrentResult.endReason = "USER_EXIT";
+                    CurrentResult.feedbackPending = FeedbackActionIndex >= 0;
+                    if (!CurrentResult.completed && string.IsNullOrEmpty(CurrentResult.endReason)) CurrentResult.endReason = "USER_EXIT";
                     Persist();
                     SaveToUser();
                 }
             }
+            EndLiveProgress();
+            SpineFlowTrainingSession.EndUnifiedTraining();
+            if (!HasPendingFeedback) ClearCurrentPlan();
+        }
+
+        private static void ReturnToApp()
+        {
             ScreenOrientationService.SetPortrait();
             SceneManager.LoadScene("AppShell", LoadSceneMode.Single);
         }

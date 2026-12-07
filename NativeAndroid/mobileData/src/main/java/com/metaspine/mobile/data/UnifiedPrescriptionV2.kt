@@ -132,6 +132,7 @@ internal object UnifiedPrescriptionV2 {
                     if (rows.isEmpty()) ResultModeSource.NotStarted else ResultModeSource.ArMeasured)
             }
             val status = when {
+                modes.any { it.mode == ResultMode.Game && it.status == ResultSessionStatus.SKIPPED } -> ResultSessionStatus.SKIPPED
                 modes.all { it.status.isFinished } -> ResultSessionStatus.COMPLETED
                 modes.all { it.status == ResultSessionStatus.NOT_STARTED } -> ResultSessionStatus.NOT_STARTED
                 else -> ResultSessionStatus.INTERRUPTED

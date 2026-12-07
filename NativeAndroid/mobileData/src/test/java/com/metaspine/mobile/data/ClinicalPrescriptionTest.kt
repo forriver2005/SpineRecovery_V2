@@ -131,4 +131,28 @@ class ClinicalPrescriptionTest {
             java.io.File(folder, "bilateral-interrupted.json").writeText(snapshot(3).toString(2))
         }
     }
+
+    @Test fun skippedGamesAreUploadedAsSkippedWithoutCompletingThePrescription() {
+        for (skips in listOf((0..5).toSet(), setOf(2, 3, 4, 5), setOf(5))) {
+            val result = snapshot(6, skips)
+            val item = result.getJSONArray("itemResults").getJSONObject(0)
+            assertFalse(result.getBoolean("completed"))
+            assertEquals("INTERRUPTED", result.getString("status"))
+            assertEquals("SKIPPED", item.getString("status"))
+            assertEquals("SKIPPED", item.getJSONArray("modeResults").getJSONObject(1).getString("status"))
+            assertEquals(result.toString(), PrescriptionResultV2.parse(result, "patient").toJson().toString())
+        }
+    }
+
+    @Test fun completedActionAfterSkippedActionRemainsInTheUpload() {
+        val result = snapshot(6, (0..5).toSet())
+        val later = snapshot(6).getJSONArray("itemResults").getJSONObject(0)
+            .put("itemId", 8).put("position", 1)
+        result.getJSONArray("itemResults").put(later)
+        result.put("durationSeconds", 60)
+        val parsed = PrescriptionResultV2.parse(result, "patient")
+        assertEquals(listOf(ResultSessionStatus.SKIPPED, ResultSessionStatus.COMPLETED), parsed.itemResults.map { it.status })
+        assertFalse(parsed.completed)
+        assertEquals(12, parsed.itemResults[1].modeResults[1].completedReps)
+    }
 }

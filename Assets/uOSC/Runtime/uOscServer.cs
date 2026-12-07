@@ -30,6 +30,7 @@ public class uOscServer : MonoBehaviour
 
     int port_ = 0;
     bool isStarted_ = false;
+    bool loopbackOnly_;
 
     public bool isRunning
     {
@@ -58,7 +59,7 @@ public class uOscServer : MonoBehaviour
     {
         if (isStarted_) return;
 
-        udp_.StartServer(port);
+        udp_.StartServer(port, loopbackOnly_);
         thread_.Start(UpdateMessage);
 
         isStarted_ = true;
@@ -76,6 +77,16 @@ public class uOscServer : MonoBehaviour
         isStarted_ = false;
 
         onServerStopped.Invoke(port);
+    }
+
+    public void UseLoopbackInput(int inputPort)
+    {
+        if (loopbackOnly_ && port == inputPort) return;
+        StopServer();
+        parser_ = new Parser();
+        loopbackOnly_ = true;
+        port_ = port = inputPort;
+        if (isActiveAndEnabled) StartServer();
     }
 
     void Update()

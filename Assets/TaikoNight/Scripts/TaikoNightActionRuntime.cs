@@ -61,6 +61,7 @@ namespace TaikoNight
         public event Action Completed;
         public bool IsMenuVisible => !running && !countdownRunning;
         public string StartBlockedReason => motion == null || !motion.IsReady ? "动作资源尚未就绪" :
+            entry != null && !entry.FiveImuReady ? "等待五路 IMU 姿态数据" :
             !HasFreshTracker() ? "等待动作传感器连接" : !IsMenuVisible ? "游戏已开始" :
             Preparation != null && !Preparation.Ready ? Preparation.Status : null;
         public bool CanStartTraining => StartBlockedReason == null;
@@ -112,7 +113,8 @@ namespace TaikoNight
                 menu.StartTraining, () => entry.OpenWorkoutPanelAbove(2210), () => menu.IsFlowTestCalibrationBypassed,
                 startBlockedReason: () => StartBlockedReason ??
                     (menu.TrainingStartAllowed?.Invoke() == false ? "请等待当前训练流程完成" : null),
-                calibrationStatus: Preparation != null ? (Func<string>)(() => Preparation.Status) : null);
+                calibrationStatus: Preparation != null ? (Func<string>)(() => Preparation.Status) : null,
+                game: entry);
             ApplyPrescription();
             overlayRoot.SetActive(false);
         }

@@ -55,6 +55,7 @@ public sealed class MobileCoachControls : MonoBehaviour
             if (input != null) input.Freeze = previousInputFreeze;
             FindObjectOfType<DeadBugStartMenuController>(true)?.HidePracticePauseControls();
         }
+        session?.SetPreparationPaused(pause);
         if (pauseLabel != null) pauseLabel.text = pause ? "继续" : "暂停";
     }
 

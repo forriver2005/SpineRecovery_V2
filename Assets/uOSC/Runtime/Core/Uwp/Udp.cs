@@ -34,13 +34,16 @@ public class Udp : uOSC.Udp
         get { return socket_ != null; }
     }
 
-    public async override void StartServer(int port)
+    public async override void StartServer(int port, bool loopbackOnly)
     {
         try 
         {
             socket_ = new DatagramSocket();
             socket_.MessageReceived += OnMessage;
-            await socket_.BindServiceNameAsync(port.ToString());
+            if (loopbackOnly)
+                await socket_.BindEndpointAsync(new HostName("127.0.0.1"), port.ToString());
+            else
+                await socket_.BindServiceNameAsync(port.ToString());
         } 
         catch (Exception e) 
         {

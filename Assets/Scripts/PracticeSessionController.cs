@@ -110,7 +110,11 @@ public class PracticeSessionController : MonoBehaviour
 
     // 是否已经配置过难度
     private DisplayYawRestore displayYawRestore;
+    private DisplayYawRestore userDisplayYawRestore;
     private float coachDisplayYaw;
+    private float preparationCoachScale = 1f;
+    private float userDisplayYaw;
+    private bool aligningInitialUserYaw;
     private enum FollowHeadingAxis { None, Upright, Headward }
     private FollowHeadingAxis followHeadingAxis;
     private FollowHeadingAxis pendingFollowAxis;
@@ -149,6 +153,7 @@ public class PracticeSessionController : MonoBehaviour
     private bool introductionDemonstrationFinished;
     private bool lessonCountdownStarted;
     private CoachFlowPresentation flowPresentation;
+    private CoachCalibrationPanel preparationCalibration;
     private Renderer[] introductionCoachRenderers = System.Array.Empty<Renderer>();
     private Renderer[] introductionUserRenderers = System.Array.Empty<Renderer>();
     private readonly Dictionary<Renderer, bool> introductionRendererStates =
@@ -239,6 +244,7 @@ public class PracticeSessionController : MonoBehaviour
         }
 
         displayYawRestore = gameObject.AddComponent<DisplayYawRestore>();
+        userDisplayYawRestore = gameObject.AddComponent<DisplayYawRestore>();
         ApplyDefaultDifficulty();
         SpineFlowTrainingSession.MobileSessionAccepted += ApplyPlannedTrainingVolume;
         CoachEventBus.CoachSessionCompleted += HandleCoachTimelineCompleted;
@@ -357,6 +363,17 @@ public class PracticeSessionController : MonoBehaviour
         Animator coach = motionRecorder.CoachAnimator;
         // Sample the source pose, never the display correction from a previous call.
         displayYawRestore.Restore();
+        userDisplayYawRestore.Restore();
+        bool allowPreparationZoom = !trainingPlaybackStarted && deltaTime > 0f;
+        bool showCorrection = flowPresentation != null && flowPresentation.ShouldMagnifyPreparationCorrection;
+        preparationCoachScale = allowPreparationZoom
+            ? Mathf.MoveTowards(preparationCoachScale, showCorrection ? 1.38f : 1f, 2.4f * deltaTime)
+            : 1f;
+        if (preparationCoachScale > 1f)
+        {
+            displayYawRestore.ApplyScale(coach.transform, preparationCoachScale);
+            return;
+        }
         if (orientationMode == CoachOrientationMode.FollowUser)
         {
             if (avatarDirectionReference == null)
@@ -365,14 +382,23 @@ public class PracticeSessionController : MonoBehaviour
             Vector3 up = avatarDirectionReference != null ? avatarDirectionReference.up : ResolveWorldUp();
             if (deltaTime > 0f)
             {
-                bool fresh = poseScorer != null ? poseScorer.HasFreshGuidanceInput : HasFreshUserTrackerData();
+                bool fresh = aligningInitialUserYaw
+                    ? FiveImuVmcSession.IsReady(gameObject.scene)
+                    : (poseScorer != null ? poseScorer.HasFreshGuidanceInput : HasFreshUserTrackerData());
                 if (fresh && TryGetFollowHeadings(user, coach, up, out Vector3 userDirection,
                         out Vector3 coachDirection, out FollowHeadingAxis axis) &&
                     TryCalculateYawAlignmentDegrees(coachDirection, userDirection, up, out float targetYaw))
-                    UpdateFollowYaw(axis, targetYaw, deltaTime);
+                {
+                    if (aligningInitialUserYaw)
+                        AlignInitialUserYaw(-targetYaw, deltaTime);
+                    else
+                        UpdateFollowYaw(axis, Mathf.DeltaAngle(0f, targetYaw + userDisplayYaw), deltaTime);
+                }
                 else
                     ResetFollowHeadingAcquisition();
             }
+            if (userDisplayYaw != 0f)
+                userDisplayYawRestore.Apply(user.transform, up, userDisplayYaw);
             displayYawRestore.Apply(coach.transform, up, coachDisplayYaw);
             return;
         }
@@ -605,6 +631,11 @@ public class PracticeSessionController : MonoBehaviour
             return;
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (PlayerPrefs.GetInt("FiveImuCoachCalibrationDebug") != 0 &&
+            FiveImuVmcSession.RequireCalibration(this, StartPracticeDirectly)) return;
+#endif
+
         DestroyOrientationSelection();
 
         if (motionRecorder == null || coachActionController == null)
@@ -630,6 +661,10 @@ public class PracticeSessionController : MonoBehaviour
             "PracticeSessionController: starting coach-mode introduction.",
             this);
         ResetUserDirectionLock();
+        aligningInitialUserYaw = orientationMode == CoachOrientationMode.FollowUser &&
+            FiveImuVmcSession.UsesModel(gameObject.scene);
+        if (!FiveImuVmcSession.IsReady(gameObject.scene))
+            CoachCalibrationPanel.WarmUpModel();
         ApplyPlannedTrainingVolume();
         Debug.Log(
             $"PracticeSessionController: using {(SpineFlowTrainingSession.HasMobileSession ? "mobile" : "scene")} " +
@@ -743,15 +778,32 @@ public class PracticeSessionController : MonoBehaviour
         if (!practiceRunning || trainingPlaybackStarted || lessonCountdownStarted) return;
         lessonCountdownStarted = true;
         flowPresentation?.ShowLessonStage(false);
-        RestoreIntroductionRendererStates();
+        coachActionController.CancelDemonstrationPreview();
         FindObjectOfType<CoachSetProgressUI>()?.ShowLessonStage("准备跟练");
+        if (!FiveImuVmcSession.IsReady(gameObject.scene))
+        {
+            CaptureIntroductionRendererStates();
+            ShowCoachIntroductionStage();
+            preparationCalibration = FiveImuVmcSession.BeginCoachPreparation(this, flowPresentation,
+                showUser =>
+                {
+                    if (showUser) ShowBothIntroductionStage();
+                    else ShowCoachIntroductionStage();
+                }, () =>
+                {
+                    preparationCalibration = null;
+                    BeginFormalPracticePlayback();
+                });
+            return;
+        }
+
+        RestoreIntroductionRendererStates();
         if (voicePromptManager != null) voicePromptManager.PlayLessonCountdown(BeginFormalPracticePlayback);
         else BeginFormalPracticePlayback();
     }
 
     /// <summary>
-    /// Skips only the synchronized lesson/demo phase. The original ready
-    /// prompt and full countdown still run before formal repetition one.
+    /// Skips the demonstration and advances to the shared preparation stage.
     /// </summary>
     public void SkipPracticeIntroduction()
     {
@@ -765,9 +817,6 @@ public class PracticeSessionController : MonoBehaviour
         introductionDemonstrationFinished = true;
         voicePromptManager?.CancelPracticeIntroduction();
         voicePromptManager?.StopAll();
-        coachActionController?.CancelDemonstrationPreview();
-        flowPresentation?.ShowLessonStage(false);
-        RestoreIntroductionRendererStates();
         BeginLessonCountdown();
     }
 
@@ -1095,11 +1144,22 @@ public class PracticeSessionController : MonoBehaviour
         introductionVoiceFinished = false;
         introductionDemonstrationFinished = false;
         lessonCountdownStarted = false;
+        if (preparationCalibration != null)
+        {
+            preparationCalibration.CloseGuidance();
+            preparationCalibration = null;
+        }
         if (voicePromptManager != null) voicePromptManager.CancelPracticeIntroduction();
         // Scene teardown can destroy the Animator/controller before this component.
         if (restoreCoachPose && coachActionController != null) coachActionController.CancelDemonstrationPreview();
         if (flowPresentation != null) flowPresentation.ShowLessonStage(false);
         RestoreIntroductionRendererStates();
+    }
+
+    internal void SetPreparationPaused(bool paused)
+    {
+        if (preparationCalibration != null)
+            preparationCalibration.SetGuidancePaused(paused);
     }
 
     private void EnsureCoachFlowPresentation()
@@ -1570,6 +1630,19 @@ public class PracticeSessionController : MonoBehaviour
             Mathf.Max(userHorizontal, coachHorizontal) <= uprightThreshold)
             return FollowHeadingAxis.Upright;
         return FollowHeadingAxis.None;
+    }
+
+    private void AlignInitialUserYaw(float targetYaw, float deltaTime)
+    {
+        float dt = Mathf.Clamp(deltaTime, 0f, .1f);
+        float smooth = 1f - Mathf.Exp(-Mathf.Max(.1f, coachFollowRotationSpeed) * dt);
+        float error = Mathf.Abs(Mathf.DeltaAngle(userDisplayYaw, targetYaw));
+        userDisplayYaw = Mathf.MoveTowardsAngle(userDisplayYaw, targetYaw, Mathf.Min(error * smooth, 180f * dt));
+        if (Mathf.Abs(Mathf.DeltaAngle(userDisplayYaw, targetYaw)) > 1f) return;
+
+        // Keep this visual offset for the session so later turns start from the authored view.
+        userDisplayYaw = targetYaw;
+        aligningInitialUserYaw = false;
     }
 
     private void UpdateFollowYaw(FollowHeadingAxis axis, float targetYaw, float deltaTime)
@@ -2413,7 +2486,10 @@ public class PracticeSessionController : MonoBehaviour
     private void ResetUserDirectionLock()
     {
         displayYawRestore?.Restore();
+        userDisplayYawRestore?.Restore();
         coachDisplayYaw = 0f;
+        userDisplayYaw = 0f;
+        aligningInitialUserYaw = false;
         followHeadingAxis = FollowHeadingAxis.None;
         ResetFollowHeadingAcquisition();
         RestoreUserRotationBeforeDirectionLock();
@@ -2632,13 +2708,15 @@ public class PracticeSessionController : MonoBehaviour
     public bool HasTrainingPlaybackStarted => trainingPlaybackStarted;
 }
 
-// Restore before normal Update and animation/receiver processing. The yaw is
+// Restore before normal Update and animation/receiver processing. The display transform is
 // applied again only after those systems and pose observation have run.
 [DefaultExecutionOrder(-32000)]
 public class DisplayYawRestore : MonoBehaviour
 {
     private Transform root;
     private Quaternion rawLocalRotation;
+    private Vector3 rawLocalScale;
+    private bool scaleOverridden;
 
     public void Apply(Transform target, Vector3 up, float yaw)
     {
@@ -2648,9 +2726,24 @@ public class DisplayYawRestore : MonoBehaviour
         root.rotation = Quaternion.AngleAxis(yaw, up) * root.rotation;
     }
 
+    public void ApplyScale(Transform target, float scale)
+    {
+        Restore();
+        root = target;
+        rawLocalRotation = root.localRotation;
+        rawLocalScale = root.localScale;
+        scaleOverridden = true;
+        root.localScale = rawLocalScale * scale;
+    }
+
     public void Restore()
     {
-        if (root != null) root.localRotation = rawLocalRotation;
+        if (root != null)
+        {
+            root.localRotation = rawLocalRotation;
+            if (scaleOverridden) root.localScale = rawLocalScale;
+        }
+        scaleOverridden = false;
         root = null;
     }
 

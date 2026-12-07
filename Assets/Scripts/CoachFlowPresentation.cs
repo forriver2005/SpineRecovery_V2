@@ -31,6 +31,8 @@ public sealed class CoachFlowPresentation : MonoBehaviour
     private TMP_Text lessonTitle;
     private TMP_Text lessonText;
     private Button skipButton;
+    private TMP_Text lessonButtonLabel;
+    private System.Action retryPreparation;
     private GameObject dimRoot;
     private GameObject countdownRoot;
     private TMP_Text countdownText;
@@ -38,6 +40,11 @@ public sealed class CoachFlowPresentation : MonoBehaviour
     private int lastCountdown = -1;
     private bool initialized;
     private float nextPauseLayoutAt;
+    private AudioSource correctionVoice;
+    private string correctionCaption, previousPreparationText;
+    private bool zoomCorrectionWithoutHighlight;
+    private AvatarBodyPartHighlighter correctionHighlighter;
+    private readonly List<BodyPart> correctionParts = new List<BodyPart>(5);
 
     public void Initialize(PracticeSessionController owner, SegmentedCoachController controller)
     {
@@ -51,7 +58,6 @@ public sealed class CoachFlowPresentation : MonoBehaviour
         if (session == null) session = FindObjectOfType<PracticeSessionController>(true);
         if (coach == null) coach = FindObjectOfType<SegmentedCoachController>(true);
         EnsureVisuals();
-        ShowLessonStage(false);
     }
 
     private void Update()
@@ -104,6 +110,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
 
     public void ShowLessonStage(bool visible)
     {
+        HidePreparationCorrection();
         if (lessonRoot == null || canvas == null)
         {
             initialized = false;
@@ -111,6 +118,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
         EnsureVisuals();
         lessonVisible = visible;
         lessonRoot?.SetActive(visible);
+        retryPreparation = null;
         if (!visible)
         {
             dimRoot?.SetActive(false);
@@ -120,6 +128,8 @@ public sealed class CoachFlowPresentation : MonoBehaviour
         }
 
         string action = VoicePromptManager.GetPracticeActionKey();
+        skipButton.gameObject.SetActive(true);
+        lessonButtonLabel.text = "跳过讲解";
         if (lessonTitle != null) lessonTitle.text = "动作介绍";
         if (lessonText != null)
         {
@@ -128,6 +138,109 @@ public sealed class CoachFlowPresentation : MonoBehaviour
                 : "请按教练示范完成动作，保持呼吸自然并在舒适范围内控制幅度。";
         }
     }
+
+    internal void ShowPreparationStage(out TMP_Text title, out TMP_Text message)
+    {
+        EnsureVisuals();
+        lessonVisible = true;
+        lessonRoot.SetActive(true);
+        ShowPreparationRetry(null);
+        title = lessonTitle;
+        message = lessonText;
+    }
+
+    internal void ShowPreparationRetry(System.Action retry)
+    {
+        retryPreparation = retry;
+        skipButton.gameObject.SetActive(retry != null);
+        if (retry != null) lessonButtonLabel.text = "重新准备";
+    }
+
+    internal void SetPreparationVisible(bool visible)
+    {
+        if (!visible) HidePreparationCorrection();
+        if (lessonRoot != null) lessonRoot.SetActive(visible);
+    }
+
+    internal void ShowPreparationCorrection(string cue, PoseGuidanceRegionMask spokenRegions,
+        PoseGuidanceRegionMask highlightedRegions, AudioSource voice, bool zoomWithoutHighlight)
+    {
+        string side = spokenRegions switch
+        {
+            PoseGuidanceRegionMask.LeftArm or PoseGuidanceRegionMask.LeftLeg => "左",
+            PoseGuidanceRegionMask.RightArm or PoseGuidanceRegionMask.RightLeg => "右",
+            _ => null
+        };
+        string caption = cue switch
+        {
+            "feedback_side_left_support" => "左肘放在肩下，前臂朝胸前贴垫。",
+            "feedback_side_right_support" => "右肘放在肩下，前臂朝胸前贴垫。",
+            "feedback_side_left_top" => "左手贴在左大腿外侧。",
+            "feedback_side_right_top" => "右手贴在右大腿外侧。",
+            "feedback_side_left_shank" => "左小腿向后折，放到垫上。",
+            "feedback_side_right_shank" => "右小腿向后折，放到垫上。",
+            "feedback_side_both_shanks" => "双膝弯曲，两条小腿向后折。",
+            "feedback_side_left_torso" => "向左侧卧，肩和髋上下对齐。",
+            "feedback_side_right_torso" => "向右侧卧，肩和髋上下对齐。",
+            "feedback_tabletop_arms" => side == null ? "双臂向上伸，手腕在肩膀上方。" : $"{side}臂向上伸，手腕在{side}肩上方。",
+            "feedback_tabletop_shanks" => side == null ? "双膝弯曲，小腿放平。" : $"弯着{side}膝，{side}小腿放平。",
+            "feedback_quadruped_arms" => side == null ? "双手放在肩下，掌心贴垫。" : $"{side}手放在{side}肩下，掌心贴垫。",
+            "feedback_quadruped_shanks" => side == null ? "双膝放在髋下，小腿向后贴垫。" : $"{side}膝放在{side}髋下，{side}小腿向后贴垫。",
+            "feedback_bridge_arms" => side == null ? "手臂放在身体两侧，掌心贴垫。" : $"{side}臂放在身体{side}侧，掌心贴垫。",
+            "feedback_crunch_arms" => side == null ? "双手轻放头后，手肘向外打开。" : $"{side}手轻放头后，{side}肘向外打开。",
+            "feedback_supine_shanks" => side == null ? "双膝弯曲，双脚踩稳垫子。" : $"弯起{side}膝，{side}脚掌踩稳垫子。",
+            "feedback_quadruped_torso" => "双手双膝撑地，背部自然放平。",
+            "feedback_supine_torso" => "仰卧放松，背部和臀部贴稳垫子。",
+            "feedback_steady_arms" => side == null ? "稳住前臂，手腕先别动。" : $"稳住{side}前臂，{side}手腕先别动。",
+            "feedback_steady_shanks" => side == null ? "稳住小腿，脚先别动。" : $"稳住{side}小腿，{side}脚先别动。",
+            "feedback_steady_waist" => "稳住腰背，自然呼吸。",
+            "retry" => "对照教练调整姿势，我们再来一次。",
+            _ => null
+        };
+        if (caption == null) return;
+
+        correctionVoice = voice;
+        correctionCaption = caption;
+        zoomCorrectionWithoutHighlight = zoomWithoutHighlight;
+        previousPreparationText = lessonText.text;
+        lessonText.text = caption;
+
+        if ((highlightedRegions & PoseGuidanceRegionMask.LeftArm) != 0) correctionParts.Add(BodyPart.LeftArm);
+        if ((highlightedRegions & PoseGuidanceRegionMask.RightArm) != 0) correctionParts.Add(BodyPart.RightArm);
+        if ((highlightedRegions & PoseGuidanceRegionMask.LeftLeg) != 0) correctionParts.Add(BodyPart.LeftLeg);
+        if ((highlightedRegions & PoseGuidanceRegionMask.RightLeg) != 0) correctionParts.Add(BodyPart.RightLeg);
+        if ((highlightedRegions & PoseGuidanceRegionMask.Torso) != 0) correctionParts.Add(BodyPart.Torso);
+        if (correctionParts.Count == 0 || coach == null || coach.CoachAnimator == null) return;
+
+        Animator animator = coach.CoachAnimator;
+        if (correctionHighlighter == null)
+        {
+            correctionHighlighter = animator.gameObject.AddComponent<AvatarBodyPartHighlighter>();
+            correctionHighlighter.ConfigurePreparationSegments(animator);
+        }
+        correctionHighlighter.Show(correctionParts);
+    }
+
+    internal void HidePreparationCorrection()
+    {
+        if (correctionCaption == null) return;
+        if (lessonText != null && lessonText.text == correctionCaption)
+            lessonText.text = previousPreparationText;
+        correctionCaption = null;
+        correctionVoice = null;
+        zoomCorrectionWithoutHighlight = false;
+        correctionParts.Clear();
+        if (correctionHighlighter != null) correctionHighlighter.Hide();
+    }
+
+    private void LateUpdate()
+    {
+        if (correctionCaption != null && (correctionVoice == null || !correctionVoice.isPlaying))
+            HidePreparationCorrection();
+    }
+
+    internal bool ShouldMagnifyPreparationCorrection => correctionVoice != null && correctionVoice.isPlaying &&
+        (zoomCorrectionWithoutHighlight || (correctionHighlighter != null && correctionHighlighter.VisibleParts.Count > 0));
 
     private void EnsureVisuals()
     {
@@ -182,10 +295,14 @@ public sealed class CoachFlowPresentation : MonoBehaviour
         skipButton = buttonObject.AddComponent<Button>();
         skipButton.targetGraphic = buttonObject.GetComponent<Image>();
         buttonObject.GetComponent<Image>().raycastTarget = true;
-        skipButton.onClick.AddListener(() => session?.SkipPracticeIntroduction());
-        CreateText("SkipLabel", buttonObject.transform,
+        skipButton.onClick.AddListener(() =>
+        {
+            if (retryPreparation != null) retryPreparation();
+            else session?.SkipPracticeIntroduction();
+        });
+        lessonButtonLabel = CreateText("SkipLabel", buttonObject.transform,
             Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f),
-            25f, Color.white, TextAlignmentOptions.Center).text = "跳过讲解";
+            25f, Color.white, TextAlignmentOptions.Center);
 
         dimRoot = CreatePanel("CoachHoldDim", canvas.transform,
             Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
@@ -208,8 +325,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
             lessonTitle.font = sceneFont;
             lessonText.font = sceneFont;
             countdownText.font = sceneFont;
-            TMP_Text skipLabel = buttonObject.GetComponentInChildren<TMP_Text>(true);
-            if (skipLabel != null) skipLabel.font = sceneFont;
+            lessonButtonLabel.font = sceneFont;
         }
         lessonText.enableWordWrapping = true;
         lessonText.fontStyle = FontStyles.Normal;

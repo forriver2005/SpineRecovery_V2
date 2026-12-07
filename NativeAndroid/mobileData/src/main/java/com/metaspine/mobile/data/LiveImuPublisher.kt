@@ -14,15 +14,25 @@ internal class LiveImuPublisher(private val context: Context, private val scope:
     private var job: Job? = null
     private var key: String? = null
     private var progress: JSONObject? = null
+    val calibration = ModelCalibrationState()
     private val tap by lazy { Class.forName("dev.slimevr.tracking.trackers.udp.LiveImuTap")
         .getMethod("setListener", Consumer::class.java) }
+
+    fun updateCalibration(session: String, item: Int, raw: String) {
+        calibration.update(session, item, raw)
+        val state = progress ?: return
+        val account = activeAccount() ?: return
+        update(account, state.toString())
+    }
 
     fun update(account: String, raw: String) {
         val value = JSONObject(raw)
         if (!LocalServerDiscovery.isEnabled || value.getString("state") in setOf("feedback", "completed", "stopped")) {
             stop(); return
         }
-        val next = "$account:${value.getString("sessionId")}:${value.getInt("itemIndex")}:${value.getInt("stepIndex")}"
+        val model = calibration.forProgress(value)
+        val calibrationKey = model?.let { "${it.getString("runtimeId")}:${it.getInt("calibrationSessionId")}" } ?: "waiting"
+        val next = "$account:${value.getString("sessionId")}:${value.getInt("itemIndex")}:${value.getInt("stepIndex")}:$calibrationKey"
         if (key != next) {
             stop()
             key = next
@@ -44,6 +54,7 @@ internal class LiveImuPublisher(private val context: Context, private val scope:
                         .put("itemIndex", state.getInt("itemIndex")).put("stepIndex", state.getInt("stepIndex"))
                         .put("actionId", state.getString("actionId")).put("side", state.getString("side"))
                         .put("state", state.getString("state")).put("sequence", ++sequence)
+                        .put("modelCalibration", calibration.forProgress(state) ?: JSONObject.NULL)
                         .put("sentAtNs", sentAt.toString()).put("droppedFrames", buffer.dropped)
                         .put("frames", JSONArray(frames)).toString()
                     }

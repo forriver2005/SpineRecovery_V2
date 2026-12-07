@@ -43,3 +43,7 @@ Thumbs.db
 # Local AI project memory
 /.codex/
 
+# Python runtime packaging tools
+__pycache__/
+*.pyc
+

@@ -35,7 +35,8 @@ namespace TaikoNight
         public static TaikoNightSelection Create(Animator patient, TMP_FontAsset font, string title, string steps,
             Action<string> change, Func<int> dose, Action begin, Action workout = null,
             Func<bool> flowTestWithoutTracker = null, Func<bool> calibrationReady = null,
-            Func<string> startBlockedReason = null, Func<string> calibrationStatus = null)
+            Func<string> startBlockedReason = null, Func<string> calibrationStatus = null,
+            GameWorkoutScene game = null)
         {
             var host = new GameObject("Taiko Difficulty Selection", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             var canvas = host.GetComponent<Canvas>();
@@ -53,6 +54,7 @@ namespace TaikoNight
             view.startBlockedReason = startBlockedReason;
             view.calibrationStatus = calibrationStatus;
             view.Build();
+            if (game != null) GameFiveImuControls.Attach(view.start, game);
             return view;
         }
 

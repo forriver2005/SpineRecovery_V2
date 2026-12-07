@@ -644,7 +644,8 @@ public partial class PoseScorer : MonoBehaviour
                     userAnimator.gameObject.AddComponent<AvatarBodyPartHighlighter>();
             }
 
-            modelBodyPartHighlighter.Configure(userAnimator);
+            modelBodyPartHighlighter.Configure(userAnimator,
+                lumbarTeachingProfile?.torsoHighlightArea ?? TorsoHighlightArea.Full);
             // Diagnostic severity colors must remain visually stable in the
             // see-through display; pulsing changes perceived color/brightness.
             modelBodyPartHighlighter.SetPulseEnabled(false);
@@ -1619,6 +1620,10 @@ public partial class PoseScorer : MonoBehaviour
         if (RecordedAlternatingCoachMode.IsRecordedScene(gameObject.scene.name) && recordedDeadBugAllLimbFeedbackLatched &&
             !recordedDeadBugAllLimbFeedbackCompleted)
         {
+            if (UsesCoachTargetCriterion &&
+                AllGuidanceParts.Any(part => part != BodyPart.Torso && !hapticFeedback.HasValidTracking(part)))
+                return;
+
             hapticLocationOverrides.Add(TrackerWearLocation.LeftForearm);
             hapticLocationOverrides.Add(TrackerWearLocation.RightForearm);
             hapticLocationOverrides.Add(TrackerWearLocation.LeftLowerLeg);
@@ -1635,7 +1640,7 @@ public partial class PoseScorer : MonoBehaviour
             if (currentSegmentInfo.poseGuidanceRule.GetRole(part) != PoseGuidanceRegionRole.Active)
                 continue;
             hasTarget = true;
-            if (!guidancePartsToHighlight.Contains(part))
+            if (!guidancePartsToHighlight.Contains(part) || !hapticFeedback.HasValidTracking(part))
             {
                 hapticLocationOverrides.Clear();
                 return;
@@ -1975,7 +1980,8 @@ public partial class PoseScorer : MonoBehaviour
         if (modelBodyPartHighlighter != null &&
             modelBodyPartHighlighter.TargetAnimator != userAnimator)
         {
-            modelBodyPartHighlighter.Configure(userAnimator);
+            modelBodyPartHighlighter.Configure(userAnimator,
+                lumbarTeachingProfile?.torsoHighlightArea ?? TorsoHighlightArea.Full);
             ResetGuidanceLatchState();
             ResolveGuidanceVmcReceiver();
         }
@@ -2306,10 +2312,12 @@ public partial class PoseScorer : MonoBehaviour
 
     private bool HasPositiveTargetTracking(BodyPart part)
     {
-        if (guidanceVmcReceiver == null || hapticFeedback == null ||
-            !hapticFeedback.HasValidTracking(part)) return false;
+        if (guidanceVmcReceiver == null) return false;
         var receiver = guidanceVmcReceiver.GetComponent<EVMC4U.ExternalReceiver>();
         if (receiver == null) return false;
+        // The calibrated model only forwards poses while its required inputs are fresh.
+        if (!receiver.UsesCalibratedModelInput &&
+            (hapticFeedback == null || !hapticFeedback.HasValidTracking(part))) return false;
         float timeout = Mathf.Max(0.01f, vmcFreshnessTimeoutSeconds);
         if (part == BodyPart.Torso)
         {

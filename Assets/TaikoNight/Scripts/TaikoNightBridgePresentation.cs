@@ -56,7 +56,8 @@ namespace TaikoNight
                     else entry.menu.SelectStandardDifficulty();
                 }, () => int.TryParse(entry.menu.TimesText.text, out int reps) ? reps : transport.PhaseTimeline.cycles.Length,
                 entry.menu.StartTraining, () => entry.OpenWorkoutPanelAbove(2210),
-                () => entry.menu.IsFlowTestCalibrationBypassed, () => entry.scorer.CanStartTraining);
+                () => entry.menu.IsFlowTestCalibrationBypassed, () => entry.scorer.CanStartTraining && entry.FiveImuReady,
+                game: entry);
         }
 
         private void OnDestroy()

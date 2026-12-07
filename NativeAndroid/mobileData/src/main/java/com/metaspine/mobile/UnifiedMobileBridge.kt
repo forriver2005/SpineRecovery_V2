@@ -175,7 +175,7 @@ object UnifiedMobileBridge {
         val token = account?.let(accounts::token)
         users.saveActiveAccountId(null)
         main.post {
-            accountPoll?.cancel(); liveTraining.stop(); liveImu.stop()
+            accountPoll?.cancel(); liveTraining.stop(); liveImu.stop(); liveImu.calibration.clear()
             account?.let { sync.forgetAccount(it); accounts.clear(it); PatientCredentials.clearAccount(context, it) }
             if (token != null) scope.launch { runCatching { accounts.request("logout", token) } }
         }
@@ -222,6 +222,14 @@ object UnifiedMobileBridge {
                 catch (error:Exception) { android.util.Log.e("LiveImu","实时传感器采集不可用",error) }
             }
         }
+    }
+
+    @JvmStatic fun publishModelCalibration(sessionId: String, itemIndex: Int, raw: String) {
+        main.post { liveImu.updateCalibration(sessionId, itemIndex, raw) }
+    }
+
+    @JvmStatic fun clearModelCalibration() {
+        main.post { liveImu.calibration.clear() }
     }
 
     @JvmStatic fun openLegacyImport(account: String) {

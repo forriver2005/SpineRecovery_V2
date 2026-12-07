@@ -1911,6 +1911,8 @@ public class DeadBugStartMenuController : MonoBehaviour
         ShowCalibrationStatus(status);
     }
 
+    internal void RefreshCalibrationGate() => ApplyCalibrationGate();
+
     private void ApplyCalibrationGate()
     {
         if (IsPracticeCoachMode || startButton == null || poseScorer == null)

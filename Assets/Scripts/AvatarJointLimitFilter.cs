@@ -63,6 +63,7 @@ public sealed class AvatarJointLimitFilter : MonoBehaviour
     private Animator animator;
     private bool anyConstraintActive;
     private bool hardInvalid;
+    private float sampleInterval;
 
     [Flags]
     public enum PoseConstraintFlags
@@ -153,7 +154,7 @@ public sealed class AvatarJointLimitFilter : MonoBehaviour
         float rawStep = hasPreviousSample
             ? Quaternion.Angle(previousRawRotations[bone], rawRotation)
             : 0f;
-        float maxStep = maximumAngularSpeed * deltaTime;
+        float maxStep = maximumAngularSpeed * Mathf.Max(deltaTime, sampleInterval);
         if (rawStep > hardJumpDegrees || rawStep > maxStep * 2f)
         {
             hardLatchedBones.Add(bone);
@@ -261,8 +262,9 @@ public sealed class AvatarJointLimitFilter : MonoBehaviour
             : PoseConstraintFlags.None;
     }
 
-    public void BeginFrame()
+    public void BeginFrame(float receivedFrameInterval = 0f)
     {
+        sampleInterval = receivedFrameInterval;
         anyConstraintActive = false;
         hardInvalid = hardLatchedBones.Count > 0;
         foreach (HumanBodyBones bone in envelopeByBone.Keys)

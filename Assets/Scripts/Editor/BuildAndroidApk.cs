@@ -13,6 +13,15 @@ namespace SpineRecovery.Editor
     {
         public static void PerformBuild()
         {
+            const string modelAsset = "Assets/StreamingAssets/fiveimu-runtime-v7.tgz";
+            if (!File.Exists(modelAsset))
+                throw new FileNotFoundException("Run git lfs pull to download the five-IMU runtime.", modelAsset);
+            using (var archive = File.OpenRead(modelAsset))
+            {
+                if (archive.ReadByte() != 0x1f || archive.ReadByte() != 0x8b)
+                    throw new InvalidDataException("The five-IMU runtime is not a gzip archive. Run git lfs pull.");
+            }
+
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             // Install acceptance builds alongside the patient app without sharing its private data.

@@ -58,6 +58,7 @@ namespace SpineRecovery.App
             string.IsNullOrEmpty(CurrentResult?.endReason) && SpineFlowTrainingSession.CurrentPrescriptionGameCompleted;
         public bool IsV2Prescription => IsPrescribedTraining && CurrentPlan.prescriptionContractVersion == 2;
         public string CurrentPrescriptionDifficulty => IsV2Prescription ? CurrentStep.level : null;
+        public int CurrentPrescriptionItemNumber => IsV2Prescription ? CurrentItemIndex + 1 : 0;
         public bool HasNextPrescriptionItem => IsV2Prescription && CurrentItemIndex + 1 < FeedbackActionCount;
         public bool HasNextStepInItem => IsV2Prescription && actionOffset + 1 < CurrentPlan.actions.Length &&
             CurrentPlan.actions[actionOffset + 1].prescriptionItemId == CurrentStep.prescriptionItemId;

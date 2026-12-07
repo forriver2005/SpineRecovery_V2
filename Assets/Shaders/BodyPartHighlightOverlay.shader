@@ -4,6 +4,7 @@ Shader "SpineRecovery/BodyPartHighlightOverlay"
     {
         _Color ("Highlight Color", Color) = (0.14, 0.96, 0.34, 0.88)
         _Pulse ("Pulse", Range(0, 2)) = 1
+        [Enum(UnityEngine.Rendering.CompareFunction)] _DepthTest ("Depth Test", Float) = 4
     }
 
     SubShader
@@ -20,7 +21,7 @@ Shader "SpineRecovery/BodyPartHighlightOverlay"
             Blend SrcAlpha OneMinusSrcAlpha
             Cull Back
             ZWrite Off
-            ZTest LEqual
+            ZTest [_DepthTest]
             Offset -2, -2
 
             CGPROGRAM

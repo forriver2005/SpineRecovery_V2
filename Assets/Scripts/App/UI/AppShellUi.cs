@@ -1011,7 +1011,7 @@ namespace SpineRecovery.App
                 int connected = available && tracking.trackers != null ? tracking.trackers.Count(t => t.connected) : 0;
                 trackingStatusTitle.text = connected > 0 ? "追踪器已连接" : "校准确认已记录";
                 trackingMessage.text = available ? "在线追踪器：" + connected + " · " +
-                    (tracking.vmcSkeletonOutputFresh ? "动作数据正常" : "等待动作数据") : "校准状态已保存";
+                    (tracking.rpcReady ? "追踪服务已就绪，进入动作后校准" : "等待追踪服务") : "校准状态已保存";
             }
             ReturnFromTrackingCalibration();
         }

@@ -56,6 +56,10 @@ internal sealed class CoachAvatarPicker : MonoBehaviour
             labelRect.anchorMax = new Vector2(.93f, .92f);
             labelRect.offsetMin = labelRect.offsetMax = Vector2.zero;
         }
+        else
+        {
+            TutorialUI.ApplyTrainingButtonStyle(control.image);
+        }
         picker.Refresh();
         return control;
     }

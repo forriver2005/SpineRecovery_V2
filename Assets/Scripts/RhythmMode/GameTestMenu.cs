@@ -59,7 +59,6 @@ public sealed class GameTestMenu : MonoBehaviour
         skipCalibration = MakeButton("跳过校准，直接开始", safeArea, new Vector2(-210, 65), new Vector2(380, 80), StartWithoutCalibration).gameObject;
         var skipRect = (RectTransform)skipCalibration.transform;
         skipRect.anchorMin = skipRect.anchorMax = new Vector2(1, 0);
-        skipCalibration.GetComponent<Image>().color = new Color(.08f, .35f, .8f);
         var shade = Box("Action Selection", root.transform, Vector2.zero, Vector2.zero, new Color(.025f, .025f, .09f, .94f));
         shade.anchorMin = Vector2.zero; shade.anchorMax = Vector2.one; shade.offsetMin = shade.offsetMax = Vector2.zero;
         panel = shade.gameObject;
@@ -186,8 +185,9 @@ public sealed class GameTestMenu : MonoBehaviour
     }
     Button MakeButton(string title, Transform parent, Vector2 position, Vector2 size, UnityEngine.Events.UnityAction action)
     {
-        var rect = Box(title, parent, position, size, new Color(.27f, .23f, .46f));
+        var rect = Box(title, parent, position, size, Color.white);
         var button = rect.gameObject.AddComponent<Button>(); button.targetGraphic = rect.GetComponent<Image>(); button.onClick.AddListener(action);
+        TutorialUI.ApplyTrainingButtonStyle(button.image);
         Label(title, rect, Vector2.zero, size - new Vector2(24, 12), 32); return button;
     }
 }

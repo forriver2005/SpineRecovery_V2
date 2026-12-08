@@ -59,6 +59,9 @@ namespace SpineRecovery.Editor
                 Debug.Log("[BuildAndroidApk] Exporting Gradle project " + fullOutput);
             }
 
+            if (Environment.GetEnvironmentVariable("SPINE_CLEAN_BUILD") == "1")
+                options.options |= BuildOptions.CleanBuildCache;
+
             Debug.Log("[BuildAndroidApk] Building " + fullOutput);
             BuildReport report = BuildPipeline.BuildPlayer(options);
             if (report.summary.result != BuildResult.Succeeded)

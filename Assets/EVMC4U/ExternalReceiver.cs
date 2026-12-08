@@ -160,9 +160,9 @@ namespace EVMC4U
         // from an otherwise connected VMC sender.
         public int LastBonePacketCounterInFrame = 0;
         public bool HasHardPoseConstraint =>
-            JointLimitFilter != null && JointLimitFilter.HasHardInvalidPose;
+            !directModelInput && JointLimitFilter != null && JointLimitFilter.HasHardInvalidPose;
         public bool HasActivePoseConstraint =>
-            JointLimitFilter != null && JointLimitFilter.AnyConstraintActive;
+            !directModelInput && JointLimitFilter != null && JointLimitFilter.AnyConstraintActive;
         [SerializeField, Label("廃棄されたパケット数")]
         public int DropPackets = 0; //廃棄されたパケット(not パケットフレーム)
 
@@ -388,6 +388,7 @@ namespace EVMC4U
         Dictionary<HumanBodyBones, Quaternion> HumanBodyBonesRotationTable = new Dictionary<HumanBodyBones, Quaternion>();
         private readonly Dictionary<HumanBodyBones, float> guidanceBoneReceivedAt = new Dictionary<HumanBodyBones, float>();
         private bool calibratedModelInput;
+        private bool directModelInput;
         private float modelFrameInterval;
 
         public bool UsesCalibratedModelInput => calibratedModelInput;
@@ -400,6 +401,28 @@ namespace EVMC4U
             BonePositionSynchronize = false;
             BoneRotationFilterEnable = false;
             CutBonesEnable = false;
+        }
+
+        internal void SetDirectModelInput(bool enabled)
+        {
+            directModelInput = enabled;
+            Available = 0;
+            time = 0f;
+            modelFrameInterval = 0f;
+            PacketCounterInFrame = BonePacketCounterInFrame = 0;
+            LastPacketframeCounterInFrame = LastBonePacketCounterInFrame = 0;
+            guidanceBoneReceivedAt.Clear();
+            HumanBodyBonesPositionTable.Clear();
+            HumanBodyBonesRotationTable.Clear();
+        }
+
+        internal void ReportDirectModelFrame(float receivedAt, IReadOnlyList<HumanBodyBones> bones)
+        {
+            time = receivedAt;
+            Available = 1;
+            PacketCounterInFrame++;
+            BonePacketCounterInFrame += bones.Count;
+            foreach (var bone in bones) guidanceBoneReceivedAt[bone] = receivedAt;
         }
 
         public bool HasFreshGuidanceBone(HumanBodyBones bone, float timeoutSeconds)
@@ -497,6 +520,7 @@ namespace EVMC4U
         //外部から通信状態を取得するための公開関数
         public int GetAvailable()
         {
+            if (directModelInput && !HasFreshGuidanceBone(HumanBodyBones.Hips, 0.5f)) return 0;
             return Available;
         }
 
@@ -535,6 +559,9 @@ namespace EVMC4U
             PacketCounterInFrame = 0;
             LastBonePacketCounterInFrame = BonePacketCounterInFrame;
             BonePacketCounterInFrame = 0;
+
+            // The model has already written the skin matrices for this frame.
+            if (directModelInput) return;
 
             //5.6.3p1などRunInBackgroundが既定で無効な場合Unityが極めて重くなるため対処
             Application.runInBackground = true;
@@ -726,7 +753,7 @@ namespace EVMC4U
         public void MessageDaisyChain(ref uOSC.Message message, int callCount)
         {
             //Startされていない場合無視
-            if (externalReceiverManager == null || enabled == false || gameObject.activeInHierarchy == false)
+            if (directModelInput || externalReceiverManager == null || enabled == false || gameObject.activeInHierarchy == false)
             {
                 return;
             }

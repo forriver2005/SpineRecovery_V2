@@ -14,11 +14,6 @@ using UnityEngine.SceneManagement;
 // Calibrate and read the handoff's native WebSocket stream.
 public sealed class CoachCalibrationPanel : MonoBehaviour
 {
-    private const float SideWaistLimit = 40.54f; // asin(0.65) in the handoff.
-    private const int SideLevelLimit = 25;
-    private const int SideHeadingLimit = 45;
-    private const int SideSwingLimit = 40;
-    private const int SideTwistLimit = 90;
     private const string PackagedEndpoint = "ws://127.0.0.1:21202";
     private const string DebugEndpoint = "ws://127.0.0.1:21200";
     private static readonly Regex PreparationIssue = new Regex(
@@ -43,7 +38,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     private TMP_Text message, phase, buttonLabel, poseReadout, sideFitReadout;
     private bool IsSideBridge => action == "sidebridge_left" || action == "sidebridge_right";
     private int SideSupportOffset => action == "sidebridge_left" ? 0 : 4;
-    private const string PendingSideFit = "模型判定  等待校准完成\n上报结果会分左右显示每颗传感器的倾斜、扭转和超限项。";
+    private const string PendingSideFit = "等待校准完成\n模型会显示各传感器的安装倾斜和扭转角度。";
     private TMP_InputField endpoint;
     private Button begin;
     private AudioSource calibrationVoice;
@@ -197,8 +192,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             "lyingcat" => "腰部朝下≥41°；前臂竖直、小腿水平。安装扭转≤90°。",
             "hipthrust" => "腰部平躺偏差≤35°；掌心朝下、双脚踩地。安装扭转≤90°。",
             "crunch" => "腰部朝上≥41°；双手抱头、肘向外。安装扭转≤90°。",
-            _ => $"四肢离水平≤{SideLevelLimit}°；腰部胸口方向离水平≤{SideWaistLimit:F1}°；双小腿各与支撑前臂反向，偏差≤{SideHeadingLimit}°。\n" +
-                 $"每颗 IMU 在同一稳定窗内波动≤6°（约0.5秒）；每侧前臂和小腿的安装倾斜≤{SideSwingLimit}°、扭转≤{SideTwistLimit}°。",
+            _ => "保持侧桥起始姿势约 0.5 秒，五路传感器在同一稳定窗内波动≤6°。下方角度供摆位参考。",
         };
         var checksText = Text(content.transform,
             IsSideBridge ? "模型通过条件\n" + checks : "稳定约0.5秒（波动≤6°），安装倾斜≤40°。\n" + checks,
@@ -239,7 +233,6 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             }
         });
         back.GetComponent<RectTransform>().anchoredPosition = new Vector2(260, IsSideBridge ? -333 : -301);
-        back.GetComponent<Image>().color = new Color(.16f,.21f,.23f);
         if (skipCoach != null)
         {
             var skip = MakeButton(content.transform, "跳过教练，进入游戏校准", new Vector2(480,64), () =>
@@ -248,7 +241,6 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                 skipCoach();
             });
             skip.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, IsSideBridge ? -409 : -379);
-            skip.GetComponent<Image>().color = new Color(.16f,.21f,.23f);
         }
         PlayCalibrationVoice(action);
     }
@@ -413,7 +405,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                 UpdatePoseReadout(null);
                 if (IsSideBridge) sideFitReadout.text = PendingSideFit;
             }
-            if (!poseSource.TryBindReceiver()) throw new IOException("用户角色的 VMC 接收器未就绪。");
+            if (!poseSource.TryBindReceiver()) throw new IOException("学员角色的 5IMU 姿态接收未就绪。");
             attemptStarted = true;
             poseSource.StopReceiving();
             if (!guided)
@@ -793,28 +785,22 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     {
         float[] q = frame?.layout == "wrists_shanks_waist" && frame.trackerRotations?.Length == 20
             ? frame.trackerRotations : null;
-        string Angle(int offset, float limit, Vector3? axis = null) =>
-            q == null ? "—" : ShowSideAngle(-DownwardAngle(q, offset, axis), limit);
+        string Angle(int offset, Vector3? axis = null) =>
+            q == null ? "—" : $"{-DownwardAngle(q, offset, axis):0.#}°";
         string Heading(int offset)
         {
             if (q == null) return "—";
             Vector3 support = Vector3.ProjectOnPlane(TrackerRotation(q, SideSupportOffset) * Vector3.down, Vector3.up);
             Vector3 shank = Vector3.ProjectOnPlane(TrackerRotation(q, offset) * Vector3.down, Vector3.up);
             if (support.sqrMagnitude < .001f || shank.sqrMagnitude < .001f) return "—";
-            return ShowSideAngle(Vector3.Angle(-support, shank), SideHeadingLimit);
+            return $"{Vector3.Angle(-support, shank):0.#}°";
         }
 
         string side = SideSupportOffset == 0 ? "左" : "右";
         poseReadout.text = "实时角度参考（朝上为正，模型最终按稳定窗判定）\n" +
-            $"离水平  左前臂 {Angle(0, SideLevelLimit)}   右前臂 {Angle(4, SideLevelLimit)}   " +
-            $"左小腿 {Angle(8, SideLevelLimit)}   右小腿 {Angle(12, SideLevelLimit)}   腰 {Angle(16, SideWaistLimit, Vector3.forward)}\n" +
+            $"离水平  左前臂 {Angle(0)}   右前臂 {Angle(4)}   " +
+            $"左小腿 {Angle(8)}   右小腿 {Angle(12)}   腰 {Angle(16, Vector3.forward)}\n" +
             $"小腿与{side}支撑前臂反向偏差  左 {Heading(8)}   右 {Heading(12)}";
-    }
-
-    private static string ShowSideAngle(float angle, float limit)
-    {
-        string value = $"{angle:0.#}°";
-        return Mathf.Abs(angle) <= limit ? value : $"<color=#FFC692>{value}</color>";
     }
 
     private string FormatSideFitReport(string report)
@@ -828,19 +814,16 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         foreach (Match reading in readings)
             if (reading.Groups[1].Value == support) supportHeading = int.Parse(reading.Groups[2].Value);
 
-        var text = new StringBuilder("模型稳定窗结果（每行末尾是该传感器的判定）");
+        var text = new StringBuilder("模型稳定窗角度");
         foreach (Match reading in readings)
         {
             string label = reading.Groups[1].Value;
             int heading = int.Parse(reading.Groups[2].Value);
-            int swing = int.Parse(reading.Groups[3].Value);
-            int twist = int.Parse(reading.Groups[4].Value);
-            bool rejected = reading.Groups[5].Success;
             string headingError = label.EndsWith("小腿") && supportHeading.HasValue
-                ? $"   反向偏差 {ShowSideAngle(Mathf.Abs(Mathf.DeltaAngle(supportHeading.Value, heading)), SideHeadingLimit)}"
+                ? $"   反向偏差 {Mathf.Abs(Mathf.DeltaAngle(supportHeading.Value, heading)):0.#}°"
                 : "";
-            text.Append($"\n{label}   倾斜 {ShowSideAngle(swing, SideSwingLimit)}   扭转 {ShowSideAngle(twist, SideTwistLimit)}" +
-                headingError + (rejected ? "   <color=#FFC692>未通过</color>" : "   通过"));
+            text.Append($"\n{label}   倾斜 {reading.Groups[3].Value}°   扭转 {reading.Groups[4].Value}°" +
+                headingError + (reading.Groups[5].Success ? "   <color=#FFC692>未通过</color>" : ""));
         }
         return text.ToString();
     }
@@ -945,9 +928,9 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         var go = new GameObject(title, typeof(RectTransform), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
         go.GetComponent<RectTransform>().sizeDelta = size;
-        go.GetComponent<Image>().color = new Color(.10f,.38f,.32f);
         var button = go.GetComponent<Button>();
         button.targetGraphic = go.GetComponent<Image>();
+        TutorialUI.ApplyTrainingButtonStyle(button.image);
         button.onClick.AddListener(action);
         var label = Text(go.transform, title, 24, Vector2.zero, size, Color.white);
         label.alignment = TextAlignmentOptions.Center;

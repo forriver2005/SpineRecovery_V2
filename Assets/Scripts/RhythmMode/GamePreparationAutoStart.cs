@@ -29,6 +29,12 @@ public sealed class GamePreparationAutoStart : MonoBehaviour
 
     internal void Tick(double now)
     {
+        // Calibration and the receiver update at different points in the frame.
+        // Re-evaluate the visible legacy button after both have applied their state;
+        // otherwise a transient missing frame can leave it disabled indefinitely.
+        if (game != null && game.IsMenuVisible && button == game.menu.TrainingStartButton &&
+            game.bridgeWave == null && game.taikoNightAction == null)
+            game.menu.RefreshCalibrationGate();
         bool allowed = !paused && focused && game != null && game.CanAutoStartFromPreparation &&
             button != null && button.isActiveAndEnabled && button.IsInteractable() &&
             (selection == null || selection.IsPreparationVisible);

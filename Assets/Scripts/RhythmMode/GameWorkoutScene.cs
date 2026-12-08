@@ -26,6 +26,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public FinalTrainingScore FinalScore => bridgeWave!=null?bridgeWave.FinalScore:taikoNightAction!=null?taikoNightAction.FinalScore:GetComponent<GameTrainingAssessment>()?.FinalScore;
     public bool IsPlaying { get; private set; }
     public bool IsMenuVisible => taikoNightAction != null ? taikoNightAction.IsMenuVisible : menu.IsTrainingMenuVisible;
+    public PrescriptionGameSets PrescriptionSets { get; internal set; }
     internal GamePreparationAutoStart PreparationAutoStart { get; set; }
     internal bool CanAutoStartFromPreparation => IsMenuVisible && !IsPlaying &&
         Time.timeScale > 0f && !AudioListener.pause && session != null && !session.IsRunning &&
@@ -43,7 +44,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
     {
         get
         {
-            if (!FiveImuReady) return false;
+            if (!FiveImuReady || (PrescriptionSets != null && !PrescriptionSets.CanStart)) return false;
             if (bridgeWave != null) return bridgeWave.ReadyForTraining;
             if (taikoNightAction != null) return taikoNightAction.CanStartTraining;
             return scorer == null || (scorer.CanStartTraining && scorer.HasCurrentUserInput);
@@ -73,6 +74,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
             var assessment = gameObject.AddComponent<GameTrainingAssessment>();
             assessment.Initialize(this);
         }
+        PrescriptionGameSets.Attach(this);
         session = GameWorkoutSession.Instance;
         menu.TrainingStartAllowed = () => FiveImuReady &&
             session.AllowsStart(this) && (taiko == null || taiko.CanStart) &&
@@ -120,16 +122,17 @@ public sealed class GameWorkoutScene : MonoBehaviour
 
     private void OnStarted()
     {
-        SpineFlowTrainingSession.BeginFinalGameTraining(FinalScore,actionId,menu.SelectedDifficultyKey,IsCalibrationBypassed);
+        if (PrescriptionSets != null) PrescriptionSets.Started();
+        else SpineFlowTrainingSession.BeginFinalGameTraining(FinalScore,actionId,menu.SelectedDifficultyKey,IsCalibrationBypassed);
         IsPlaying = true; session.OnSetStarted(this); Refresh();
     }
     private void OnCompleted()
     {
         IsPlaying = false; session.OnSetCompleted(this);
-        if (SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true)
-            SpineFlowTrainingSession.MarkPrescriptionGameCompleted(bridgeWave != null ? bridgeWave.CompletedRepetitions :
-                taiko != null ? taiko.CompletedDemonstrations :
-                taikoNightAction != null ? taikoNightAction.CompletedRepetitions : coach != null ? coach.CompletedActionRepetitions : 0);
+        int repetitions = bridgeWave != null ? bridgeWave.CompletedRepetitions :
+            taiko != null ? taiko.CompletedDemonstrations :
+            taikoNightAction != null ? taikoNightAction.CompletedRepetitions : coach != null ? coach.CompletedActionRepetitions : 0;
+        if (PrescriptionSets != null) PrescriptionSets.Completed(repetitions);
         Refresh();
     }
     private void Update()
@@ -205,6 +208,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
 
     public void StopTraining()
     {
+        PrescriptionSets?.CancelAttempt();
         SpineFlowTrainingSession.ReleaseFinalGameTraining(FinalScore);
         IsPlaying = false;
         if (bridgeWave != null) bridgeWave.ReturnToSetup();

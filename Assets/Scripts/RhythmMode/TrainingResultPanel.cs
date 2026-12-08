@@ -10,8 +10,11 @@ public sealed class TrainingResultPanel : MonoBehaviour
     TMP_FontAsset font;
     TMP_Text title,score,scoreCaption,quality,holdTime,followingTime,repetitions,workoutStatus,returnLabel;
     Action onReturn;
+    PrescriptionGameSets prescription;
+    string shownAction;
     public TMP_Text ScoreLabel => score;
     public Button ReturnButton { get; private set; }
+    public Button SkipRestButton { get; private set; }
 
     public static TrainingResultPanel Create(TMP_FontAsset font,Action onReturn)
     {
@@ -36,6 +39,17 @@ public sealed class TrainingResultPanel : MonoBehaviour
         bool prescribed=training?.IsV2Prescription==true;
         returnLabel=Label(prescribed?training.GameContinueLabel:"返回选择",new Vector2(0,-390),new Vector2(350,65),30);
         workoutStatus=Label("",new Vector2(0,-318),new Vector2(1450,42),26);
+        var skip=Box("Skip rest",new Vector2(520,-390),new Vector2(280,68),new Color(.25f,.32f,.45f));
+        SkipRestButton=skip.gameObject.AddComponent<Button>();SkipRestButton.targetGraphic=skip.GetComponent<Image>();
+        var skipLabel=Label("跳过休息",new Vector2(520,-390),new Vector2(270,65),28);
+        skipLabel.transform.SetParent(skip,false);skipLabel.rectTransform.anchoredPosition=Vector2.zero;
+        SkipRestButton.onClick.AddListener(()=>
+        {
+            prescription ??= FindObjectOfType<PrescriptionGameSets>();
+            if(prescription!=null) prescription.SkipRest();
+            else GameWorkoutSession.Instance.SkipRest();
+        });
+        skip.gameObject.SetActive(false);
     }
     public void Show(string actionName,FinalTrainingScore s,bool preview=false)
     {
@@ -44,19 +58,27 @@ public sealed class TrainingResultPanel : MonoBehaviour
     private void ReturnOrContinue()
     {
         var training=SpineRecovery.App.AppBootstrap.Instance?.Training;
-        if(training?.IsV2Prescription==true){training.ContinuePrescription();return;}
+        if(training?.IsV2Prescription==true)
+        {
+            prescription ??= FindObjectOfType<PrescriptionGameSets>();
+            prescription?.Continue();
+            return;
+        }
         if(SpineFlowTrainingSession.HasMobileSession&&SpineFlowTrainingSession.TryReturnToMobile())return;
         Hide();if(GameWorkoutSession.Instance.IsRunning)GameWorkoutSession.Instance.Cancel();onReturn?.Invoke();
     }
     public void Hide()=>gameObject.SetActive(false);
     public void Refresh(string actionName,FinalTrainingScore s,bool preview=false)
     {
+        shownAction=actionName;
+        prescription ??= FindObjectOfType<PrescriptionGameSets>();
+        if(prescription != null && prescription.Finished) s=prescription.TotalScore;
         bool available=s.CanPublish&&!preview,hold=s.Kind==FinalTrainingScore.Mode.TimedHold;
         ReturnButton.interactable=s.Finished||preview;
         var training=SpineRecovery.App.AppBootstrap.Instance?.Training;
         returnLabel.text=training?.IsV2Prescription==true?training.GameContinueLabel:
             SpineFlowTrainingSession.HasMobileSession?"返回手机":"返回选择";
-        title.text=actionName+" · 本组训练报告";
+        title.text=actionName+(prescription?.Finished==true?" · 本项训练报告":" · 本组训练报告");
         score.text=preview?"流程测试":available?s.Score.ToString():"数据不足";score.fontSize=available?150:60;
         scoreCaption.text=preview?"本次未记录训练成绩":hold?"保持达标率 / 100":"往复总成绩 / 100";
         if(hold)
@@ -76,7 +98,22 @@ public sealed class TrainingResultPanel : MonoBehaviour
     }
     void LateUpdate()
     {
+        prescription ??= FindObjectOfType<PrescriptionGameSets>();
+        SkipRestButton.gameObject.SetActive(prescription != null
+            ? prescription.RestRemaining > 0 : GameWorkoutSession.Instance.RestSecondsRemaining > 0);
+        if(prescription != null)
+        {
+            if(prescription.Finished) Refresh(shownAction,prescription.TotalScore);
+            ReturnButton.interactable=prescription.CanContinue;
+            int seconds=Mathf.CeilToInt(prescription.RestRemaining);
+            workoutStatus.text=seconds>0?$"已完成 {prescription.CompletedSets} / {prescription.Sets} 组 · 休息 {seconds} 秒":
+                prescription.Finished?"本项训练完成":"正在准备下一组";
+            if(!prescription.Finished) returnLabel.text="休息后进入下一组";
+            else if(seconds>0) returnLabel.text=$"休息 {seconds} 秒后继续";
+            return;
+        }
         var session=GameWorkoutSession.Instance;
+        ReturnButton.interactable=session.RestSecondsRemaining<=0 && (session.IsRunning || ReturnButton.interactable);
         workoutStatus.text=session.IsRunning&&session.RestSecondsRemaining>0?$"组间休息 · {session.RestSecondsRemaining} 秒后准备下一组":"";
     }
     TMP_Text Metric(string name,float y)

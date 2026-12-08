@@ -1,0 +1,35 @@
+PASS unchanged doctor server validator: COMPLETED; item game counts=2,4,2,1; no duplicate item results; scores preserve unavailable/null
+[
+  {
+    "mode": "game",
+    "score": 0,
+    "durationSeconds": 53,
+    "source": "ar_measured",
+    "completedReps": 2,
+    "status": "COMPLETED"
+  },
+  {
+    "mode": "game",
+    "score": null,
+    "durationSeconds": 192,
+    "source": "ar_measured",
+    "completedReps": 4,
+    "status": "COMPLETED"
+  },
+  {
+    "mode": "game",
+    "score": 0,
+    "durationSeconds": 20,
+    "source": "ar_measured",
+    "completedReps": 2,
+    "status": "COMPLETED"
+  },
+  {
+    "mode": "game",
+    "score": 0,
+    "durationSeconds": 7,
+    "source": "ar_measured",
+    "completedReps": 1,
+    "status": "COMPLETED"
+  }
+]

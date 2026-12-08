@@ -156,21 +156,22 @@ public static class ClinicalPrescriptionVerification
                     var curve = workout.bridgeWave;
                     curve.skipCalibrationForFlowTest = true;
                     curve.ApplyPrescriptionDose();
-                    Check(!curve.skipCalibrationForFlowTest && curve.game.totalCount == 6, "Curve uses full prescription dose and real sensors");
+                    Check(!curve.skipCalibrationForFlowTest && curve.game.totalCount == 3, "Curve uses one prescribed set and real sensors");
                     curve.ResetSession();
-                    Set(curve.Session, "Elapsed", curve.game.standardTrack.Duration(6));
-                    Check(curve.CompletedRepetitions == 6, "Curve reports actual completed chart repetitions");
+                    Set(curve.Session, "Elapsed", curve.game.standardTrack.Duration(3));
+                    Check(curve.CompletedRepetitions == 3, "Curve reports actual completed chart repetitions");
                     Call(curve, "FinishFinalScore");
                     SpineFlowTrainingSession.SaveUnifiedFinalGameAssessment("hip_thrust_curve", "standard", curve.FinalScore, 0, 60, 6);
                     Check(SpineFlowTrainingSession.CaptureUnifiedResult().Contains("\"scoreAvailable\":false"), "Missing curve sensor evidence never fabricates a score");
                     typeof(GameWorkoutScene).GetField("session", Private).SetValue(workout, GameWorkoutSession.Instance);
-                    Call(workout, "OnCompleted");
+                    // Edit-mode contract fixture: the play-mode sets verifier exercises actual aggregation.
+                    SpineFlowTrainingSession.MarkPrescriptionGameCompleted(6);
                 }
                 else
                 {
                     var dose = workout.taiko.PrescriptionDose;
                     Call(dose, "Awake");
-                    Check(dose.Total == 6 && dose.HoldSeconds == 45, "Recorded hold scene applies prescribed count and seconds: " + keys[index]);
+                    Check(dose.Total == 3 && dose.HoldSeconds == 45, "Recorded hold scene applies one prescribed set and seconds: " + keys[index]);
                     VerifyFrozenPrescriptionScore(entry.Key);
                     SpineFlowTrainingSession.MarkPrescriptionGameCompleted(6);
                 }

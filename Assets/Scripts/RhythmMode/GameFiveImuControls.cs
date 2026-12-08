@@ -44,6 +44,8 @@ internal sealed class GameFiveImuControls : MonoBehaviour
             ? (game.PreparationAutoStart?.IsCounting == true
                 ? $"{Mathf.CeilToInt(game.PreparationAutoStart.SecondsRemaining)} 秒后自动开始" : string.Empty) :
             hasCalibration ? "等待 5IMU 姿态数据" : "请完成 5IMU 校准";
+        if (game.PrescriptionSets != null && game.PreparationAutoStart?.IsCounting == true)
+            status.text = $"第 {game.PrescriptionSets.CurrentSet}/{game.PrescriptionSets.Sets} 组 · {Mathf.CeilToInt(game.PreparationAutoStart.SecondsRemaining)} 秒后开始";
         buttonLabel.text = hasCalibration ? "重新校准 5IMU" : "校准 5IMU";
         recalibrate.interactable = game.CanOpenFiveImuCalibration;
     }

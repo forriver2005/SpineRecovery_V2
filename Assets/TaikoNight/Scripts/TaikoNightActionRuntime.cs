@@ -61,6 +61,7 @@ namespace TaikoNight
         public event Action Completed;
         public bool IsMenuVisible => !running && !countdownRunning;
         public string StartBlockedReason => motion == null || !motion.IsReady ? "动作资源尚未就绪" :
+            entry?.PrescriptionSets != null && !entry.PrescriptionSets.CanStart ? "请等待组间休息结束" :
             entry != null && !entry.FiveImuReady ? "等待五路 IMU 姿态数据" :
             !HasFreshTracker() ? "等待动作传感器连接" : !IsMenuVisible ? "游戏已开始" :
             Preparation != null && !Preparation.Ready ? Preparation.Status : null;
@@ -166,7 +167,7 @@ namespace TaikoNight
             var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
             if (training?.IsV2Prescription != true) return;
             SelectDifficulty(training.CurrentPrescriptionDifficulty);
-            repetitionCount = SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1).TotalRepetitions;
+            repetitionCount = PrescriptionGameSets.GameVolume(1, 1).TotalRepetitions;
             selection.SyncDifficulty(difficultyKey);
         }
 

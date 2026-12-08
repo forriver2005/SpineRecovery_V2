@@ -153,6 +153,7 @@ public class ScorePopup : MonoBehaviour
 
     private bool PrepareForDisplay()
     {
+        if (TrainingActionCatalog.ForGame(gameObject.scene.name) != null) { HideImmediately(); return false; }
         if (scoreText == null)
         {
             Debug.LogError("ScorePopup: scoreText 未配置！");

@@ -27,6 +27,7 @@ public sealed partial class GameTrainingAssessment
             bridgeReturns[i]=new FinalScoreWindow(w);bridgeLastTime[i]=p.start;
         }
         FinalScore.Reset(continuous?FinalTrainingScore.Mode.TimedHold:FinalTrainingScore.Mode.Repetition,plans);
+        if(!continuous)FinalScore.ExpectHits(plans.Length*2);
     }
     void FinalObserveBridge(double seconds)
     {
@@ -49,9 +50,8 @@ public sealed partial class GameTrainingAssessment
             {
                 if(holding<=0)continue;
                 FinalScore.ObserveCoverage(i,holding,valid);
-                bool accepted=rules.recordedAction!=null?rules.recordedAction.Accepted:rules.sideBridge!=null?rules.sideBridge.Rule.HoldingCorrectly:rules.Rule.HoldingCorrectly;
-                double counter=rules.recordedAction!=null?rules.recordedAction.ValidSeconds:rules.sideBridge!=null?rules.sideBridge.Rule.RoundFinished?rules.sideBridge.Rule.LastRoundHoldSeconds:rules.sideBridge.Rule.RoundValidHoldSeconds:rules.Rule.ValidHoldSeconds;
-                FinalScore.ObserveHoldCounter(i,holding,valid,accepted,counter);
+                bool accepted=rules.recordedAction!=null?rules.recordedAction.Accepted:matches;
+                FinalScore.ObserveHold(i,holding,valid,accepted);
                 continue;
             }
             FinalScore.ObserveCoverage(i,dt,valid);
@@ -73,6 +73,7 @@ public sealed partial class GameTrainingAssessment
         var plans=new FinalTrainingScore.Plan[durations.Length];
         for(int i=0;i<plans.Length;i++)plans[i]=new FinalTrainingScore.Plan(durations[i],0,durations[i]/2,durations[i]/2,Math.Min(.25,durations[i]/8));
         FinalScore.Reset(FinalTrainingScore.Mode.Repetition,plans);
+        FinalScore.ExpectHits(plans.Length*2);
     }
     void FinalBeginSegment()
     {

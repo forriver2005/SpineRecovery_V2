@@ -119,6 +119,7 @@ namespace TaikoNight
             scaler.matchWidthOrHeight = 0.5f;
 
             scoreText = Text("0", overlayRoot.transform, new Vector2(-80f, -36f), new Vector2(320f, 58f), 38f, TextAlignmentOptions.Right, Color.white);
+            scoreText.gameObject.SetActive(false);
             comboText = Text("0 COMBO", overlayRoot.transform, new Vector2(-80f, -92f), new Vector2(320f, 42f), 24f, TextAlignmentOptions.Right, Cyan);
 
             ButtonAt("暂停", overlayRoot.transform, new Vector2(52f, -42f), new Vector2(150f, 58f), () =>

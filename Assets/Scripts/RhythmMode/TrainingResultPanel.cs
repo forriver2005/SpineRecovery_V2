@@ -80,7 +80,7 @@ public sealed class TrainingResultPanel : MonoBehaviour
             SpineFlowTrainingSession.HasMobileSession?"返回手机":"返回选择";
         title.text=actionName+(prescription?.Finished==true?" · 本项训练报告":" · 本组训练报告");
         score.text=preview?"流程测试":available?s.Score.ToString():"数据不足";score.fontSize=available?150:60;
-        scoreCaption.text=preview?"本次未记录训练成绩":hold?"保持达标率 / 100":"往复总成绩 / 100";
+        scoreCaption.text=preview?"本次未记录训练成绩":hold?"保持达标率 / 100":s.AllJudgementsHit?"全部 HIT · 综合成绩 / 100":"往复总成绩 / 100";
         if(hold)
         {
             quality.text=$"合格保持   {s.ValidHold:0.0} / {s.TargetHold:0.0} 秒";

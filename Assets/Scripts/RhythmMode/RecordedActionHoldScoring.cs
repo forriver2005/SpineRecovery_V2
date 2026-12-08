@@ -10,6 +10,8 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
     public DeadBugGamingPoseScorer calibration;
     public string[] upStates;
     public RhythmBodyTarget[] firstTargets,secondTargets;
+    public event Action<RhythmBodyTarget> LimbHitEntered;
+    readonly bool[] limbHits = new bool[4];
     public bool Ready { get; private set; }
     public bool Measured { get; private set; }
     public bool Accepted { get; private set; }
@@ -31,8 +33,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
     LyingCatAnatomicalConstraint constraint;
     int repetition=-1,cycle;
     string difficulty;
-    bool startedLow;
-    double confirm,continuous;
+    double continuous;
     float previousCounter;
 
     void Awake()
@@ -94,7 +95,8 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
     {
         if(repetition>=0)LastBest=100f*Mathf.Clamp01((float)(ValidSeconds/transport.PrescribedHoldSeconds));
         repetition=index;cycle=transport.AssessmentRepetitions()[index].cycle;
-        ValidSeconds=LongestSeconds=continuous=confirm=0;previousCounter=0;startedLow=false;
+        ValidSeconds=LongestSeconds=continuous=0;previousCounter=0;
+        Array.Clear(limbHits,0,limbHits.Length);
         if(IsLimbAction)range.Begin(calibration,upStates[cycle%upStates.Length]);
         else if(crunch!=null)crunch.BeginContinuousSession();else cat.BeginContinuousSession();
     }
@@ -117,11 +119,16 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
                 var minimum=new Vector2(GameDifficultyPolicy.MinimumExtension(difficulty,FirstTarget),GameDifficultyPolicy.MinimumExtension(difficulty,SecondTarget));
                 var progress=range.CurrentProgress(calibration,FirstTarget,SecondTarget);Progress=Mathf.Min(progress.x,progress.y);
                 bool low=range.AtEndpoint(calibration,FirstTarget,SecondTarget,false,minimum);
-                if(now<=rep.top&&low)startedLow=true;
                 Quality=Mathf.Min(range.EndpointQuality(calibration,FirstTarget),range.EndpointQuality(calibration,SecondTarget));
-                bool atTop=range.AtEndpoint(calibration,FirstTarget,SecondTarget,true,minimum)&&Quality>=GameDifficultyPolicy.FollowingThreshold(difficulty);
-                accepted=startedLow&&atTop;
-                Matches=startedLow&&(now<rep.lower?atTop:low);
+                // The same per-limb HIT predicate drives the tail, haptics and hold credit.
+                // Model calibration already accepted the start pose; do not require
+                // observing another low frame before granting a visible HIT.
+                bool firstHit=TryLimbHit(FirstTarget,out _), secondHit=TryLimbHit(SecondTarget,out _);
+                accepted=firstHit&&secondHit;
+                Matches=now<rep.lower?accepted:low;
+                bool inHold=now>=rep.top&&now<rep.lower;
+                UpdateLimbHit(FirstTarget,inHold&&firstHit);
+                UpdateLimbHit(SecondTarget,inHold&&secondHit);
             }
         }
         else
@@ -139,14 +146,20 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
             previousCounter=counter;
             Matches=Measured&&(now<rep.lower?accepted:crunch!=null?crunch.IsRelaxedPreparationPose(calibration.UserAnimator,Vector3.up):cat.IsRelaxedPreparationPose(calibration.UserAnimator,Vector3.up));
         }
-        confirm=accepted?confirm+Math.Max(0,dt):0;
-        Accepted=accepted&&(!IsLimbAction||confirm>=.08);
+        Accepted=accepted;
+        if(IsLimbAction&&!Measured) Array.Clear(limbHits,0,limbHits.Length);
         if(eligible>0&&Accepted){ValidSeconds+=eligible;continuous+=eligible;LongestSeconds=Math.Max(LongestSeconds,continuous);}
         else if(!Accepted)continuous=0;
     }
-    public void BreakContinuity(){continuous=confirm=0;Accepted=false;}
+    void UpdateLimbHit(RhythmBodyTarget target,bool hit)
+    {
+        int index=(int)target;
+        bool entered=hit&&!limbHits[index]; limbHits[index]=hit;
+        if(entered) LimbHitEntered?.Invoke(target);
+    }
+    public void BreakContinuity(){continuous=0;Accepted=false;Array.Clear(limbHits,0,limbHits.Length);}
     // The trail uses the exact per-limb endpoint HIT rule of the repetition game.
-    // Hold-dose scoring remains the existing whole-pose rule above.
+    // Hold-dose credit requires both active limbs to meet this same predicate.
     public bool TryLimbHit(RhythmBodyTarget target,out float score)
     {
         score=0;

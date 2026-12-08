@@ -1,0 +1,39 @@
+Actual recorded skeletons and motor HTTP on loopback; no wearable hardware.
+PASS birddog_star_hold 3s x2: score=100, correct pairs, no end-of-action pulse
+PASS birddog_star_hold 20s x2: score=100, correct pairs, no end-of-action pulse
+PASS birddog_star_hold 45s x2: score=100, correct pairs, no end-of-action pulse
+PASS independent limb HIT, departure/re-entry, disconnect/recovery and pause rules
+PASS actual motor HTTP case 0: /LeftLowerLeg/motor?duration_ms=100,/RightForearm/motor?duration_ms=100
+PASS actual motor HTTP case 1: /LeftForearm/motor?duration_ms=100
+PASS actual motor HTTP case 2: /RightLowerLeg/motor?duration_ms=100
+PASS actual motor HTTP case 3:
+PASS actual motor HTTP case 4: /RightForearm/motor?duration_ms=100
+PASS deadbug_star_hold 3s x2: score=100, correct pairs, no end-of-action pulse
+PASS deadbug_star_hold 20s x2: score=100, correct pairs, no end-of-action pulse
+PASS deadbug_star_hold 45s x2: score=100, correct pairs, no end-of-action pulse
+PASS independent limb HIT, departure/re-entry, disconnect/recovery and pause rules
+PASS actual motor HTTP case 0: /LeftLowerLeg/motor?duration_ms=100,/RightForearm/motor?duration_ms=100
+PASS actual motor HTTP case 1: /LeftForearm/motor?duration_ms=100
+PASS actual motor HTTP case 2: /RightLowerLeg/motor?duration_ms=100
+PASS actual motor HTTP case 3:
+PASS actual motor HTTP case 4: /RightForearm/motor?duration_ms=100
+PASS both star games, scoring and actual motor requests
+PASS gameplay score hidden: BirdDog_RingSkinC_Recorded
+PASS gameplay score hidden: BirdDog_RingBridge_Hold30
+PASS gameplay score hidden: DeadBug_RingSkinC_Recorded
+PASS gameplay score hidden: DeadBug_RingBridge_Hold30
+PASS gameplay score hidden: HipThrust_RingBridge_NewScoring
+PASS gameplay score hidden: HipThrust_RingBridge_Hold30
+PASS gameplay score hidden: SideBridge_RingBridge_Dynamic
+PASS gameplay score hidden: SideBridge_RingBridge_Hold30
+PASS gameplay score hidden: SideBridgeRight_RingBridge_Dynamic
+PASS gameplay score hidden: SideBridgeRight_RingBridge_Hold30
+PASS gameplay score hidden: CrunchPractice_TaikoNight
+PASS gameplay score hidden: Crunch_RingBridge_Hold30
+PASS gameplay score hidden: LyingCatPractice_TaikoNight
+PASS gameplay score hidden: LyingCat_RingBridge_Hold30
+PASS gameplay score hidden: HipThrust_TaikoNight_Dynamic
+PASS gameplay score hidden: BridgeWave_StandardFollow
+PASS gameplay score hidden: BirdDog_RingStar_Hold
+PASS gameplay score hidden: DeadBug_RingStar_Hold
+PASS 18 game HUDs, both hold games and actual motor requests

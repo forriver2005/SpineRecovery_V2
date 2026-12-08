@@ -401,6 +401,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
             if (!beat.upFeedbackShown && elapsed >= beat.upTime && beat.upHit)
             {
                 beat.upFeedbackShown = true;
+                Assessment?.FinalScore.RecordHit(true);
                 HitFeedback?.Invoke(true);
             }
             if (Math.Abs(elapsed - beat.downTime) <= judgementWindow)
@@ -408,6 +409,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
             if (!beat.downFeedbackShown && elapsed >= beat.downTime && beat.downHit)
             {
                 beat.downFeedbackShown = true;
+                Assessment?.FinalScore.RecordHit(true);
                 HitFeedback?.Invoke(true);
             }
             if (!beat.upResolved && elapsed >= beat.upTime + judgementWindow)
@@ -483,7 +485,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
 
     private void ResolveHit(bool hit, int points, Beat beat)
     {
-        if (!hit) HitFeedback?.Invoke(false);
+        if (!hit) { Assessment?.FinalScore.RecordHit(false); HitFeedback?.Invoke(false); }
         if (hit)
         {
             hitCount++; if (ruleScoring == null) score += points;
@@ -559,7 +561,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
         beats.Clear();
     }
     private void SetPhase(string value) { if (phaseLabel != null) phaseLabel.text = value; }
-    private void UpdateScore() { if (scoreLabel != null) scoreLabel.text = Score.ToString(); }
+    private void UpdateScore() { if (scoreLabel != null) scoreLabel.gameObject.SetActive(false); }
     private static Image MakeImage(string name, Sprite sprite, Transform parent)
     {
         Image image = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();

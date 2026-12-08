@@ -41,6 +41,8 @@ public sealed partial class GameTrainingAssessment : MonoBehaviour
     public void Initialize(GameWorkoutScene entry)
     {
         Entry=entry;
+        if(entry.rhythm!=null)entry.rhythm.NoteResolved+=RecordNoteHit;
+
         gameObject.AddComponent<TrainingResultView>().Initialize(this);
         if(entry.taikoNightAction!=null)entry.taikoNightAction.Assessment=this;
         else if(entry.taiko!=null)entry.taiko.Assessment=this;
@@ -53,9 +55,13 @@ public sealed partial class GameTrainingAssessment : MonoBehaviour
         }
     }
 
+    void RecordNoteHit(RhythmNoteResult result) => FinalScore.RecordHit(result.IsHit);
+
     void OnDestroy()
     {
         if(Entry==null)return;
+        if(Entry.rhythm!=null)Entry.rhythm.NoteResolved-=RecordNoteHit;
+
         if(Entry.taikoNightAction!=null)Entry.taikoNightAction.Assessment=null;
         else if(Entry.taiko!=null)Entry.taiko.Assessment=null;
         else if(Entry.coach!=null)

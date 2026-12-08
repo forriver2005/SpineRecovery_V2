@@ -70,7 +70,8 @@ internal object UnifiedPrescriptionV2 {
                     .put("arTaskType", "${mode}_training")
                     .put("level", item.level ?: "standard")
                     .put("sets", sets).put("reps", reps)
-                    .put("holdSeconds", if (coach) 0 else if (exercise.key.endsWith("hold30")) item.holdSeconds.takeIf { it > 0 } ?: 30 else 0)
+                    .put("restSeconds", item.restSeconds ?: 30)
+                    .put("holdSeconds", if (coach) 0 else if (exercise.key.endsWith("hold30") || exercise.key.endsWith("star_hold")) item.holdSeconds.takeIf { it > 0 } ?: 30 else 0)
                     .put("prescriptionItemId", item.itemId)
                     .put("prescriptionPosition", item.position)
                     .put("sceneName", if (coach) exercise.coach else exercise.game))
@@ -85,6 +86,8 @@ internal object UnifiedPrescriptionV2 {
     }
 
     internal fun exercisesFor(item: AdmissionPrescriptionItemV2): List<BuiltInExercise> {
+        if (item.action.endsWith("star_hold")) return listOf(requireNotNull(BuiltInExercise.forKey(item.action)))
+        if (item.gameVariant == "star") return listOf(requireNotNull(BuiltInExercise.forKey("${item.action}_star_hold")))
         val holding = item.holdSeconds > 0 || item.action.endsWith("hold30")
         return when (item.action) {
             "side_bridge", "side_bridge_hold30" -> if (holding)

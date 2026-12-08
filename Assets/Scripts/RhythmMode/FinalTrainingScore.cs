@@ -148,6 +148,31 @@ public sealed class FinalTrainingScore
         if(!tracked||!qualified){a.continuous=0;return;}
         double dt=Math.Min(seconds,Math.Max(0,a.plan.target-a.hold));a.hold+=dt;a.continuous+=dt;a.longest=Math.Max(a.longest,a.continuous);
     }
+    // Copy completed evidence before a scene collector resets for its next set.
+    public FinalTrainingScore Snapshot()
+    {
+        var copy = new FinalTrainingScore();
+        copy.Reset(Kind, Array.ConvertAll(Attempts, a => new Plan(a.plan.duration, a.plan.target, a.plan.lift, a.plan.lower, a.plan.endpoint)));
+        for (int i = 0; i < Planned; i++)
+        {
+            var a = Attempts[i]; var b = copy.Attempts[i];
+            b.observed=a.observed; b.tracked=a.tracked; b.hold=a.hold; b.continuous=a.continuous;
+            b.longest=a.longest; b.previousHoldCounter=a.previousHoldCounter; b.counterInitialized=a.counterInitialized;
+            b.startedLow=a.startedLow; b.targetReached=a.targetReached; b.returned=a.returned;
+            b.minimum=a.minimum; b.maximum=a.maximum;
+            for(int j=0;j<4;j++) b.parts[j].Assign(a.parts[j].expected,a.parts[j].measured,a.parts[j].tracked,a.parts[j].integral);
+        }
+        copy.MeasuredSamples=MeasuredSamples; copy.Finished=Finished;
+        return copy;
+    }
+    internal void Combine(IReadOnlyList<FinalTrainingScore> completed, FinalTrainingScore current)
+    {
+        if (Finished) return;
+        var attempts = new List<Attempt>(); int samples = 0;
+        foreach(var score in completed) { Kind=score.Kind; attempts.AddRange(score.Attempts); samples+=score.MeasuredSamples; }
+        if(current!=null) { Kind=current.Kind; attempts.AddRange(current.Attempts); samples+=current.MeasuredSamples; }
+        Attempts=attempts.ToArray(); MeasuredSamples=samples;
+    }
     public void BreakContinuity(){foreach(var a in Attempts){a.continuous=0;foreach(var b in a.parts)b.filter.Clear();}}
     public void Finish(){if(Finished)return;Finished=true;Settled?.Invoke(this);}
     double Sum(Func<Attempt,double> value){double n=0;foreach(var a in Attempts)n+=value(a);return n;}

@@ -128,7 +128,7 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
         phaseProgress.anchorMax = new Vector2(phase < 0 ? 0 : CurrentSample.progress, 1);
         phaseProgress.GetComponent<Image>().color = phase < 0 ? Color.white : PhaseColors[phase];
         int plannedRepetitions = SpineFlowTrainingSession.PlannedPrescriptionGameHoldSeconds >= 0
-            ? SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1).TotalRepetitions
+            ? PrescriptionGameSets.GameVolume(1, 1).TotalRepetitions
             : transport.Hold30Timeline?.Repetitions.Length ?? transport.PrescriptionDose?.Total ?? 0;
         if (ruleHint != null)
         {

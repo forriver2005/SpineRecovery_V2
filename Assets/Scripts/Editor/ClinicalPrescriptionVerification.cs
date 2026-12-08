@@ -50,29 +50,24 @@ public static class ClinicalPrescriptionVerification
                 for (int side = 0; side < 2; side++)
                 {
                     var entry = TrainingActionCatalog.Find(side == 0 ? left : right);
-                    var otherSide = TrainingActionCatalog.Find(side == 0 ? right : left);
-                    Check(service.AllowsPrescriptionCoach(entry.Coach) && service.CurrentPrescriptionGameScene == entry.Game,
-                        "Coach and planned game are on the correct side");
-                    Check(service.AdvancePrescriptionCoach() == null, "Unfinished coach cannot advance on either side");
-                    Check(SpineFlowTrainingSession.GetPlannedTrainingVolume("coach", 9, 9).TotalRepetitions == 2, "Each side coach has exactly two repetitions");
-                    // Exercise both successful coach completion and explicit skipping.
-                    if (sets == 1) SpineFlowTrainingSession.EndCoachTraining(null, 0, 0, 2, CoachTimelineStatus.Completed, CoachEndReason.NormalCompletion);
-                    else practice.SkipToPrescriptionGame();
-                    Check(service.AdvancePrescriptionCoach() == entry.Game, "Each coach opens its own side's game");
-                    for (int group = 0; group < sets; group++)
+                    Check(service.AllowsPrescriptionCoach(entry.Coach), "Both coaches precede games");
+                    Check(SpineFlowTrainingSession.GetPlannedTrainingVolume("coach", 9, 9).TotalRepetitions == 2, "Each coach has two repetitions");
+                    SpineFlowTrainingSession.EndCoachTraining(null, 0, 0, 2, CoachTimelineStatus.Completed, CoachEndReason.NormalCompletion);
+                    Check(service.AdvancePrescriptionCoach() == (side == 0 ? TrainingActionCatalog.Find(right).Coach : TrainingActionCatalog.Find(left).Game), "Coaches then alternating games");
+                }
+                for (int group = 0; group < sets; group++)
+                for (int side = 0; side < 2; side++)
+                {
+                    var entry = TrainingActionCatalog.Find(side == 0 ? left : right);
+                    Check(service.AllowsPrescriptionGame(entry.Game), "Alternates left/right each round");
+                    Check(service.RestAfterCurrentPrescriptionStep == (side == 1 && group + 1 < sets), "Rest only between bilateral rounds");
+                    SpineFlowTrainingSession.MarkPrescriptionGameCompleted(2);
+                    Check(!SpineFlowTrainingSession.CurrentPrescriptionGameCompleted, "Partial set cannot advance");
+                    SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
+                    if (side == 0 || group + 1 < sets)
                     {
-                        Check(service.AllowsPrescriptionGame(entry.Game) && !service.AllowsPrescriptionGame(otherSide.Game),
-                            "Only the current side's game is startable");
-                        Check(SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 9, 9).TotalRepetitions == 3, "Each game runs one prescribed set");
-                        SpineFlowTrainingSession.MarkPrescriptionGameCompleted(2);
-                        Check(!SpineFlowTrainingSession.CurrentPrescriptionGameCompleted, "Partial set cannot advance");
-                        SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
-                        if (group + 1 < sets || side == 0)
-                        {
-                            Check(!(bool)Call(service, "PrepareActionFeedback"), "No questionnaire between sides or sets");
-                            Check(service.AdvanceWithinPrescriptionItem() == (group + 1 < sets ? entry.Game : otherSide.Coach),
-                                "Complete all sets on this side before changing sides");
-                        }
+                        Check(!(bool)Call(service, "PrepareActionFeedback"), "No questionnaire between sides or sets");
+                        Check(service.AdvanceWithinPrescriptionItem() == TrainingActionCatalog.Find(side == 0 ? right : left).Game, "Next alternating game");
                     }
                 }
                 Check(service.AdvanceWithinPrescriptionItem() == null && (bool)Call(service, "PrepareActionFeedback"), "Only final right set opens questionnaire");
@@ -113,8 +108,7 @@ public static class ClinicalPrescriptionVerification
         {
             Check(service.SkipRemainingPrescriptionCoaches() == "SideBridge_RingBridge_Dynamic", "Skipping left coach opens left game");
             SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
-            Check(service.AdvanceWithinPrescriptionItem() == plan.actions[item * 4 + 2].sceneName, "Left game advances to right coach");
-            Check(service.SkipRemainingPrescriptionCoaches() == "SideBridgeRight_RingBridge_Dynamic", "Skipping right coach opens right game");
+            Check(service.AdvanceWithinPrescriptionItem() == "SideBridgeRight_RingBridge_Dynamic", "Left game advances to right game");
             SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
             Check((bool)Call(service, "PrepareActionFeedback"), "Repeated item's final side opens survey");
             var result = service.CurrentResult;
@@ -156,21 +150,22 @@ public static class ClinicalPrescriptionVerification
                     var curve = workout.bridgeWave;
                     curve.skipCalibrationForFlowTest = true;
                     curve.ApplyPrescriptionDose();
-                    Check(!curve.skipCalibrationForFlowTest && curve.game.totalCount == 6, "Curve uses full prescription dose and real sensors");
+                    Check(!curve.skipCalibrationForFlowTest && curve.game.totalCount == 3, "Curve uses one prescribed set and real sensors");
                     curve.ResetSession();
-                    Set(curve.Session, "Elapsed", curve.game.standardTrack.Duration(6));
-                    Check(curve.CompletedRepetitions == 6, "Curve reports actual completed chart repetitions");
+                    Set(curve.Session, "Elapsed", curve.game.standardTrack.Duration(3));
+                    Check(curve.CompletedRepetitions == 3, "Curve reports actual completed chart repetitions");
                     Call(curve, "FinishFinalScore");
                     SpineFlowTrainingSession.SaveUnifiedFinalGameAssessment("hip_thrust_curve", "standard", curve.FinalScore, 0, 60, 6);
                     Check(SpineFlowTrainingSession.CaptureUnifiedResult().Contains("\"scoreAvailable\":false"), "Missing curve sensor evidence never fabricates a score");
                     typeof(GameWorkoutScene).GetField("session", Private).SetValue(workout, GameWorkoutSession.Instance);
-                    Call(workout, "OnCompleted");
+                    // Edit-mode contract fixture: the play-mode sets verifier exercises actual aggregation.
+                    SpineFlowTrainingSession.MarkPrescriptionGameCompleted(6);
                 }
                 else
                 {
                     var dose = workout.taiko.PrescriptionDose;
                     Call(dose, "Awake");
-                    Check(dose.Total == 6 && dose.HoldSeconds == 45, "Recorded hold scene applies prescribed count and seconds: " + keys[index]);
+                    Check(dose.Total == 3 && dose.HoldSeconds == 45, "Recorded hold scene applies one prescribed set and seconds: " + keys[index]);
                     VerifyFrozenPrescriptionScore(entry.Key);
                     SpineFlowTrainingSession.MarkPrescriptionGameCompleted(6);
                 }

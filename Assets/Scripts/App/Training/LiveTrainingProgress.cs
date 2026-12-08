@@ -129,6 +129,17 @@ namespace SpineRecovery.App
                 if (controller.IsComplete) value.completedReps = value.targetReps;
                 return;
             }
+            var prescribed = UnityEngine.Object.FindObjectOfType<PrescriptionGameSets>();
+            if (prescribed != null)
+            {
+                value.setIndex = Mathf.Min(prescribed.CompletedSets, prescribed.Sets - 1);
+                if (prescribed.RestRemaining > 0)
+                {
+                    value.completedReps = value.targetReps;
+                    value.state = Time.timeScale <= 0 || AudioListener.pause ? "paused" : "resting";
+                    return;
+                }
+            }
             var workout = UnityEngine.Object.FindObjectOfType<GameWorkoutSession>();
             if (workout != null && workout.IsRunning) {
                 value.setIndex = workout.CompletedSets;

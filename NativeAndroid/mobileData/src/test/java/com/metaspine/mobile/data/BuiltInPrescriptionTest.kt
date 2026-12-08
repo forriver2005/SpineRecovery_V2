@@ -23,7 +23,7 @@ class BuiltInPrescriptionTest {
     @Test fun onlyCompleteBuiltInRoutesAreSelectable() {
         assertEquals(setOf("dead_bug", "bird_dog", "hip_thrust", "side_bridge", "side_bridge_right",
             "cat_camel", "curl_up", "hip_thrust_taiko", "hip_thrust_hold30", "side_bridge_hold30", "side_bridge_right_hold30",
-            "dead_bug_hold30", "bird_dog_hold30", "curl_up_hold30", "cat_camel_hold30", "hip_thrust_curve"),
+            "dead_bug_star_hold", "bird_dog_star_hold", "dead_bug_hold30", "bird_dog_hold30", "curl_up_hold30", "cat_camel_hold30", "hip_thrust_curve"),
             BuiltInExercise.entries.map { it.key }.toSet())
         assertNull(BuiltInExercise.forKey("8"))
         assertNull(BuiltInExercise.forKey("unknown_exercise"))
@@ -51,7 +51,7 @@ class BuiltInPrescriptionTest {
                 val coach = index == 0 || (bilateral && index == actions.length() / 2)
                 assertEquals(if (coach || bilateral) 1 else 2, action.getInt("sets"))
                 assertEquals(if (coach) (if (bilateral) 2 else 4) else 3, action.getInt("reps"))
-                val holding = variants.first().key.endsWith("hold30")
+                val holding = variants.first().key.endsWith("hold30") || variants.first().key.endsWith("star_hold")
                 assertEquals(if (coach || !holding) 0 else if (hold > 0) hold else 30, action.getInt("holdSeconds"))
                 assertEquals("hard", action.getString("level"))
             }

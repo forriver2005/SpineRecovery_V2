@@ -249,7 +249,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
     {
         if (!CanStart) { StopAndShowMenu(); return; }
         if (hold30Dose == null && SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true)
-            actionRepetitionCount = SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1).TotalRepetitions;
+            actionRepetitionCount = PrescriptionGameSets.GameVolume(1, 1).TotalRepetitions;
         ClearNotes();
         int cycleCount = phaseTimeline != null ? phaseTimeline.cycles.Length : sourceBeats.Length;
         int repetitions = cycleCount;

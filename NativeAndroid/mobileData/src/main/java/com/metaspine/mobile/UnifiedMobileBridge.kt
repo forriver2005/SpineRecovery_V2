@@ -119,7 +119,8 @@ object UnifiedMobileBridge {
                     PostTrainingFeedback(it[0], it.getOrElse(1) { "" })
                 }, row.optString("preTrainingEventId"), row.optString("planJson"),
                 row.optBoolean("feedbackPending"), row.optString("endReason"), row.optString("replaySessionId"),
-                row.optInt("feedbackActionIndex"), ActionTrainingFeedback.fromJson(row.optJSONArray("actionFeedbacks")))
+                row.optInt("feedbackActionIndex"), ActionTrainingFeedback.fromJson(row.optJSONArray("actionFeedbacks")),
+                row.optBoolean("skipFeedbackPending"), row.optBoolean("deferActionFeedback"))
         }
         val painRecords = objects(input.optJSONArray("painHistory")).map { row ->
             PainHistoryRecord(row.getString("id"), row.getString("recordedAt"), row.optInt("painLevel"),
@@ -481,7 +482,8 @@ object UnifiedMobileBridge {
                     .put("preTrainingEventId", row.preTrainingEventId).put("feedback", row.feedback?.let { "${it.feeling} / ${it.difficulty}" }.orEmpty())
                     .put("completed", result?.optBoolean("completed") ?: false).put("planJson", row.planJson)
                     .put("feedbackPending", row.feedbackPending).put("endReason", row.endReason).put("replaySessionId", row.replaySessionId)
-                    .put("feedbackActionIndex", row.feedbackActionIndex).put("actionFeedbacks", row.actionFeedbacks.toFeedbackJson()))
+                    .put("feedbackActionIndex", row.feedbackActionIndex).put("actionFeedbacks", row.actionFeedbacks.toFeedbackJson())
+                    .put("skipFeedbackPending", row.skipFeedbackPending).put("deferActionFeedback", row.deferActionFeedback))
             } })
     }
 

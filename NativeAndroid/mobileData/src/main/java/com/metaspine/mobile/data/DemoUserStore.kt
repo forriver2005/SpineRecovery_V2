@@ -87,6 +87,8 @@ data class TrainingHistoryRecord(
     val replaySessionId: String = "",
     val feedbackActionIndex: Int = 0,
     val actionFeedbacks: List<ActionTrainingFeedback> = emptyList(),
+    val skipFeedbackPending: Boolean = false,
+    val deferActionFeedback: Boolean = false,
 )
 
 data class RememberedLogin(
@@ -567,6 +569,8 @@ class DemoUserStore(
                             .put("replaySessionId", record.replaySessionId)
                             .put("feedbackActionIndex", record.feedbackActionIndex)
                             .put("actionFeedbacks", record.actionFeedbacks.toFeedbackJson())
+                            .put("skipFeedbackPending", record.skipFeedbackPending)
+                            .put("deferActionFeedback", record.deferActionFeedback)
                             .put("feedback", record.feedback?.let { feedback ->
                                 JSONObject()
                                     .put("feeling", feedback.feeling)
@@ -632,6 +636,8 @@ class DemoUserStore(
                     replaySessionId = item.optString("replaySessionId"),
                     feedbackActionIndex = item.optInt("feedbackActionIndex"),
                     actionFeedbacks = ActionTrainingFeedback.fromJson(item.optJSONArray("actionFeedbacks")),
+                    skipFeedbackPending = item.optBoolean("skipFeedbackPending"),
+                    deferActionFeedback = item.optBoolean("deferActionFeedback"),
                     feedback = item.optJSONObject("feedback")?.let { feedback ->
                         PostTrainingFeedback(
                             feeling = feedback.optString("feeling"),

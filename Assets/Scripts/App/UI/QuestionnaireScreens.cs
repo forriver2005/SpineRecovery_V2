@@ -828,10 +828,18 @@ namespace SpineRecovery.App
         private Text nextLabel;
         private int intensity = -1;
         private int pain = -1;
+        private Action<string> onSkipSubmit;
+        private GameObject regularQuestions, skipQuestions;
+        private Text description;
+        private readonly Button[] skipButtons = new Button[3];
+        private static readonly string[] SkipReasons = { "不舒服", "不想做", "其他" };
+        private bool skipMode;
+        private string skipReason;
 
-        public GameObject Build(Transform canvasParent, UnityAction onBack, Action<int, int> submit)
+        public GameObject Build(Transform canvasParent, UnityAction onBack, Action<int, int> submit, Action<string> skipSubmit = null)
         {
             onSubmit = submit;
+            onSkipSubmit = skipSubmit;
             RectTransform root = QuestionnaireUi.CreateScreen(canvasParent, "PostTrainingPanel", null, out GameObject panel);
             contentRect = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, FooterHeight, ContentHeight);
             BuildContent(contentRect);
@@ -847,13 +855,22 @@ namespace SpineRecovery.App
         }
 
         /// <summary>Starts a fresh questionnaire for action <paramref name="actionNumber"/> of <paramref name="actionCount"/>.</summary>
-        public void Show(int actionNumber, int actionCount, string actionName, bool completed, bool continueTraining = false)
+        public void Show(int actionNumber, int actionCount, string actionName, bool completed, bool continueTraining = false,
+            bool skipped = false, bool hasMoreFeedback = false)
         {
             intensity = -1;
             pain = -1;
+            skipMode = skipped;
+            skipReason = null;
+            regularQuestions.SetActive(!skipped);
+            skipQuestions.SetActive(skipped);
+            for (int i = 0; i < skipButtons.Length; i++)
+                QuestionnaireUi.SetChoice(skipButtons[i], false, QuestionnaireUi.Accent, QuestionnaireUi.OptionBackground,
+                    Color.white, QuestionnaireUi.Ink);
             chipLabel.text = "动作 " + actionNumber + "/" + actionCount;
-            titleLabel.text = actionName + (completed ? " 完成" : " 已结束");
-            nextLabel.text = continueTraining ? "保存并继续下一动作" : actionNumber < actionCount ? "保存并继续" : "保存反馈";
+            titleLabel.text = actionName + (skipped ? " 已跳过" : completed ? " 完成" : " 已结束");
+            description.text = skipped ? "请选择本动作的跳过原因" : "请回顾这个动作的强度与疼痛感受";
+            nextLabel.text = continueTraining ? "保存并继续下一动作" : hasMoreFeedback ? "保存并继续填写" : "保存反馈";
             contentRect.anchoredPosition = Vector2.zero;
             RefreshNotice();
             Refresh();
@@ -866,15 +883,34 @@ namespace SpineRecovery.App
                 FontStyle.Bold, 0f, 0f, 84f, 27f);
             titleLabel = QuestionnaireUi.Label(content, "", 26, QuestionnaireUi.Accent, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 20f, 58f, 350f, 36f);
-            QuestionnaireUi.Label(content, "每个动作单独记录强度与疼痛感受", 14, QuestionnaireUi.Muted,
+            description = QuestionnaireUi.Label(content, "每个动作单独记录强度与疼痛感受", 14, QuestionnaireUi.Muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal, 20f, 100f, 350f, 20f);
 
-            BuildQuestionCard(content, 143f, "运动强度", "刚才这个动作，你感觉强度如何？", "0 休息", "10 最大",
+            var regular = QuestionnaireUi.Box(content, "RegularQuestions", Color.clear, 0, 0, 0, 390, ContentHeight).rectTransform;
+            regularQuestions = regular.gameObject;
+            BuildQuestionCard(regular, 143f, "运动强度", "这个动作，你感觉强度如何？", "0 休息", "10 最大",
                 "0 休息 • 1 非常非常轻松 • 2 轻松 • 3 适中 • 4 有点吃力 • 5 吃力 • 7 非常吃力 • 10 最大",
                 intensityButtons, value => { intensity = value; Refresh(); RefreshNotice(); }, out intensityValue);
-            BuildQuestionCard(content, 477f, "疼痛", "请用 0–10 表示现在腰椎的疼痛程度", "0 无痛", "10 能想象的最剧烈疼痛",
+            BuildQuestionCard(regular, 477f, "疼痛", "做这个动作时，腰椎的疼痛程度如何？", "0 无痛", "10 能想象的最剧烈疼痛",
                 "0 无痛 • 1–3 轻度疼痛 • 4–6 中度疼痛 • 7–9 重度疼痛 • 10 能想象的最剧烈疼痛",
                 painButtons, value => { pain = value; Refresh(); RefreshNotice(); }, out painValue);
+            var skip = QuestionnaireUi.Card(content, 20f, 143f, 350f, 290f);
+            skipQuestions = skip.gameObject;
+            QuestionnaireUi.Label(skip, "跳过原因", 20, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
+                FontStyle.Bold, 20f, 20f, 310f, 32f);
+            for (int i = 0; i < SkipReasons.Length; i++)
+            {
+                int selected = i;
+                skipButtons[i] = QuestionnaireUi.PillButton(skip, SkipReasons[i], 20f, 70f + i * 64f,
+                    310f, 48f, false, () => {
+                        skipReason = SkipReasons[selected];
+                        for (int j = 0; j < skipButtons.Length; j++)
+                            QuestionnaireUi.SetChoice(skipButtons[j], j == selected, QuestionnaireUi.Accent,
+                                QuestionnaireUi.OptionBackground, Color.white, QuestionnaireUi.Ink);
+                        RefreshNotice();
+                    });
+            }
+            skipQuestions.SetActive(false);
         }
 
         private static void BuildQuestionCard(RectTransform content, float y, string chip, string question,
@@ -943,6 +979,17 @@ namespace SpineRecovery.App
 
         private void HandleNext()
         {
+            if (skipMode)
+            {
+                if (string.IsNullOrEmpty(skipReason))
+                {
+                    notice.text = "请选择跳过原因。";
+                    notice.color = QuestionnaireUi.DangerText;
+                    return;
+                }
+                onSkipSubmit?.Invoke(skipReason);
+                return;
+            }
             if (intensity < 0 || pain < 0)
             {
                 notice.text = "请先回答上面两个问题。";

@@ -138,7 +138,7 @@ namespace SpineRecovery.App
             GameObject historyPanel = CreateHistoryPanel(safeContent);
             postActionScreen = new PostActionScreen();
             GameObject postTrainingPanel = postActionScreen.Build(safeContent, HandlePostActionBack,
-                HandlePostActionSubmitted);
+                HandlePostActionSubmitted, HandleSkipActionSubmitted);
             GameObject postTrainingStopPanel = CreatePostTrainingStopPanel(safeContent);
             GameObject routinePanel = CreateServerRoutinePanel(safeContent);
 
@@ -770,8 +770,8 @@ namespace SpineRecovery.App
             postActionNumber = (bootstrap?.Training.FeedbackActionIndex ?? 0) + 1;
             if (postActionScreen != null) postActionScreen.Show(postActionNumber, postActionCount,
                 bootstrap?.Training.FeedbackActionName ?? DisplayActionName(plan),
-                bootstrap?.Training.CurrentResult?.completed == true || bootstrap?.Training.CanContinueAfterFeedback == true,
-                bootstrap?.Training.CanContinueAfterFeedback == true);
+                true, bootstrap?.Training.CanContinueAfterFeedback == true,
+                bootstrap?.Training.IsSkipFeedback == true, bootstrap?.Training.HasMoreActionFeedback == true);
             if (bootstrap != null && bootstrap.Router != null)
                 bootstrap.Router.Navigate(AppRoute.PostTrainingSurvey);
         }
@@ -788,6 +788,14 @@ namespace SpineRecovery.App
             // Keep the existing feedback transport. Its separator is " / ", so
             // score captions must not contain that separator themselves.
             if (bootstrap.Training.SubmitFeedback("疼痛 " + pain + "（0–10）", "运动强度 " + intensity + "（0–10）")) return;
+            if (bootstrap.Training.HasPendingFeedback) { ShowPostTrainingSurvey(); return; }
+            RefreshHistorySummary();
+            bootstrap.Router.Navigate(AppRoute.History);
+        }
+
+        private void HandleSkipActionSubmitted(string reason)
+        {
+            if (bootstrap.Training.SubmitSkipFeedback(reason)) return;
             if (bootstrap.Training.HasPendingFeedback) { ShowPostTrainingSurvey(); return; }
             RefreshHistorySummary();
             bootstrap.Router.Navigate(AppRoute.History);

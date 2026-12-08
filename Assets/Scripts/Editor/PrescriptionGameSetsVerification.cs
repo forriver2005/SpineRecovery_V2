@@ -198,10 +198,12 @@ public static class PrescriptionGameSetsVerification
                 else {Check(service.AdvanceWithinPrescriptionItem()==next.sceneName,"Wrong next coach");SceneManager.LoadScene(service.SkipRemainingPrescriptionCoaches());}
                 return;
             }
-            Check((bool)Call(service,"PrepareActionFeedback"),"Questionnaire unavailable");
-            File.WriteAllText(Folder+(Limb?"limb-result-step-":SkipRests?"skip-result-step-":"result-step-")+steps+".json",SpineFlowTrainingSession.CaptureUnifiedResult());
-            string nextScene=(string)Call(service,"RecordFeedback","synthetic feeling","synthetic difficulty");
-            Log("SURVEY completed; next="+(nextScene??"end"));
+            string finalResult=SpineFlowTrainingSession.CaptureUnifiedResult();
+            Check(PostActionFeedbackVerification.Complete(service,out string nextScene),"Completed item cannot advance");
+            File.WriteAllText(Folder+(Limb?"limb-result-step-":SkipRests?"skip-result-step-":"result-step-")+steps+".json",finalResult);
+            if(nextScene==null) while(service.HasPendingFeedback) service.SubmitFeedback("synthetic feeling","synthetic difficulty");
+            else Check(!service.HasPendingFeedback,"Intermediate item opened questionnaire");
+            Log("ITEM completed; next="+(nextScene??"end"));
             if(nextScene==null)
             {
                 Check(starts==(Star?5:Limb?4:9)&&sets==(Star?5:Limb?4:9)&&publishes==(Star?3:Limb?3:7),"Unexpected total sets/results: "+starts+"/"+sets+"/"+publishes);

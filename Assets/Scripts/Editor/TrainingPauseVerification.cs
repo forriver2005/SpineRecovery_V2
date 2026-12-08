@@ -51,15 +51,17 @@ public static class TrainingPauseVerification
                     SpineFlowTrainingSession.SkipCurrentPrescriptionStep();
                     Call(service, "AdvanceStep");
                 }
-                Check((string)Call(service, "SkipCurrentItem") == "DeadBugPractice", "Coach/game/right side skip advances past the entire bilateral item");
+                Call(service, "PrepareSkipFeedback");
+                Check(service.IsSkipFeedback && service.FeedbackActionIndex == 0, "Bilateral item immediately asks one skip reason");
                 var skipped = JsonUtility.FromJson<Result>(SpineFlowTrainingSession.CaptureUnifiedResult());
                 Check(skipped.actionResults.Length == 6 && skipped.actionResults.All(row => row.prescriptionModeSkipped), "All remaining sides and sets explicitly marked skipped");
                 Check(!skipped.completed && skipped.actionResults.All(row => !row.prescriptionModeCompleted), "Skipped doses never counted as completed");
-                Check(service.FeedbackActionIndex == 1 && !service.HasPendingFeedback, "Skipped item does not reopen its questionnaire");
-                Check(Call(service, "SkipCurrentItem") == null, "Last action ends without out-of-range advance");
-                Check(service.CurrentResult.endReason == "SKIPPED_ACTIONS" && service.FeedbackActionIndex == -1, "All-skipped session has an explicit terminal reason and no survey");
-                Call(service, "PrepareExit", true);
-                Check(service.CurrentPlan == null && !File.Exists(sessionPath), "All-skipped save closes the active checkpoint");
+                Check((string)Call(service, "RecordSkipFeedback", "其他") == "DeadBugPractice" && !service.HasPendingFeedback,
+                    "Skip answer advances past all sides and sets");
+                Call(service, "PrepareSkipFeedback");
+                Check(service.CurrentResult.endReason == "SKIPPED_ACTIONS" && service.IsSkipFeedback, "Last skipped action still asks reason");
+                Call(service, "RecordSkipFeedback", "不想做");
+                Check(service.CurrentPlan == null && !File.Exists(sessionPath), "All-skipped answers close active checkpoint");
                 Check(repository.Load(user.accountId).trainingHistory.Any(row => row.sessionId == plan.sessionId && !row.completed), "All-skipped progress survives disk reload");
             }
 
@@ -78,9 +80,10 @@ public static class TrainingPauseVerification
             var result = JsonUtility.FromJson<Result>(saved.resultJson);
             Check(saved.endReason == "USER_EXIT" && result.endReason == "USER_EXIT" && !result.completed, "Save exit preserves interrupted status in both history and upload JSON");
             Check(result.actionResults.Last().durationSeconds == 3 && !result.actionResults.Last().scoreAvailable, "Unfinished game retains measured duration without fabricating a final score");
-            Check(service.HasPendingFeedback && SpineFlowTrainingSession.CaptureUnifiedResult() == null, "Save exit keeps feedback but stops the runtime session");
+            Check(!service.HasPendingFeedback && service.CurrentPlan == null && SpineFlowTrainingSession.CaptureUnifiedResult() == null, "Incomplete first item creates no questionnaire and stops runtime");
             Call(service, "Awake");
-            Check(service.CurrentResult.endReason == "USER_EXIT", "Saved exit survives process restart");
+            Check(service.CurrentPlan == null && saved.endReason == "USER_EXIT", "Saved result survives without a pending questionnaire");
+            Set(service, "CurrentPlan", partial); Set(service, "CurrentResult", saved);
             Call(service, "PrepareExit", false);
             Check(repository.Load(user.accountId).trainingHistory.All(row => row.sessionId != partial.sessionId), "Discard removes the current checkpoint from durable history");
             Check(user.trainingHistory.Any(row => row.sessionId == "previous-session"), "Discard preserves older training records");

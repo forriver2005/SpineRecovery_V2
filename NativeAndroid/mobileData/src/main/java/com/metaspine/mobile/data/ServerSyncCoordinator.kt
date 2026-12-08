@@ -412,7 +412,11 @@ internal fun buildPendingDiff(
     }.toMutableList()
     // Each completed answer is immutable and has its own receipt, including answers added after session upload.
     for (record in user.history.distinctBy { it.sessionId }.filter(TrainingSyncClient::isUploadable)) {
-        for (feedback in record.actionFeedbacks.distinctBy { it.actionIndex }) {
+        // Skip reasons are collected immediately, but upload the completed questionnaire queue
+        // in prescription order so the existing doctor detail ordering remains unchanged.
+        if (record.deferActionFeedback && (record.feedbackPending ||
+            record.endReason.isBlank() && !JSONObject(record.resultJson).optBoolean("completed"))) continue
+        for (feedback in record.actionFeedbacks.distinctBy { it.actionIndex }.sortedBy { it.actionIndex }) {
             val eventId = feedback.eventId(record.sessionId)
             if (snapshot.questionnaireHashes[eventId] == "sent") continue
             feedbacks.add(feedback.toJson().put("eventId", eventId).put("sessionId", record.sessionId))

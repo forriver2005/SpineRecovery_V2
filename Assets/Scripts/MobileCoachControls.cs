@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using TMPro;
+using UnityEngine.UI;
 
 // Present only in the migrated coach scenes. Never installed into game scenes.
 public sealed class MobileCoachControls : MonoBehaviour
@@ -14,12 +15,25 @@ public sealed class MobileCoachControls : MonoBehaviour
     private float previousTimeScale;
     private bool previousAudioPause;
     private bool previousInputFreeze;
+    private Button pauseButton;
+    private Sprite pauseSprite;
     public static bool IsPaused => pausedOwner != null;
     public static float TotalPausedSeconds =>
         accumulatedPauseSeconds +
         (pausedOwner != null && pausedStartedAt >= 0f
             ? Time.realtimeSinceStartup - pausedStartedAt
             : 0f);
+
+    private void Awake()
+    {
+        if (pauseLabel == null) return;
+        pauseButton = pauseLabel.GetComponentInParent<Button>(true);
+        if (pauseButton == null || pauseButton.image == null) return;
+        pauseSprite = Resources.Load<Sprite>("ActionLibrary/PauseButton");
+        pauseButton.image.sprite = pauseSprite;
+        pauseButton.image.color = Color.white;
+        pauseLabel.enabled = pauseSprite == null;
+    }
 
     public void TogglePause()
     {
@@ -29,6 +43,7 @@ public sealed class MobileCoachControls : MonoBehaviour
     public void SetPaused(bool pause)
     {
         if (pause == (pausedOwner == this)) return;
+        bool pauseMenuVisible = false;
         if (pause)
         {
             previousTimeScale = Time.timeScale;
@@ -39,7 +54,7 @@ public sealed class MobileCoachControls : MonoBehaviour
             Time.timeScale = 0f;
             AudioListener.pause = true;
             if (input != null) input.Freeze = true;
-            FindObjectOfType<DeadBugStartMenuController>(true)?.ShowPracticePauseControls();
+            pauseMenuVisible = FindObjectOfType<DeadBugStartMenuController>(true)?.ShowPracticePauseControls() == true;
         }
         else
         {
@@ -57,6 +72,15 @@ public sealed class MobileCoachControls : MonoBehaviour
         }
         session?.SetPreparationPaused(pause);
         if (pauseLabel != null) pauseLabel.text = pause ? "继续" : "暂停";
+        if (pauseButton != null)
+        {
+            if (pauseMenuVisible) pauseButton.gameObject.SetActive(false);
+            if (pauseButton.image != null && pauseSprite != null)
+            {
+                pauseButton.image.sprite = pause
+                    ? Resources.Load<Sprite>("ActionLibrary/ContinueButton") : pauseSprite;
+            }
+        }
     }
 
     public void BackToSelection()

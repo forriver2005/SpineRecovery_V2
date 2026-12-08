@@ -1,0 +1,48 @@
+﻿09  女子体能教练  /  模型来源与许可
+
+原作者  Grab3D
+原作  Female Athlete
+https://grab3d.com/models/characters/female-athlete/
+许可  CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+发布方允许商业使用、修改与分发，署名自愿。该 VRM 结合作者的高精度网格、原始贴图和骨架，已调整人形映射和绑定姿势。作者披露 AI 辅助制作，并在 Blender 中清理、加工与检查。
+https://grab3d.com/how-we-make-models/
+
+发布方原始高模许可声明
+
+CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+
+To the extent possible under law, Grab3D has waived all copyright and related or neighboring rights to the
+3D models, textures and images in this package. This work is published from: Germany.
+
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+Origin / AI disclosure
+----------------------
+Method: AI-assisted (contains AI-generated content)
+Base mesh and textures generated with an AI image-to-3D tool (Meshy), then cleaned up, scaled, textured and
+checked in Blender.
+If your platform requires disclosure of AI-generated content (for example Steam), this asset counts as
+AI-assisted.
+
+发布方原始骨架包许可声明
+
+CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+
+To the extent possible under law, Grab3D has waived all copyright and related or neighboring rights to the
+3D models, textures and images in this package. This work is published from: Germany.
+
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+Origin / AI disclosure
+----------------------
+Method: AI-assisted (contains AI-generated content)
+Base mesh and textures generated with an AI image-to-3D tool (Meshy), then cleaned up, scaled, textured and
+checked in Blender. Skeleton, skinning and the walk and run clips were added automatically with Meshy
+Auto-Rig.
+If your platform requires disclosure of AI-generated content (for example Steam), this asset counts as
+AI-assisted.
+
+
+动作参考图使用现有项目的动作供接入比对。动作录制的使用依项目自身授权。

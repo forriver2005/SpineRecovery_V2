@@ -24,6 +24,10 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public DeadBugStartMenuController Menu => menu;
     public DeadBugGamingPoseScorer Scorer => scorer;
     public bool IsPlaying { get; private set; }
+    internal bool IsPaused => bridgeWave != null
+        ? bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Paused
+        : taikoNightAction != null ? TaikoNight.TaikoNightPracticeClock.IsPaused
+        : taiko != null ? taiko.IsPaused : coach != null && coach.IsActionPaused;
     public bool IsMenuVisible => taikoNightAction != null ? taikoNightAction.IsMenuVisible : menu.IsTrainingMenuVisible;
     internal bool UsesFiveImu => usesFiveImu;
     internal bool FiveImuReady => !usesFiveImu || (FiveImuVmcSession.IsReady(gameObject.scene) &&

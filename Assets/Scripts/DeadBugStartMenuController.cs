@@ -105,6 +105,7 @@ public class DeadBugStartMenuController : MonoBehaviour
     private bool originalStartButtonTextActive;
     private bool calibrationStatusCached;
     private Sprite pauseOriginalStartSprite;
+    private Button pauseCoachPicker;
     private GameObject gameVersionPicker;
     private readonly List<GameObject> controlsHiddenByGamePicker = new List<GameObject>();
 
@@ -992,6 +993,12 @@ public class DeadBugStartMenuController : MonoBehaviour
             startImage.sprite = Resources.Load<Sprite>("ActionLibrary/ContinueButton");
         }
         LayoutPauseButtons();
+        if (pauseCoachPicker == null)
+        {
+            pauseCoachPicker = CoachAvatarPicker.AddPauseButton(practiceActionMenu.transform,
+                new Vector2(0f, -2f * PracticeControlVerticalSpacing), new Vector2(380f, 140f), practiceStyle: true);
+        }
+        pauseCoachPicker.gameObject.SetActive(true);
 
         SetPracticeActionMenuCanvasVisible(true);
         return true;
@@ -1353,6 +1360,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void RestorePracticeActionMenuChoices()
     {
+        if (pauseCoachPicker != null) pauseCoachPicker.gameObject.SetActive(false);
         ResolvePracticeActionMenu();
         if (practiceActionMenu == null) return;
 

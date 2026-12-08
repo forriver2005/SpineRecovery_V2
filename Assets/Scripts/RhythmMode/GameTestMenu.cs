@@ -27,11 +27,11 @@ public sealed class GameTestMenu : MonoBehaviour
     }
     public GameObject Panel => panel;
     public Button[] GameButtons { get; private set; }
-    public bool IsPaused => entry != null && (entry.bridgeWave!=null?entry.bridgeWave.State==BridgeWave.BridgeWaveFollowController.RunState.Paused:entry.taikoNightAction!=null?TaikoNight.TaikoNightPracticeClock.IsPaused:entry.taiko != null ? entry.taiko.IsPaused : entry.coach!=null&&entry.coach.IsActionPaused);
+    public bool IsPaused => entry != null && entry.IsPaused;
     GameWorkoutScene entry;
     GameObject root, panel, menuToggle, skipCalibration;
     RectTransform safeArea;
-    Button resume;
+    Button resume, coachPicker;
     TMP_Text heading, connection;
     bool opened, loading;
     bool ownsPause;
@@ -65,6 +65,7 @@ public sealed class GameTestMenu : MonoBehaviour
         panel = shade.gameObject;
         var card = Box("Card", shade, Vector2.zero, new Vector2(1660, 900), new Color(.12f, .105f, .25f));
         heading = Label("已暂停 · 选择动作", card, new Vector2(0, 340), new Vector2(1160, 75), 46);
+        coachPicker = CoachAvatarPicker.AddPauseButton(card, new Vector2(580, 340), new Vector2(390, 66));
         Label("切换动作将结束当前训练，并进入所选游戏的开始界面", card, new Vector2(0, 266), new Vector2(1180, 60), 27);
         GameButtons = new Button[Scenes.Length];
         for (int i = 0; i < Scenes.Length; i++) {
@@ -98,6 +99,7 @@ public sealed class GameTestMenu : MonoBehaviour
         skipCalibration.SetActive(showMenuControls && entry.bridgeWave == null &&
             entry.taikoNightAction == null && entry.scorer != null && !entry.scorer.CanStartTraining);
         if (!visible) return;
+        coachPicker.gameObject.SetActive(IsPaused && !loading);
         heading.text = loading ? "正在切换动作…" : IsPaused ? "已暂停 · 选择动作" : "选择测试动作";
         resume.GetComponentInChildren<TMP_Text>().text = IsPaused ? "继续训练" : "关闭";
         if (Time.unscaledTime >= nextConnectionRefresh) {

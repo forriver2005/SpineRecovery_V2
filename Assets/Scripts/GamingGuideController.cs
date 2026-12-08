@@ -53,6 +53,7 @@ public sealed class GamingGuideController : MonoBehaviour
     private bool missDemonstrationStarted;
     private bool guideCompleted;
     private int missNoteCount;
+    internal Animator GuideModelAnimator => guideModelAnimator;
 
     private void Awake()
     {

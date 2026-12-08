@@ -339,6 +339,7 @@ namespace SpineRecovery.App
                 TextAnchor.MiddleLeft, FontStyle.Normal, 76f, 48f, 240f, 24f);
             QuestionnaireUi.Label(library.transform, ">", 26, QuestionnaireUi.Muted, TextAnchor.MiddleCenter,
                 FontStyle.Normal, 312f, 0f, 26f, 88f);
+            CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20f, 566f, 350f, 52f, false, null));
 
             RectTransform footer = QuestionnaireUi.Footer(root, 96f);
             trainingMenuMessage = QuestionnaireUi.Label(footer, "", 12, QuestionnaireUi.DangerText,

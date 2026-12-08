@@ -12,6 +12,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
 {
     private const string ChineseFontResourcePath =
         "CoachFlow/SourceHanSansSC-Heavy SDF";
+    private static readonly Vector2 ToolbarButtonSize = new Vector2(198f, 78f);
     private static readonly Dictionary<string, string> TechniqueCards =
         new Dictionary<string, string>
         {
@@ -210,15 +211,23 @@ public sealed class CoachFlowPresentation : MonoBehaviour
         if ((highlightedRegions & PoseGuidanceRegionMask.LeftLeg) != 0) correctionParts.Add(BodyPart.LeftLeg);
         if ((highlightedRegions & PoseGuidanceRegionMask.RightLeg) != 0) correctionParts.Add(BodyPart.RightLeg);
         if ((highlightedRegions & PoseGuidanceRegionMask.Torso) != 0) correctionParts.Add(BodyPart.Torso);
-        if (correctionParts.Count == 0 || coach == null || coach.CoachAnimator == null) return;
+        RefreshCorrectionHighlight(true);
+    }
 
-        Animator animator = coach.CoachAnimator;
-        if (correctionHighlighter == null)
+    private void RefreshCorrectionHighlight(bool partsChanged)
+    {
+        if (correctionParts.Count == 0 || coach == null || coach.CoachAnimator == null) return;
+        Animator animator = CoachAvatarVisual.VisibleAnimator(coach.CoachAnimator);
+        if (correctionHighlighter == null || correctionHighlighter.TargetAnimator != animator)
         {
-            correctionHighlighter = animator.gameObject.AddComponent<AvatarBodyPartHighlighter>();
+            if (correctionHighlighter != null) correctionHighlighter.Hide();
+            correctionHighlighter = animator.GetComponent<AvatarBodyPartHighlighter>();
+            if (correctionHighlighter == null)
+                correctionHighlighter = animator.gameObject.AddComponent<AvatarBodyPartHighlighter>();
             correctionHighlighter.ConfigurePreparationSegments(animator);
+            partsChanged = true;
         }
-        correctionHighlighter.Show(correctionParts);
+        if (partsChanged) correctionHighlighter.Show(correctionParts);
     }
 
     internal void HidePreparationCorrection()
@@ -235,8 +244,10 @@ public sealed class CoachFlowPresentation : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (correctionCaption != null && (correctionVoice == null || !correctionVoice.isPlaying))
+        if (correctionCaption == null) return;
+        if (correctionVoice == null || !correctionVoice.isPlaying)
             HidePreparationCorrection();
+        else RefreshCorrectionHighlight(false);
     }
 
     internal bool ShouldMagnifyPreparationCorrection => correctionVoice != null && correctionVoice.isPlaying &&
@@ -286,15 +297,15 @@ public sealed class CoachFlowPresentation : MonoBehaviour
 
         GameObject buttonObject = CreatePanel("SkipLessonButton", lessonRoot.transform,
             new Vector2(1f, 1f), new Vector2(1f, 1f),
-            new Vector2(-240f, -40f), new Vector2(180f, 62f),
-            new Color(0.06f, 0.25f, 0.37f, 0.95f));
+            new Vector2(-258f, -40f), ToolbarButtonSize, Color.white);
         RectTransform skipRect = buttonObject.GetComponent<RectTransform>();
         skipRect.pivot = new Vector2(1f, 1f);
-        skipRect.anchoredPosition = new Vector2(-240f, -40f);
-        skipRect.sizeDelta = new Vector2(180f, 62f);
+        skipRect.anchoredPosition = new Vector2(-258f, -40f);
         skipButton = buttonObject.AddComponent<Button>();
-        skipButton.targetGraphic = buttonObject.GetComponent<Image>();
-        buttonObject.GetComponent<Image>().raycastTarget = true;
+        Image skipBackground = buttonObject.GetComponent<Image>();
+        skipBackground.sprite = Resources.Load<Sprite>("ActionLibrary/CoachToolbarButton");
+        skipBackground.raycastTarget = true;
+        skipButton.targetGraphic = skipBackground;
         skipButton.onClick.AddListener(() =>
         {
             if (retryPreparation != null) retryPreparation();
@@ -302,7 +313,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
         });
         lessonButtonLabel = CreateText("SkipLabel", buttonObject.transform,
             Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f),
-            25f, Color.white, TextAlignmentOptions.Center);
+            32f, Color.white, TextAlignmentOptions.Center);
 
         dimRoot = CreatePanel("CoachHoldDim", canvas.transform,
             Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
@@ -376,7 +387,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
             rect.anchorMax = new Vector2(1f, 1f);
             rect.pivot = new Vector2(1f, 1f);
             rect.anchoredPosition = new Vector2(-40f, -40f);
-            rect.sizeDelta = new Vector2(180f, 62f);
+            rect.sizeDelta = ToolbarButtonSize;
 
             TMP_Text label = button.GetComponentInChildren<TMP_Text>(true);
             if (label != null)

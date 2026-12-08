@@ -12,3 +12,4 @@
 *.prefab text eol=lf
 *.unity text eol=lf
 Assets/StreamingAssets/fiveimu-runtime-v7.tgz filter=lfs diff=lfs merge=lfs -text
+Assets/Resources/CoachAvatars/*.vrm filter=lfs diff=lfs merge=lfs -text

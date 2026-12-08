@@ -20,6 +20,7 @@ namespace SpineRecovery.App
             MobileUi.Text(card, "1  连接投屏眼镜\n\n2  佩戴并校准 IMU 追踪器\n\n3  留出足够的活动空间", 20, 62, 310, 144, 15);
             QuestionnaireUi.PillButton(content, "追踪器连接与校准", 20, 390, 350, 52, false, OpenTrackingCalibrationFromHome);
             QuestionnaireUi.PillButton(content, "动作示范库", 20, 458, 350, 52, false, OpenActionLibrary);
+            CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20, 526, 350, 52, false, null));
             var footer = QuestionnaireUi.Footer(root, 124);
             QuestionnaireUi.PillButton(footer, "开始训练", 20, 12, 350, 52, true, () => StartTraining("SpineV2Minimal", "dead_bug"));
             arTrainingMessage = MobileUi.Text(footer, "建议先完成追踪器校准，再开始训练。", 20, 72, 350, 44, 12, false, QuestionnaireUi.Muted);

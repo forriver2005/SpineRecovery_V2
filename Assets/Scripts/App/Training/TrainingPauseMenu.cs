@@ -67,6 +67,7 @@ namespace SpineRecovery.App
             if (game == null && prescribed) Add("跳过教练，进入游戏", 30, () => Leave(CoachModeNavigation.SkipCoachAndOpenGame));
             if (prescribed) Add("跳过动作", game == null ? -90 : 10, ShowSkip);
             Add("结束训练", -230, ShowEnd);
+            CoachAvatarPicker.AddPauseButton(card, new Vector2(0, -350), new Vector2(660, 70));
         }
 
         private void Page(string title, string description)

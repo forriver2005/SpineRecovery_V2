@@ -25,6 +25,10 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public DeadBugGamingPoseScorer Scorer => scorer;
     public FinalTrainingScore FinalScore => bridgeWave!=null?bridgeWave.FinalScore:taikoNightAction!=null?taikoNightAction.FinalScore:GetComponent<GameTrainingAssessment>()?.FinalScore;
     public bool IsPlaying { get; private set; }
+    internal bool IsPaused => bridgeWave != null
+        ? bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Paused
+        : taikoNightAction != null ? TaikoNight.TaikoNightPracticeClock.IsPaused
+        : taiko != null ? taiko.IsPaused : coach != null && coach.IsActionPaused;
     public bool IsMenuVisible => taikoNightAction != null ? taikoNightAction.IsMenuVisible : menu.IsTrainingMenuVisible;
     public PrescriptionGameSets PrescriptionSets { get; internal set; }
     internal GamePreparationAutoStart PreparationAutoStart { get; set; }

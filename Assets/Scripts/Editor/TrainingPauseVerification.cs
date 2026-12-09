@@ -95,6 +95,7 @@ public static class TrainingPauseVerification
             controls.SetPaused(true);
             TrainingPauseMenu.ShowCoach(owner, TMPro.TMP_Settings.defaultFontAsset);
             var menu = host.GetComponent<TrainingPauseMenu>();
+            Check(Buttons(menu).Any(button => button.name == "SwitchCoach"), "Prescription pause exposes coach appearance selection");
             Check(Buttons(menu).Any(button => button.name == "跳过动作") && Buttons(menu).Any(button => button.name == "结束训练"), "Coach pause exposes both new actions");
             Buttons(menu).Single(button => button.name == "结束训练").onClick.Invoke();
             Check(Buttons(menu).Any(button => button.name == "保存进度退出") && Buttons(menu).Any(button => button.name == "不保存进度退出"), "End dialog provides both save policies");

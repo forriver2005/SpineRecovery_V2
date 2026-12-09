@@ -31,6 +31,12 @@ public static class TutorialUI
         button.onClick.AddListener(click); Text(rect, font, title, Vector2.zero, size - new Vector2(20, 8), fontSize);
         return button;
     }
+    public static void ApplyTrainingButtonStyle(Image image)
+    {
+        image.overrideSprite = Resources.Load<Sprite>("ActionLibrary/CoachToolbarButton");
+        image.color = Color.white;
+    }
+
     public static Canvas Canvas(string name, int order, Vector2 resolution)
     {
         var root = new GameObject(name, typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));

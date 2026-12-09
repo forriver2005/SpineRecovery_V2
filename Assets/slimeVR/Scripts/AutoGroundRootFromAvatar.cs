@@ -20,6 +20,7 @@ public sealed class AutoGroundRootFromAvatar : MonoBehaviour
     private Transform[] groundBones;
     private Vector3 initialRootPosition;
     private Quaternion initialRootRotation;
+    private float appliedGroundOffset;
     private ReplayPlacementController replayPlacement;
 
     private void Awake()
@@ -49,7 +50,7 @@ public sealed class AutoGroundRootFromAvatar : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (targetRoot == null || avatarRoot == null)
+        if (targetRoot == null || avatarRoot == null || FiveImuVmcSession.DrivesAnimator(avatarAnimator))
         {
             return;
         }
@@ -78,6 +79,7 @@ public sealed class AutoGroundRootFromAvatar : MonoBehaviour
             maxCorrectionPerSecond * deltaTime);
 
         targetRoot.position += Vector3.up * limitedDelta;
+        appliedGroundOffset += limitedDelta;
 
         // Replay placement owns horizontal position and root rotation. This
         // component may still make a bounded vertical grounding correction,
@@ -97,6 +99,13 @@ public sealed class AutoGroundRootFromAvatar : MonoBehaviour
         }
     }
 
+    internal void ResetGroundOffset(Animator model)
+    {
+        if (avatarAnimator != model || targetRoot == null) return;
+        targetRoot.position -= Vector3.up * appliedGroundOffset;
+        appliedGroundOffset = 0f;
+    }
+
     public void RebaseAfterPlacement(float newFloorY)
     {
         if (targetRoot == null)
@@ -105,6 +114,7 @@ public sealed class AutoGroundRootFromAvatar : MonoBehaviour
         }
 
         floorY = newFloorY;
+        appliedGroundOffset = 0f;
         initialRootPosition = targetRoot.position;
         initialRootRotation = targetRoot.rotation;
         replayPlacement = GetComponentInParent<ReplayPlacementController>();

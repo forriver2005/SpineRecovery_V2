@@ -30,11 +30,11 @@ public sealed class GameTestMenu : MonoBehaviour
     public GameObject Panel => panel;
     internal bool IsOpen => opened || loading || IsPaused;
     public Button[] GameButtons { get; private set; }
-    public bool IsPaused => entry != null && (entry.bridgeWave!=null?entry.bridgeWave.State==BridgeWave.BridgeWaveFollowController.RunState.Paused:entry.taikoNightAction!=null?TaikoNight.TaikoNightPracticeClock.IsPaused:entry.taiko != null ? entry.taiko.IsPaused : entry.coach!=null&&entry.coach.IsActionPaused);
+    public bool IsPaused => entry != null && entry.IsPaused;
     GameWorkoutScene entry;
     GameObject root, panel, menuToggle, skipCalibration;
     RectTransform safeArea;
-    Button resume;
+    Button resume, coachPicker;
     TMP_Text heading, connection;
     bool opened, loading;
     bool ownsPause;
@@ -62,12 +62,12 @@ public sealed class GameTestMenu : MonoBehaviour
         skipCalibration = MakeButton("跳过校准，直接开始", safeArea, new Vector2(-210, 65), new Vector2(380, 80), StartWithoutCalibration).gameObject;
         var skipRect = (RectTransform)skipCalibration.transform;
         skipRect.anchorMin = skipRect.anchorMax = new Vector2(1, 0);
-        skipCalibration.GetComponent<Image>().color = new Color(.08f, .35f, .8f);
         var shade = Box("Action Selection", root.transform, Vector2.zero, Vector2.zero, new Color(.025f, .025f, .09f, .94f));
         shade.anchorMin = Vector2.zero; shade.anchorMax = Vector2.one; shade.offsetMin = shade.offsetMax = Vector2.zero;
         panel = shade.gameObject;
         var card = Box("Card", shade, Vector2.zero, new Vector2(1660, 900), new Color(.12f, .105f, .25f));
         heading = Label("已暂停 · 选择动作", card, new Vector2(0, 340), new Vector2(1160, 75), 46);
+        coachPicker = CoachAvatarPicker.AddPauseButton(card, new Vector2(580, 340), new Vector2(390, 66));
         Label("切换动作将结束当前训练，并进入所选游戏的开始界面", card, new Vector2(0, 266), new Vector2(1180, 60), 27);
         GameButtons = new Button[Scenes.Length];
         for (int i = 0; i < Scenes.Length; i++) {
@@ -100,6 +100,7 @@ public sealed class GameTestMenu : MonoBehaviour
         skipCalibration.SetActive(showMenuControls && entry.bridgeWave == null &&
             entry.taikoNightAction == null && entry.scorer != null && !entry.scorer.CanStartTraining);
         if (!visible) return;
+        coachPicker.gameObject.SetActive(IsPaused && !loading);
         heading.text = loading ? "正在切换动作…" : IsPaused ? "已暂停 · 选择动作" : "选择测试动作";
         resume.GetComponentInChildren<TMP_Text>().text = IsPaused ? "继续训练" : "关闭";
         if (Time.unscaledTime >= nextConnectionRefresh) {
@@ -186,8 +187,9 @@ public sealed class GameTestMenu : MonoBehaviour
     }
     Button MakeButton(string title, Transform parent, Vector2 position, Vector2 size, UnityEngine.Events.UnityAction action)
     {
-        var rect = Box(title, parent, position, size, new Color(.27f, .23f, .46f));
+        var rect = Box(title, parent, position, size, Color.white);
         var button = rect.gameObject.AddComponent<Button>(); button.targetGraphic = rect.GetComponent<Image>(); button.onClick.AddListener(action);
+        TutorialUI.ApplyTrainingButtonStyle(button.image);
         Label(title, rect, Vector2.zero, size - new Vector2(24, 12), 32); return button;
     }
 }

@@ -1,8 +1,7 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
@@ -17,7 +16,19 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 {
     internal const int Port = 39541;
     private const float FreshSeconds = 0.5f;
+    private const int JointCount = 24;
     private static FiveImuVmcSession instance;
+    private static readonly HumanBodyBones[] ModelBones =
+    {
+        HumanBodyBones.Hips, HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg,
+        HumanBodyBones.Spine, HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg,
+        HumanBodyBones.Chest, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
+        HumanBodyBones.UpperChest, HumanBodyBones.LeftToes, HumanBodyBones.RightToes,
+        HumanBodyBones.Neck, HumanBodyBones.LeftShoulder, HumanBodyBones.RightShoulder,
+        HumanBodyBones.Head, HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
+        HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm, HumanBodyBones.LeftHand,
+        HumanBodyBones.RightHand
+    };
 
     [Serializable] internal class Frame
     {
@@ -43,11 +54,13 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         public string[] results;
     }
 
-    private readonly IPEndPoint destination = new IPEndPoint(IPAddress.Loopback, Port);
-    private readonly MemoryStream packet = new MemoryStream(2048);
-    private UdpClient sender;
+    private readonly Quaternion[] localRotations = new Quaternion[JointCount];
+    private readonly List<HumanBodyBones> mappedBones = new List<HumanBodyBones>();
     private ExternalReceiver receiver;
-    private FiveImuVmcRetarget retarget;
+    private AvatarMotionSource motionSource;
+    private Animator animator;
+    private SmplVrmSkinTransfer skinTransfer;
+    private bool applyingPose, animatorWasEnabled;
     private CancellationTokenSource lifetime;
     private ClientWebSocket modelSocket;
     private Scene trainingScene;
@@ -57,23 +70,21 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     private Frame pending, calibrationFrame;
     private int calibrationRevision;
     private int newestFrame;
-    private float pendingAt, firstSentAt;
+    private float pendingAt;
 
-    internal bool HasAppliedPose => receiver != null && firstSentAt > 0f &&
-        receiver.GetRemoteTime() >= firstSentAt && receiver.GetAvailable() > 0 &&
+    internal bool HasAppliedPose => applyingPose && receiver != null && receiver.GetAvailable() > 0 &&
         receiver.HasFreshGuidanceBone(HumanBodyBones.Hips, FreshSeconds);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Initialize()
     {
-        var host = new GameObject("Five IMU VMC session");
+        var host = new GameObject("Five IMU pose session");
         DontDestroyOnLoad(host);
         instance = host.AddComponent<FiveImuVmcSession>();
     }
 
     private void Awake()
     {
-        sender = new UdpClient(AddressFamily.InterNetwork);
         SceneManager.sceneLoaded += OnSceneLoaded;
     }
 
@@ -104,6 +115,9 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     internal static bool UsesModel(Scene scene) => ActionForScene(scene.name) != null;
 
+    internal static bool DrivesAnimator(Animator target) => target != null && instance != null &&
+        instance.applyingPose && instance.animator == target;
+
     internal static bool IsReady(Scene scene) => !UsesModel(scene) ||
         (instance != null && instance.trainingScene == scene && instance.HasAppliedPose);
 
@@ -113,7 +127,18 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         revision = CalibrationRevision;
         height = 0f;
         return UsesModel(scene) && IsReady(scene) && instance.calibrationFrame != null &&
-            instance.retarget != null && instance.retarget.TryMeasureHeight(instance.calibrationFrame, out height);
+            instance.skinTransfer != null && instance.TryMeasureCalibrationHeight(out height);
+    }
+
+    private bool TryMeasureCalibrationHeight(out float height)
+    {
+        for (int i = 0; i < JointCount; i++)
+        {
+            int offset = i * 4;
+            localRotations[i] = new Quaternion(calibrationFrame.joints[offset], calibrationFrame.joints[offset + 1],
+                calibrationFrame.joints[offset + 2], calibrationFrame.joints[offset + 3]);
+        }
+        return skinTransfer.TryMeasureHeight(animator, localRotations, out height);
     }
 
     internal static int CalibrationRevision => instance != null ? instance.calibrationRevision : 0;
@@ -158,13 +183,15 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         bool itemChanged = currentItemNumber != prescriptionItemNumber;
         if (required == null || required != action || currentSession != sessionId || itemChanged)
             StopReceiving(endRecording: required == null);
+        ReleasePoseTarget();
         sessionId = currentSession;
         prescriptionItemNumber = currentItemNumber;
         trainingScene = scene;
         receiver = null;
-        retarget = null;
+        motionSource = null;
+        animator = null;
+        skinTransfer = null;
         pending = null;
-        firstSentAt = 0;
         if (required != null)
         {
             TryBindReceiver();
@@ -174,12 +201,11 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     private IEnumerator ConnectScene(Scene scene)
     {
-        // Game bootstrap installs its receiver in sceneLoaded, and EVMC4U
-        // subscribes to uOSC in Start.
+        // Game bootstrap may install the patient receiver after this scene event.
         yield return null;
         if (trainingScene != scene) yield break;
         if (!TryBindReceiver())
-            Debug.LogError("[Five IMU] Missing patient VMC receiver in " + scene.name);
+            Debug.LogError("[Five IMU] Missing patient pose target in " + scene.name);
 
         foreach (var game in FindObjectsOfType<GameWorkoutScene>(true))
         {
@@ -202,14 +228,29 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         foreach (var candidate in FindObjectsOfType<ExternalReceiver>(true))
         {
             if (candidate.gameObject.scene != trainingScene || candidate.Model == null) continue;
-            var animator = candidate.Model.GetComponent<Animator>();
+            var target = candidate.Model.GetComponent<Animator>();
             var server = candidate.GetComponent<uOscServer>();
-            if (animator == null || !animator.isHuman || server == null) continue;
+            if (target == null || !target.isHuman || server == null) continue;
+
+            try
+            {
+                skinTransfer = SmplVrmSkinTransfer.Create(target, candidate.RootPositionTransform);
+            }
+            catch (InvalidOperationException error)
+            {
+                Debug.LogError("[Five IMU] " + trainingScene.name + ": " + error.Message, candidate);
+                continue;
+            }
 
             receiver = candidate;
-            retarget = new FiveImuVmcRetarget(animator, receiver);
+            animator = target;
+            motionSource = receiver.GetComponent<AvatarMotionSource>();
+            mappedBones.Clear();
+            foreach (var bone in ModelBones)
+                if (animator.GetBoneTransform(bone) != null) mappedBones.Add(bone);
             receiver.ConfigureCalibratedModelInput();
             server.UseLoopbackInput(Port);
+            if (lifetime != null) BeginPoseApplication();
             return true;
         }
         return false;
@@ -218,13 +259,13 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     internal void StartReceiving(Uri address, ClientWebSocket connection, Frame firstFrame)
     {
         StopReceiving();
+        BeginPoseApplication();
         action = firstFrame.actionState.action;
         startPose = firstFrame.actionState.startPose;
         calibrationSessionId = firstFrame.actionState.calibrationSessionId;
         calibrationFrame = firstFrame;
         calibrationRevision++;
         newestFrame = -1;
-        firstSentAt = 0;
         Accept(firstFrame);
         lifetime = new CancellationTokenSource();
         _ = ReceivePoses(address, connection, lifetime.Token);
@@ -291,7 +332,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     {
         if (frame?.actionState?.action != action || frame.actionState.startPose != startPose ||
             frame.actionState.calibrationSessionId != calibrationSessionId ||
-            frame.frame <= newestFrame || frame.joints?.Length != FiveImuVmcRetarget.JointCount * 4 ||
+            frame.frame <= newestFrame || frame.joints?.Length != JointCount * 4 ||
             frame.rootTranslation?.Length != 3) return;
 
         for (int i = 0; i < frame.joints.Length; i += 4)
@@ -311,16 +352,41 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (pending == null || receiver == null || receiver.Freeze) return;
+        if (pending == null || !applyingPose || receiver == null || receiver.Freeze ||
+            (motionSource != null && motionSource.Freeze)) return;
         Frame frame = pending;
         pending = null;
         float time = Time.realtimeSinceStartup;
         if (time - pendingAt > FreshSeconds) return;
-        bool firstPose = firstSentAt == 0;
-        packet.SetLength(0);
-        retarget.Encode(frame, time, firstPose).Write(packet);
-        sender.Send(packet.GetBuffer(), (int)packet.Length, destination);
-        if (firstPose) firstSentAt = time;
+        for (int i = 0; i < JointCount; i++)
+        {
+            int offset = i * 4;
+            localRotations[i] = new Quaternion(frame.joints[offset], frame.joints[offset + 1],
+                frame.joints[offset + 2], frame.joints[offset + 3]);
+        }
+        skinTransfer.Apply(localRotations, new Vector3(frame.rootTranslation[0],
+            frame.rootTranslation[1], frame.rootTranslation[2]));
+        receiver.ReportDirectModelFrame(time, mappedBones);
+    }
+
+    private void BeginPoseApplication()
+    {
+        foreach (var ground in animator.GetComponentsInParent<AutoGroundRootFromAvatar>(true))
+            ground.ResetGroundOffset(animator);
+        animatorWasEnabled = animator.enabled;
+        animator.enabled = false;
+        receiver.SetDirectModelInput(true);
+        applyingPose = true;
+    }
+
+    private void ReleasePoseTarget()
+    {
+        if (!applyingPose) return;
+        applyingPose = false;
+        skinTransfer.RestoreRoot();
+        if (animator != null) animator.enabled = animatorWasEnabled;
+        if (receiver != null) receiver.SetDirectModelInput(false);
+        if (motionSource != null) motionSource.SetReceiverFrame(0, 0, 0, false);
     }
 
     internal void StopReceiving(bool endRecording = false)
@@ -332,7 +398,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         modelSocket = null;
         pending = null;
         calibrationFrame = null;
-        firstSentAt = 0;
+        ReleasePoseTarget();
         action = null;
         startPose = null;
         if (previousLifetime == null) return;
@@ -366,8 +432,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
         StopReceiving();
-        sender.Dispose();
-        packet.Dispose();
         if (instance == this) instance = null;
     }
 }

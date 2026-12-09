@@ -22,6 +22,7 @@ public class ActionPreviewCard : MonoBehaviour
     public string TargetSceneName => targetSceneName;
     public RectTransform HitArea => hitArea != null ? hitArea : transform as RectTransform;
     public bool IsSelected => isSelected;
+    internal Animator PreviewAnimator => previewAnimator;
 
     private void Awake()
     {

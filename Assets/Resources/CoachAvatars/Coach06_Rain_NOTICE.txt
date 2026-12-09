@@ -1,0 +1,16 @@
+﻿06  Rain  /  模型来源与署名
+
+原作者  Blender Foundation / Blender Studio
+原作  https://studio.blender.org/characters/rain/v4/
+许可  Creative Commons Attribution 4.0 International（CC BY 4.0）
+https://creativecommons.org/licenses/by/4.0/
+
+发布时保留下列文字
+Rain Rig (CC) Blender Foundation | studio.blender.org
+角色按 CC BY 4.0 使用。已进行人形骨骼与蒙皮适配，用于项目动作展示。
+
+随模型或对外发布的渲染内容按 CC BY 4.0 保留作者、来源和许可链接，注明修改。本版将发束收起、隐藏围巾，以便观察肩颈。
+
+动作参考图使用现有项目的动作供接入比对。动作录制的使用依项目自身授权。
+
+手机应用版将贴图最长边缩至 1024 像素，保留原网格、骨骼和蒙皮。

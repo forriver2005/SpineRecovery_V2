@@ -104,7 +104,7 @@ public class DeadBugStartMenuController : MonoBehaviour
     private string originalStartButtonText;
     private bool originalStartButtonTextActive;
     private bool calibrationStatusCached;
-    private Sprite pauseOriginalStartSprite;
+    private Button pauseCoachPicker;
     private GameObject gameVersionPicker;
     private readonly List<GameObject> controlsHiddenByGamePicker = new List<GameObject>();
 
@@ -938,7 +938,7 @@ public class DeadBugStartMenuController : MonoBehaviour
     }
 
     /// <summary>
-    /// Shows the three-button action page while
+    /// Shows the action menu while
     /// the lesson is paused. Button listeners are rebound here because the
     /// authored scene listeners belong to the start/completion flows.
     /// </summary>
@@ -974,19 +974,14 @@ public class DeadBugStartMenuController : MonoBehaviour
                 child.name == "ActionLibrary";
             child.gameObject.SetActive(visible);
             if (!visible) continue;
+            Image background = child.GetComponent<Image>();
+            if (background != null) background.overrideSprite = null;
             TMP_Text label = child.GetComponentInChildren<TMP_Text>(true);
             if (label != null) label.gameObject.SetActive(false);
             if (child.name == "Game" && SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true)
             {
-                var background = child.GetComponent<Image>();
-                background.sprite = null;
-                background.color = new Color(0.08f, 0.38f, 0.46f, 1f);
-                label.gameObject.SetActive(true);
-                label.text = "跳过教练，进入游戏";
-                label.color = Color.white;
-                label.enableAutoSizing = true;
-                label.fontSizeMin = 20;
-                label.fontSizeMax = 48;
+                if (background != null) TutorialUI.ApplyTrainingButtonStyle(background);
+                if (label != null) ShowPracticeButtonLabel(label, "跳过教练，进入游戏");
             }
         }
         Button gameButton = practiceActionMenu.transform.Find("Game")?.GetComponent<Button>();
@@ -994,10 +989,15 @@ public class DeadBugStartMenuController : MonoBehaviour
         Image startImage = practiceActionMenu.transform.Find("Start")?.GetComponent<Image>();
         if (startImage != null)
         {
-            pauseOriginalStartSprite = startImage.sprite;
-            startImage.sprite = Resources.Load<Sprite>("ActionLibrary/ContinueButton");
+            startImage.overrideSprite = Resources.Load<Sprite>("ActionLibrary/ContinueButton");
+        }
+        if (pauseCoachPicker == null)
+        {
+            pauseCoachPicker = CoachAvatarPicker.AddPauseButton(practiceActionMenu.transform,
+                Vector2.zero, Vector2.zero, practiceStyle: true);
         }
         LayoutPauseButtons();
+        pauseCoachPicker.gameObject.SetActive(true);
 
         SetPracticeActionMenuCanvasVisible(true);
         return true;
@@ -1048,13 +1048,13 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void LayoutPauseButtons()
     {
-        string[] names = { "Start", "Game", "ActionLibrary" };
+        string[] names = { "Start", "Game", "ActionLibrary", "SwitchCoach" };
         for (int i = 0; i < names.Length; i++)
         {
             RectTransform rect = practiceActionMenu.transform.Find(names[i]) as RectTransform;
             if (rect == null) continue;
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = new Vector2(0f, (1 - i) * PracticeControlVerticalSpacing);
+            rect.anchoredPosition = new Vector2(0f, ((names.Length - 1) * .5f - i) * PracticeControlVerticalSpacing);
             rect.sizeDelta = new Vector2(380f, 140f);
         }
     }
@@ -1088,7 +1088,7 @@ public class DeadBugStartMenuController : MonoBehaviour
         }
 
         var shade = TutorialUI.Box(practiceActionMenu.transform, "Game Version Picker",
-            Vector2.zero, Vector2.zero, new Color(.025f, .055f, .075f, .96f));
+            Vector2.zero, Vector2.zero, Color.black);
         shade.anchorMin = Vector2.zero;
         shade.anchorMax = Vector2.one;
         shade.offsetMin = shade.offsetMax = Vector2.zero;
@@ -1096,12 +1096,9 @@ public class DeadBugStartMenuController : MonoBehaviour
 
         int rows = (games.Count + 1) / 2;
         float halfHeight = rows == 1 ? 226f : 286f;
-        var card = TutorialUI.Box(shade, "Card", Vector2.zero, new Vector2(1010f, halfHeight * 2f),
-            new Color(.06f, .14f, .18f));
-        TutorialUI.Text(card, font, "选择游戏版本", new Vector2(0f, halfHeight - 72f),
+        var card = TutorialUI.Box(shade, "Card", Vector2.zero, new Vector2(1010f, halfHeight * 2f), Color.clear);
+        TutorialUI.Text(card, font, "选择游戏模式", new Vector2(0f, halfHeight - 72f),
             new Vector2(910f, 66f), 46f).fontStyle = FontStyles.Bold;
-        TutorialUI.Box(card, "Accent", new Vector2(0f, halfHeight - 120f),
-            new Vector2(60f, 4f), new Color(.36f, .77f, .73f));
 
         for (int i = 0; i < games.Count; i++)
         {
@@ -1109,17 +1106,17 @@ public class DeadBugStartMenuController : MonoBehaviour
             float x = (i % 2 - .5f) * 460f;
             float y = halfHeight - 206f - (i / 2) * 124f;
             var button = TutorialUI.Button(card, font, game.Title, new Vector2(x, y),
-                new Vector2(432f, 106f), () =>
+                new Vector2(432f, 112f), () =>
                 {
                     CloseGameVersionPicker();
                     CoachModeNavigation.OpenSelectedGameFromCoach(game.Scene);
                 }, 34f);
-            button.image.color = new Color(.10f, .33f, .37f);
+            TutorialUI.ApplyTrainingButtonStyle(button.image);
         }
 
         var cancel = TutorialUI.Button(card, font, "取消", new Vector2(0f, -halfHeight + 65f),
             new Vector2(240f, 72f), CloseGameVersionPicker, 28f);
-        cancel.image.color = new Color(.17f, .25f, .29f);
+        TutorialUI.ApplyTrainingButtonStyle(cancel.image);
     }
 
     private void CloseGameVersionPicker()
@@ -1306,34 +1303,24 @@ public class DeadBugStartMenuController : MonoBehaviour
             if (!replay && !game) continue;
             if (child is RectTransform choiceRect)
             {
-                choiceRect.sizeDelta = new Vector2(850f, 130f);
+                choiceRect.sizeDelta = new Vector2(640f, 130f);
                 choiceRect.anchoredPosition = new Vector2(0f, prescribed ? 0f : game ? 95f : -95f);
             }
 
             Image background = child.GetComponent<Image>();
             if (background != null)
             {
-                background.sprite = null;
-                background.type = Image.Type.Simple;
-                background.color = new Color(0.08f, 0.38f, 0.46f, 1f);
+                TutorialUI.ApplyTrainingButtonStyle(background);
             }
             TMP_Text label = child.GetComponentInChildren<TMP_Text>(true);
             if (label != null)
             {
-                label.gameObject.SetActive(true);
-                label.enabled = true;
-                label.color = Color.white;
-                label.alignment = TextAlignmentOptions.Center;
-                label.rectTransform.anchorMin = Vector2.zero;
-                label.rectTransform.anchorMax = Vector2.one;
-                label.rectTransform.offsetMin = new Vector2(20f, 10f);
-                label.rectTransform.offsetMax = new Vector2(-20f, -10f);
-                label.text = game && training?.IsV2Prescription == true ? training.CoachContinueLabel :
+                ShowPracticeButtonLabel(label, game && training?.IsV2Prescription == true ? training.CoachContinueLabel :
                     game && prescribed ? "完成处方，进入游戏" : replay
                     ? "还需要学习，再来一次教练模式"
                     : IsGameUnavailableForCurrentPractice()
                         ? "我已学会，进入游戏模式（尚未开放）"
-                        : "我已学会，进入游戏模式";
+                        : "我已学会，进入游戏模式");
                 Button choice = child.GetComponent<Button>();
                 if (choice != null && game)
                 {
@@ -1345,11 +1332,24 @@ public class DeadBugStartMenuController : MonoBehaviour
                     }
                     choice.interactable = available;
                 }
-                label.enableAutoSizing = true;
-                label.fontSizeMin = 20f;
-                label.fontSizeMax = 48f;
             }
         }
+    }
+
+    private static void ShowPracticeButtonLabel(TMP_Text label, string title)
+    {
+        label.gameObject.SetActive(true);
+        label.enabled = true;
+        label.color = Color.white;
+        label.alignment = TextAlignmentOptions.Center;
+        label.rectTransform.anchorMin = Vector2.zero;
+        label.rectTransform.anchorMax = Vector2.one;
+        label.rectTransform.offsetMin = new Vector2(20f, 10f);
+        label.rectTransform.offsetMax = new Vector2(-20f, -10f);
+        label.text = title;
+        label.enableAutoSizing = true;
+        label.fontSizeMin = 20f;
+        label.fontSizeMax = 48f;
     }
 
     private bool IsGameUnavailableForCurrentPractice()
@@ -1359,6 +1359,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void RestorePracticeActionMenuChoices()
     {
+        if (pauseCoachPicker != null) pauseCoachPicker.gameObject.SetActive(false);
         ResolvePracticeActionMenu();
         if (practiceActionMenu == null) return;
 
@@ -1367,11 +1368,7 @@ public class DeadBugStartMenuController : MonoBehaviour
         if (start != null)
         {
             Image image = start.GetComponent<Image>();
-            if (image != null && pauseOriginalStartSprite != null)
-            {
-                image.sprite = pauseOriginalStartSprite;
-                pauseOriginalStartSprite = null;
-            }
+            if (image != null) image.overrideSprite = null;
             TMP_Text label = start.GetComponentInChildren<TMP_Text>(true);
             if (label != null) label.text = "Start";
             Button button = start.GetComponent<Button>();
@@ -1383,6 +1380,8 @@ public class DeadBugStartMenuController : MonoBehaviour
         }
         if (game != null)
         {
+            Image image = game.GetComponent<Image>();
+            if (image != null) image.overrideSprite = null;
             TMP_Text label = game.GetComponentInChildren<TMP_Text>(true);
             if (label != null) label.text = "Game";
             Button button = game.GetComponent<Button>();

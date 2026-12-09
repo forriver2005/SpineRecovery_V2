@@ -28,12 +28,13 @@ public sealed class HipThrustPreviewFraming : MonoBehaviour
     void FitPose()
     {
         if (avatar == null || !avatar.isHuman || previewCamera == null) return;
+        Animator displayedAvatar = CoachAvatarVisual.VisibleAnimator(avatar);
         Quaternion rotation = previewCamera.transform.rotation;
         Quaternion inverse = Quaternion.Inverse(rotation);
         Vector3 min = Vector3.one * float.PositiveInfinity, max = Vector3.one * float.NegativeInfinity;
         foreach (var bone in Bones)
         {
-            Transform target = avatar.GetBoneTransform(bone);
+            Transform target = displayedAvatar.GetBoneTransform(bone);
             if (target == null) continue;
             Vector3 p = inverse * target.position;
             min = Vector3.Min(min, p); max = Vector3.Max(max, p);

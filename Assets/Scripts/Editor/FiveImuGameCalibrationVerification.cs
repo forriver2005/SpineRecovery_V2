@@ -8,7 +8,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Exercises production retarget -> loopback UDP -> receiver -> game gates.
+// Exercises production SMPL skin transfer -> receiver freshness -> game gates.
 // Only the model's accepted calibration result is synthetic; no wearable claim.
 [InitializeOnLoad]
 public static class FiveImuGameCalibrationVerification
@@ -45,7 +45,7 @@ public static class FiveImuGameCalibrationVerification
     {
         SessionState.SetBool(AutoFlag, auto);
         Directory.CreateDirectory(Path.GetDirectoryName(Report));
-        File.WriteAllText(Report, "Synthetic accepted 5IMU calibration; real retarget, UDP receiver and 18 game scenes. No hardware validation.\n");
+        File.WriteAllText(Report, "Synthetic accepted 5IMU calibration; real SMPL skin transfer, receiver freshness and 18 game scenes. No hardware validation.\n");
         index = stage = checks = 0;
         EditorSceneManager.OpenScene("Assets/Scenes/" + GameTestMenu.Scenes[0] + ".unity");
         SessionState.SetBool(Flag, true); Subscribe(); EditorApplication.isPlaying = true;
@@ -77,7 +77,8 @@ public static class FiveImuGameCalibrationVerification
         Set(session, "action", action); Set(session, "startPose", "synthetic-accepted");
         Set(session, "calibrationSessionId", index + 1); Set(session, "newestFrame", -1);
         Set(session, "calibrationFrame", frame); Set(session, "calibrationRevision", (int)Get(session, "calibrationRevision") + 1);
-        Set(session, "lifetime", new CancellationTokenSource()); frameNumber = 0;
+        Set(session, "lifetime", new CancellationTokenSource());
+        Call(session, "BeginPoseApplication"); frameNumber = 0;
     }
     static void Feed()
     {
@@ -198,6 +199,7 @@ public static class FiveImuGameCalibrationVerification
                     game.taikoNightAction.recorder.UserAnimator : game.scorer.UserAnimator;
                 motion = UnityEngine.Object.FindObjectsOfType<AvatarMotionSource>(true).Single(m => m.Model == patient.gameObject);
                 session = SessionType.GetField("instance", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+                if (!(bool)Call(session, "TryBindReceiver")) return;
                 Call(session, "StopReceiving", false); RemovePanel();
                 motion.ReportFrame(1, 24);
                 Check(!game.CanStartTraining, "Raw telemetry admitted a game without model calibration");
@@ -207,7 +209,7 @@ public static class FiveImuGameCalibrationVerification
             if (stage == 1 && EditorApplication.timeSinceStartup - at > 1.5)
             {
                 RemovePanel();
-                Check(motion.HasFreshFrame, "Retarget UDP did not reach patient");
+                Check(motion.HasFreshFrame, "Direct model frame did not reach patient");
                 Check(game.CanStartTraining, "Accepted 5IMU pose still blocked: " + game.ReadinessStatus);
                 Check(game.menu.TrainingStartAllowed(), "Start menu rejected accepted calibration");
                 if (game.scorer != null && game.taikoNightAction == null && game.bridgeWave == null)
@@ -227,7 +229,7 @@ public static class FiveImuGameCalibrationVerification
             }
             if (stage == 2 && EditorApplication.timeSinceStartup - at > .9)
             {
-                Check(!motion.HasFreshFrame, "Stale UDP remained fresh");
+                Check(!motion.HasFreshFrame, "Stale model frame remained fresh");
                 Check(!game.CanStartTraining && !game.menu.TrainingStartAllowed(), "Lost model stream allowed start");
                 at = EditorApplication.timeSinceStartup; stage = 3; return;
             }
@@ -249,9 +251,11 @@ public static class FiveImuGameCalibrationVerification
                     Check(Mathf.Abs(game.bridgeWave.input.lowHeight - originalHeight) > .01f, "New calibration kept old height baseline");
                     Check(Mathf.Abs(game.bridgeWave.input.Height) < .01f, "Accepted rest pose is not zero height");
                     var rotations = patient.GetComponentsInChildren<Transform>().Select(t => t.localRotation).ToArray();
+                    var positions = patient.GetComponentsInChildren<Transform>().Select(t => t.localPosition).ToArray();
                     var args = new object[] { game.gameObject.scene, 0, 0f };
                     Check((bool)SessionType.GetMethod("TryGetCalibratedHeight", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, args), "Cannot measure accepted pose");
                     Check(patient.GetComponentsInChildren<Transform>().Select((t, i) => Quaternion.Angle(t.localRotation, rotations[i]) < .001f).All(v => v), "Height evaluation changed live rig");
+                    Check(patient.GetComponentsInChildren<Transform>().Select((t, i) => Vector3.Distance(t.localPosition, positions[i]) < .00001f).All(v => v), "Height evaluation changed live bone positions");
                 }
                 Log("PASS " + game.gameObject.scene.name + ": model admission, no legacy gate, disconnect/reconnect, recalibration");
                 if (VerifyAutoStart) { stage = 20; at = EditorApplication.timeSinceStartup; return; }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -15,6 +16,7 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
         HumanBodyBones.LeftToes, HumanBodyBones.RightToes
     };
 
+    private Material[] studioMaterials;
     private Animator source;
     private Animator visual;
     private SkinnedMeshRenderer[] sourceMeshes;
@@ -47,6 +49,7 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
         {
             visual.gameObject.SetActive(false);
             Destroy(visual.gameObject);
+            ReleaseStudioMaterials();
             visualPose.Dispose();
             visual = null;
             visualPose = null;
@@ -68,12 +71,45 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
         visual.enabled = false;
         int layer = sourceMeshes.Length > 0 ? sourceMeshes[0].gameObject.layer : gameObject.layer;
         foreach (var child in model.GetComponentsInChildren<Transform>(true)) child.gameObject.layer = layer;
+        studioMaterials = ApplyStudioMaterials(model);
         model.transform.localScale = transform.localScale;
         scaleRatio = LegLength(source) / LegLength(visual);
         visualSupport = SupportBones.Select(visual.GetBoneTransform).ToArray();
         sourcePose ??= new HumanPoseHandler(source.avatar, transform);
         visualPose = new HumanPoseHandler(visual.avatar, visual.transform);
         LateUpdate();
+    }
+
+    private static Material[] ApplyStudioMaterials(GameObject model)
+    {
+        var shader = Resources.Load<Shader>("CoachAvatars/CoachStudio");
+        var replacements = new Dictionary<Material, Material>();
+        foreach (var mesh in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            var slots = mesh.sharedMaterials;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                var original = slots[i];
+                // Keep the VRM's transparent cornea and its original blend mode.
+                if (original.GetTag("RenderType", false) != "Opaque") continue;
+                if (!replacements.TryGetValue(original, out var studio))
+                {
+                    studio = new Material(shader);
+                    studio.CopyPropertiesFromMaterial(original);
+                    replacements.Add(original, studio);
+                }
+                slots[i] = studio;
+            }
+            mesh.sharedMaterials = slots;
+        }
+        return replacements.Values.ToArray();
+    }
+
+    private void ReleaseStudioMaterials()
+    {
+        if (studioMaterials == null) return;
+        foreach (var material in studioMaterials) Destroy(material);
+        studioMaterials = null;
     }
 
     private static float LegLength(Animator animator)
@@ -127,6 +163,7 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
     {
         if (visual != null) Destroy(visual.gameObject);
         visualPose?.Dispose();
+        ReleaseStudioMaterials();
         sourcePose?.Dispose();
     }
 }

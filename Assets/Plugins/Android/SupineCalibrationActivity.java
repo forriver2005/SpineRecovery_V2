@@ -30,7 +30,8 @@ public final class SupineCalibrationActivity extends Activity {
     private static final String TAG = "SupineCalibrationUI";
     private static final int INK = 0xff1a1f2e, MUTED = 0xff6b758a, BLUE = 0xff38bdf8;
     private static final String A = "仰卧，面朝天花板。双腿伸直平行，双臂自然放在身体两侧。";
-    private static final String B = "弯起双腿，双臂伸直指向天花板。像图里这样，稍微抬起上身，让腰部也跟着动。";
+    private static final String B = "继续平躺，头和背放松靠在垫子上。弯起双腿，双脚踩在垫子上，双臂向上伸，指向天花板。";
+    private static final String C = "放下双臂，双膝保持弯曲。向你自己的右侧慢慢翻身，肩膀和骨盆一起转，让右肩、右胯靠近垫子。";
     private static String owner = "", outcome = "";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String attempt, coreId = "", phase = "", lastVoice = "";
@@ -129,9 +130,9 @@ public final class SupineCalibrationActivity extends Activity {
     private void render(JSONObject state) {
         if (!coreId.equals(state.optString("id"))) return;
         String next = state.optString("phase");
-        boolean atB = next.endsWith("_B"), preview = "APPLIED".equals(next);
+        boolean atB = next.endsWith("_B"), atC = next.endsWith("_C"), preview = "APPLIED".equals(next);
         boolean sampling = next.startsWith("CAPTURE_");
-        boolean selectable = "WAIT_A".equals(next) || "WAIT_B".equals(next);
+        boolean selectable = next.startsWith("WAIT_");
         String error = state.optString("error", "");
         if ("null".equals(error)) error = "";
         if (preview && !state.optBoolean("valid")) {
@@ -151,16 +152,16 @@ public final class SupineCalibrationActivity extends Activity {
             return;
         }
         if (!selectable && !sampling && !preview) return;
-        heading.setText(preview ? "检查动作" : atB ? "第二步　屈膝举臂" : "第一步　自然仰卧");
-        guide.setText(preview ? "试着单独抬起一侧手臂，再屈伸一侧小腿并回位。观察预览中对应一侧的动作。" : atB ? B : A);
-        diagram.pose(atB, preview);
+        heading.setText(preview ? "检查动作" : atC ? "第三步　向右翻身" : atB ? "第二步　屈膝举臂" : "第一步　自然仰卧");
+        guide.setText(preview ? "请慢慢翻回平躺。试着抬起一侧手臂再放下，然后屈伸一侧小腿，看看画面里的动作是否一致。" : atC ? C : atB ? B : A);
+        diagram.pose(atB, atC, preview);
         viewMode.setVisibility(preview ? View.VISIBLE : View.GONE);
         viewMode.setText(diagram.showsFullSkeleton() ? "查看五点方向" : "查看完整骨架");
         if (preview) {
             applyProfileHeight();
             diagram.readSkeleton();
         }
-        String clip = preview ? "verify" : atB ? "b" : "a";
+        String clip = preview ? "verify" : atC ? "c" : atB ? "b" : "a";
         if (!clip.equals(lastVoice)) { lastVoice = clip; playVoice(); }
         String hint = sampling ? "准备采集　" + Math.max(1, (captureAt - SystemClock.elapsedRealtime() + 999) / 1000)
             : preview ? diagram.showsFullSkeleton() ? "SlimeVR 骨架估计 · 蓝色为左侧，橙色为右侧。"
@@ -171,7 +172,7 @@ public final class SupineCalibrationActivity extends Activity {
         message.setTextColor(error.isEmpty() ? MUTED : 0xffad2727);
         primary.setEnabled(selectable || preview);
         primary.setAlpha(primary.isEnabled() ? 1f : .55f);
-        primary.setText(preview ? "确认完成" : sampling ? "准备采集" : atB ? "采集第二个姿势" : "采集第一个姿势");
+        primary.setText(preview ? "确认完成" : sampling ? "准备采集" : atC ? "采集第三个姿势" : atB ? "采集第二个姿势" : "采集第一个姿势");
         retry.setVisibility(preview ? View.VISIBLE : View.GONE);
     }
 
@@ -185,9 +186,9 @@ public final class SupineCalibrationActivity extends Activity {
                 Log.i(TAG, attempt + " confirmed " + coreId);
                 finish();
             } catch (JSONException e) { showFailure("校准结果读取失败，请重试。", e); }
-        } else if ("WAIT_A".equals(phase) || "WAIT_B".equals(phase)) {
+        } else if (phase.startsWith("WAIT_")) {
             primary.setEnabled(false);
-            SupineCalibration.capture(coreId, "WAIT_A".equals(phase) ? "A" : "B");
+            SupineCalibration.capture(coreId, phase.substring("WAIT_".length()));
         }
     }
 

@@ -151,20 +151,18 @@ index 0000000000000000000000000000000000000000..39d91a6d081cf458972b66ae9560362a
 +}
 diff --git a/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/SupineCalibration.kt b/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/SupineCalibration.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..1cc29b0ec8ec7eea78b815f00f7946419ab58493
+index 0000000000000000000000000000000000000000..9832664ad9bf357a0de0c107ecc338d2411bd099
 --- /dev/null
 +++ b/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/SupineCalibration.kt
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,211 @@
 +package dev.slimevr.tracking.trackers
 +
 +import dev.slimevr.VRServer
 +import io.github.axisangles.ktmath.Quaternion
-+import io.github.axisangles.ktmath.Vector3
 +import kotlinx.serialization.json.buildJsonObject
 +import kotlinx.serialization.json.put
 +import java.util.UUID
 +import kotlin.math.PI
-+import kotlin.math.atan2
 +
 +private val parts = linkedMapOf(
 +	TrackerPosition.LEFT_HAND to "左腕",
@@ -196,6 +194,7 @@ index 0000000000000000000000000000000000000000..1cc29b0ec8ec7eea78b815f00f794641
 +	private var bound = emptyMap<TrackerPosition, Binding>()
 +	private var applied = emptyMap<TrackerPosition, Binding>()
 +	private var samplesA = emptyMap<TrackerPosition, Quaternion>()
++	private var samplesB = emptyMap<TrackerPosition, Quaternion>()
 +	private var captureAt = 0L
 +	private var nextBindingCheck = 0L
 +
@@ -226,6 +225,7 @@ index 0000000000000000000000000000000000000000..1cc29b0ec8ec7eea78b815f00f794641
 +	private fun restartA(message: String) {
 +		bound = emptyMap()
 +		samplesA = emptyMap()
++		samplesB = emptyMap()
 +		phase = "WAIT_A"
 +		error = message
 +	}
@@ -238,7 +238,7 @@ index 0000000000000000000000000000000000000000..1cc29b0ec8ec7eea78b815f00f794641
 +	}
 +
 +	fun capture(id: String, pose: String, delayMs: Long = 0) {
-+		if (this.id != id || pose !in setOf("A", "B") || phase != "WAIT_" + pose) return
++		if (this.id != id || pose !in setOf("A", "B", "C") || phase != "WAIT_" + pose) return
 +		if (delayMs > 0) {
 +			captureAt = nowNs() + delayMs * 1_000_000L
 +			error = ""
@@ -256,16 +256,19 @@ index 0000000000000000000000000000000000000000..1cc29b0ec8ec7eea78b815f00f794641
 +				restartA("追踪器或绑定已变化，请重新采集姿势 A")
 +			} else {
 +				bound = live
-+				val rotations = live.mapValues { it.value.tracker.getRawRotation() }
 +				error = ""
 +				if (pose == "A") {
-+					samplesA = rotations
++					samplesA = live.mapValues { it.value.tracker.getRawRotation() }
 +					phase = "WAIT_B"
++				} else if (pose == "B") {
++					samplesB = live.filterKeys { it != TrackerPosition.WAIST }.mapValues { it.value.tracker.getRawRotation() }
++					phase = "WAIT_C"
 +				} else {
++					// The arms and legs move during the roll. Only the waist uses C.
 +					val candidates = live.mapValues { (role, binding) ->
 +						val a = samplesA.getValue(role)
-+						val b = rotations.getValue(role)
-+						binding.tracker.resetsHandler.prepareSupine(a, b, world, headingFix(role, a, b))
++						val mount = if (role == TrackerPosition.WAIST) binding.tracker.getRawRotation() else samplesB.getValue(role)
++						binding.tracker.resetsHandler.prepareSupine(a, mount, world)
 +					}
 +					for ((role, reference) in candidates) live.getValue(role).tracker.resetsHandler.installSupine(reference)
 +					applied = live
@@ -284,6 +287,7 @@ index 0000000000000000000000000000000000000000..1cc29b0ec8ec7eea78b815f00f794641
 +		if (this.id != id) return
 +		bound = emptyMap()
 +		samplesA = emptyMap()
++		samplesB = emptyMap()
 +		phase = "CANCELLED"
 +		error = ""
 +		publish()
@@ -305,8 +309,8 @@ index 0000000000000000000000000000000000000000..1cc29b0ec8ec7eea78b815f00f794641
 +
 +	fun tick() {
 +		val now = nowNs()
-+		if ((phase == "CAPTURE_A" || phase == "CAPTURE_B") && now >= captureAt) {
-+			readPose(if (phase == "CAPTURE_A") "A" else "B")
++		if (phase.startsWith("CAPTURE_") && now >= captureAt) {
++			readPose(phase.removePrefix("CAPTURE_"))
 +			return
 +		}
 +		if (bound.isEmpty() && applied.isEmpty()) return
@@ -331,18 +335,6 @@ index 0000000000000000000000000000000000000000..1cc29b0ec8ec7eea78b815f00f794641
 +			restartA(connectionError.ifEmpty { "追踪器或绑定已变化，请重新采集姿势 A" })
 +			publish()
 +		}
-+	}
-+
-+	// Each IMU has its own physical yaw. The horizontal A-to-B axis gives its
-+	// direction without normalizing a potentially zero rotation vector.
-+	private fun headingFix(role: TrackerPosition, a: Quaternion, b: Quaternion): Quaternion {
-+		if (a == b || a == -b) return Quaternion.IDENTITY
-+		val delta = (b * a.inv()).twinNearest(Quaternion.IDENTITY)
-+		val axis = Vector3(delta.x, 0f, delta.z)
-+		if (axis.x == 0f && axis.z == 0f) return Quaternion.IDENTITY
-+		val arm = role == TrackerPosition.LEFT_HAND || role == TrackerPosition.RIGHT_HAND
-+		val target = world.sandwich(if (arm) Vector3.POS_X else -Vector3.POS_X)
-+		return Quaternion.rotationAroundYAxis(atan2(axis.cross(target).y, axis.dot(target)))
 +	}
 +}
 +
@@ -434,10 +426,20 @@ index 61186d10fc0bffab6a0436f37a8140aa0e73a9d5..8d38797481efbbef974b502884f0b70f
  	}
  
 diff --git a/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/TrackerResetsHandler.kt b/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/TrackerResetsHandler.kt
-index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e13986003 100644
+index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..e88a22d134f7fc838eb309bd966a6f022fbfd245 100644
 --- a/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/TrackerResetsHandler.kt
 +++ b/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/TrackerResetsHandler.kt
-@@ -42,6 +42,50 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -14,6 +14,9 @@ import io.github.axisangles.ktmath.Vector3
+ import kotlin.math.*
+
+ private const val DRIFT_COOLDOWN_MS = 50000L
++// In the standing template a right roll turns around -Y. Map it to
++// the -X bend expected by FORWARD Mounting Reset and undo it on output.
++private val rightRollBasis = Quaternion.rotationAroundZAxis(-FastMath.HALF_PI)
+
+ /** Class taking care of full reset, yaw reset, mounting reset, and drift compensation logic. */
+ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -42,6 +45,67 @@ class TrackerResetsHandler(val tracker: Tracker) {
  	var allowDriftCompensation = false
  	var lastResetQuaternion: Quaternion? = null
  
@@ -452,12 +454,29 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
 +	private var physicalYaw = Quaternion.IDENTITY
 +	private var identityYaw = Quaternion.IDENTITY
 +
-+	internal fun prepareSupine(a: Quaternion, b: Quaternion, world: Quaternion, headingFix: Quaternion): SupineReference {
-+		val virtualInput = world.inv() * headingFix
++	private fun supineHeadingFix(a: Quaternion, b: Quaternion, world: Quaternion): Quaternion {
++		if (a == b || a == -b) return Quaternion.IDENTITY
++		val delta = (b * a.inv()).twinNearest(Quaternion.IDENTITY)
++		val axis = Vector3(delta.x, 0f, delta.z)
++		if (axis.x == 0f && axis.z == 0f) return Quaternion.IDENTITY
++		val target = world.sandwich(when (tracker.trackerPosition) {
++			TrackerPosition.WAIST -> -Vector3.POS_Y
++			TrackerPosition.LEFT_HAND, TrackerPosition.RIGHT_HAND -> Vector3.POS_X
++			else -> -Vector3.POS_X
++		})
++		return Quaternion.rotationAroundYAxis(atan2(axis.cross(target).y, axis.x * target.x + axis.z * target.z))
++	}
++
++	internal fun prepareSupine(a: Quaternion, b: Quaternion, world: Quaternion): SupineReference {
++		val virtualInput = world.inv() * supineHeadingFix(a, b, world)
++		val waist = tracker.trackerPosition == TrackerPosition.WAIST
++		val resetInput = if (waist) rightRollBasis * virtualInput else virtualInput
 +		val native = TrackerResetsHandler(tracker)
 +		native.mountingOrientation = mountingOrientation
-+		native.solveFull(virtualInput * a, Quaternion.IDENTITY, ArmsResetModes.FORWARD)
-+		native.solveMounting(virtualInput * b, Quaternion.IDENTITY, ArmsResetModes.FORWARD)
++		native.solveFull(resetInput * a, Quaternion.IDENTITY, ArmsResetModes.FORWARD)
++		native.solveMounting(resetInput * b, Quaternion.IDENTITY, ArmsResetModes.FORWARD)
++		// The no-mounting debug feed keeps its original axes and zero at A.
++		if (waist) native.makeIdentityAdjustmentQuatsFull(virtualInput * a)
 +		return SupineReference(virtualInput, world, native)
 +	}
 +
@@ -488,14 +507,19 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  	// Manual mounting orientation
  	var mountingOrientation = HalfHorizontal
  		set(value) {
-@@ -177,13 +221,22 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -177,13 +241,27 @@ class TrackerResetsHandler(val tracker: Tracker) {
  	 * Takes a rotation and adjusts it to resets, mounting,
  	 * and drift compensation, with the HMD as the reference.
  	 */
 -	fun getReferenceAdjustedDriftRotationFrom(rotation: Quaternion): Quaternion = adjustToDrift(adjustToReference(rotation))
 +	fun getReferenceAdjustedDriftRotationFrom(rotation: Quaternion): Quaternion {
 +		val frame = supineReference ?: return adjustToDrift(adjustToReference(rotation))
-+		val virtual = frame.native.adjustToReference(frame.virtualInput * rotation)
++		val input = frame.virtualInput * rotation
++		val virtual = if (tracker.trackerPosition == TrackerPosition.WAIST) {
++			rightRollBasis.inv() * frame.native.adjustToReference(rightRollBasis * input) * rightRollBasis
++		} else {
++			frame.native.adjustToReference(input)
++		}
 +		return adjustToDrift(constraintFix * physicalYaw * frame.physicalOutput * virtual)
 +	}
  
@@ -513,7 +537,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  
  	/**
  	 * Get the reference adjusted accel.
-@@ -258,6 +311,7 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -258,6 +336,7 @@ class TrackerResetsHandler(val tracker: Tracker) {
  	 * 0). This allows the tracker to be strapped to body at any pitch and roll.
  	 */
  	fun resetFull(reference: Quaternion) {
@@ -521,7 +545,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  		constraintFix = Quaternion.IDENTITY
  
  		if (tracker.trackerDataType == TrackerDataType.FLEX_RESISTANCE) {
-@@ -269,6 +323,20 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -269,6 +348,20 @@ class TrackerResetsHandler(val tracker: Tracker) {
  			return
  		}
  
@@ -542,7 +566,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  		// Adjust for T-Pose (down)
  		tposeDownFix = if (((tracker.trackerPosition.isLeftArm() || tracker.trackerPosition.isLeftFinger()) && armsResetMode == ArmsResetModes.TPOSE_DOWN)) {
  			EulerAngles(EulerOrder.YZX, 0f, 0f, -FastMath.HALF_PI).toQuaternion()
-@@ -278,17 +346,15 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -278,17 +371,15 @@ class TrackerResetsHandler(val tracker: Tracker) {
  			Quaternion.IDENTITY
  		}
  
@@ -563,7 +587,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  			} else {
  				fixGyroscope(mountingAdjustedRotation * tposeDownFix)
  			}
-@@ -306,7 +372,7 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -306,7 +397,7 @@ class TrackerResetsHandler(val tracker: Tracker) {
  			if (resetHmdPitch) {
  				// Reset the HMD's pitch if it's assigned to head and resetHmdPitch is true
  				// Get rotation without yaw (make sure to use the raw rotation directly!)
@@ -572,7 +596,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  				// Isolate pitch
  				Quaternion(rotBuf.w, -rotBuf.x, 0f, 0f).unit()
  			} else {
-@@ -322,21 +388,13 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -322,21 +413,13 @@ class TrackerResetsHandler(val tracker: Tracker) {
  			attachmentFix *= HalfHorizontal
  		}
  
@@ -596,7 +620,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  	}
  
  	private fun postProcessResetFull(reference: Quaternion) {
-@@ -354,6 +412,21 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -354,6 +437,21 @@ class TrackerResetsHandler(val tracker: Tracker) {
  	 * position should be corrected in the source.
  	 */
  	fun resetYaw(reference: Quaternion) {
@@ -618,7 +642,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  		// TODO HMD doesn't get yaw reset, which makes it so tracker.resetFilteringQuats() doesn't get called
  
  		constraintFix = Quaternion.IDENTITY
-@@ -398,6 +471,7 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -398,6 +496,7 @@ class TrackerResetsHandler(val tracker: Tracker) {
  	 * and stores it in mountRotFix, and adjusts yawFix
  	 */
  	fun resetMounting(reference: Quaternion) {
@@ -626,7 +650,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  		if (tracker.trackerDataType == TrackerDataType.FLEX_RESISTANCE) {
  			tracker.trackerFlexHandler.resetMax()
  			tracker.resetFilteringQuats(reference)
-@@ -408,8 +482,17 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -408,8 +507,17 @@ class TrackerResetsHandler(val tracker: Tracker) {
  
  		constraintFix = Quaternion.IDENTITY
  
@@ -645,7 +669,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  		rotBuf = gyroFix * rotBuf
  		rotBuf *= attachmentFix
  		rotBuf = yawFix * rotBuf
-@@ -449,11 +532,6 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -449,11 +557,6 @@ class TrackerResetsHandler(val tracker: Tracker) {
  
  		// Make an adjustment quaternion from the angle
  		mountRotFix = EulerAngles(EulerOrder.YZX, 0f, yawAngle, 0f).toQuaternion()
@@ -657,7 +681,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  	}
  
  	/**
-@@ -464,6 +542,7 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -464,6 +567,7 @@ class TrackerResetsHandler(val tracker: Tracker) {
  	}
  
  	fun clearMounting() {
@@ -665,7 +689,7 @@ index 25a5fd3426691ef50d9490077d2cd6c4cb94f3fb..ec4984e788f45c7c562a85b645a4f06e
  		mountRotFix = Quaternion.IDENTITY
  	}
  
-@@ -487,8 +566,7 @@ class TrackerResetsHandler(val tracker: Tracker) {
+@@ -487,8 +591,7 @@ class TrackerResetsHandler(val tracker: Tracker) {
  	// calling twinNearest() makes sure this rotation has the wanted polarity (+-).
  	private fun getYawQuaternion(rot: Quaternion): Quaternion = EulerAngles(EulerOrder.YZX, 0f, rot.toEulerAngles(EulerOrder.YZX).y, 0f).toQuaternion().twinNearest(rot)
  
@@ -744,10 +768,10 @@ index 0000000000000000000000000000000000000000..d637e0512bd472c6e7b7769d469ece74
 +}
 diff --git a/third_party/slimevr/server/core/src/test/java/dev/slimevr/unit/SupineCalibrationStandingControl.kt b/third_party/slimevr/server/core/src/test/java/dev/slimevr/unit/SupineCalibrationStandingControl.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..22b5b1e2484af112d16c87638552d8238908db13
+index 0000000000000000000000000000000000000000..7e9ba616fb1f7fbe44ef1aab8681420fd5d346ea
 --- /dev/null
 +++ b/third_party/slimevr/server/core/src/test/java/dev/slimevr/unit/SupineCalibrationStandingControl.kt
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,132 @@
 +package dev.slimevr.unit
 +
 +import dev.slimevr.config.ArmsResetModes
@@ -774,7 +798,9 @@ index 0000000000000000000000000000000000000000..22b5b1e2484af112d16c87638552d823
 +		TrackerPosition.RIGHT_LOWER_LEG, TrackerPosition.WAIST)
 +	val drift = listOf(30, -20, 45, -35, 15)
 +	val accumulated = listOf(52, -46, 63, -51, 31)
-+	val b = listOf(90, 90, -33, -41, -21).map { rx(it) }
++	val flatB = listOf(90, 90, -53, -49, 0).map { rx(it) }
++	val rightC = listOf(0, 0, -53, -49, 0).map { ry(-45) * rx(it) }
++	private val standingB = listOf(90, 90, -33, -41, -21).map { rx(it) }
 +	val a = List(roles.size) { Quaternion.IDENTITY }
 +	val mounting = listOf(
 +		ry(-38) * rx(19) * rz(11), ry(61) * rx(-24) * rz(13), ry(112) * rx(17) * rz(-23),
@@ -816,7 +842,7 @@ index 0000000000000000000000000000000000000000..22b5b1e2484af112d16c87638552d823
 +		trackers.forEach { it.resetsHandler.readResetConfig(cfg) }
 +		feed(trackers, stand(a))
 +		manager.resetTrackersFull("supine standing control")
-+		feed(trackers, stand(b))
++		feed(trackers, stand(standingB))
 +		manager.resetTrackersMounting("supine standing control")
 +		return trackers
 +	}
@@ -880,16 +906,17 @@ index 0000000000000000000000000000000000000000..22b5b1e2484af112d16c87638552d823
 +
 diff --git a/third_party/slimevr/server/core/src/test/java/dev/slimevr/unit/SupineCalibrationTests.kt b/third_party/slimevr/server/core/src/test/java/dev/slimevr/unit/SupineCalibrationTests.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..7acd4617f3bb5328dc1a26441ebfcb96109d3907
+index 0000000000000000000000000000000000000000..975e53d18fabc0e9d4df08def23d69e90471736b
 --- /dev/null
 +++ b/third_party/slimevr/server/core/src/test/java/dev/slimevr/unit/SupineCalibrationTests.kt
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,168 @@
 +package dev.slimevr.unit
 +
 +import dev.slimevr.tracking.trackers.SupineCalibrationSession
 +import dev.slimevr.tracking.trackers.TrackerStatus
 +import dev.slimevr.unit.SupineFixture.a
-+import dev.slimevr.unit.SupineFixture.b
++import dev.slimevr.unit.SupineFixture.flatB
++import dev.slimevr.unit.SupineFixture.rightC
 +import dev.slimevr.unit.SupineFixture.components
 +import dev.slimevr.unit.SupineFixture.error
 +import dev.slimevr.unit.SupineFixture.feed
@@ -918,7 +945,9 @@ index 0000000000000000000000000000000000000000..7acd4617f3bb5328dc1a26441ebfcb96
 +			session.start(id)
 +			capture(id, "A", a)
 +			assertEquals("WAIT_B", session.phase, session.error)
-+			capture(id, "B", b)
++			capture(id, "B", flatB)
++			assertEquals("WAIT_C", session.phase, session.error)
++			capture(id, "C", rightC)
 +			assertEquals("APPLIED", session.phase, session.error)
 +			assertTrue(session.valid)
 +			assertTrue(trackers.none { it.needReset })
@@ -934,6 +963,11 @@ index 0000000000000000000000000000000000000000..7acd4617f3bb5328dc1a26441ebfcb96
 +			output?.appendLine("mat_deg,attempt,stage,frame,role,standing_w,standing_x,standing_y,standing_z,physical_expected_w,physical_expected_x,physical_expected_y,physical_expected_z,actual_w,actual_x,actual_y,actual_z,error_deg")
 +			for (heading in listOf(0, 67)) {
 +				val rig = Rig(heading)
++				assertTrue(rig.trackers.all { it.needReset })
++				// Patient's right shoulder (+X) moves down; the chest turns toward their right.
++				val rolled = rig.mat * rightC.last()
++				assertTrue(rolled.sandwich(Vector3.POS_X).y < 0)
++				assertTrue(rolled.sandwich(Vector3.NEG_Z).dot(rig.mat.sandwich(Vector3.POS_X)) > 0)
 +				assertTrue((rig.mat.sandwich(Vector3.NEG_Z) - Vector3.POS_Y).len() < 1e-5f)
 +				assertTrue((rig.mat.sandwich(Vector3.POS_Y) - ry(heading).sandwich(Vector3.POS_Z)).len() < 1e-5f)
 +				for (attempt in 1..2) {
@@ -974,6 +1008,26 @@ index 0000000000000000000000000000000000000000..7acd4617f3bb5328dc1a26441ebfcb96
 +	}
 +
 +	@Test
++	fun waistUsesRightRollOnlyAndKeepsTheLimbSamplesFromB() {
++		for (angle in listOf(1, 30, 90)) {
++			val rig = Rig(67)
++			rig.session.start("roll")
++			rig.capture("roll", "A", a)
++			rig.capture("roll", "B", flatB.dropLast(1) + rx(8))
++			assertFalse(rig.session.valid)
++			rig.session.capture("roll", "C", 3000)
++			feed(rig.trackers, lie(rig.mat, rig.yaw, a.dropLast(1) + ry(-angle)))
++			rig.clock += 3_000_000_000L
++			rig.session.tick()
++			assertTrue(rig.session.valid)
++			for ((_, pose) in SupineFixture.trajectory) {
++				feed(rig.trackers, lie(rig.mat, rig.yaw, pose))
++				rig.trackers.forEachIndexed { i, t -> assertTrue(error(rig.mat * pose[i], t.getRotation()) < .01) }
++			}
++		}
++	}
++
++	@Test
 +	fun cancellationKeepsLastCalibrationAndDisconnectInvalidatesIt() {
 +		val rig = Rig(0)
 +		rig.calibrate("first")
@@ -995,6 +1049,8 @@ index 0000000000000000000000000000000000000000..7acd4617f3bb5328dc1a26441ebfcb96
 +		}
 +		rig.session.start("cancel")
 +		rig.capture("cancel", "A", a)
++		rig.capture("cancel", "B", flatB)
++		assertEquals("WAIT_C", rig.session.phase)
 +		rig.session.cancel("cancel")
 +		assertEquals("CANCELLED", rig.session.phase)
 +		assertUntouched()
@@ -1009,13 +1065,15 @@ index 0000000000000000000000000000000000000000..7acd4617f3bb5328dc1a26441ebfcb96
 +		val rig = Rig(0)
 +		rig.session.start("snapshot")
 +		rig.session.capture("snapshot", "A", 3000)
-+		feed(rig.trackers, lie(rig.mat, rig.yaw, b))
++		feed(rig.trackers, lie(rig.mat, rig.yaw, flatB))
 +		rig.clock += 3_000_000_000L
 +		feed(rig.trackers, lie(rig.mat, rig.yaw, a))
 +		rig.session.tick()
 +		assertEquals("WAIT_B", rig.session.phase)
 +		val offAxis = listOf(ry(45), rx(175), rx(-3), ry(20) * rx(-5), Quaternion.IDENTITY)
 +		rig.capture("snapshot", "B", offAxis)
++		assertEquals("WAIT_C", rig.session.phase)
++		rig.capture("snapshot", "C", a)
 +		assertEquals("APPLIED", rig.session.phase, rig.session.error)
 +		assertTrue(rig.trackers.all { it.getRotation().lenSq().isFinite() })
 +	}

@@ -28,6 +28,7 @@ def rot(axis, degrees):
 
 
 MAT = rot("x", 90)
+# Independent three-axis attachments, including a tilted waist sensor on first use.
 MOUNTS = [rot("y", y) * rot("x", x) * rot("z", z) for x, y, z in
           [(19, -38, 11), (-24, 61, 13), (17, 112, -23), (-14, -77, 26), (28, 44, -18)]]
 DRIFT = [rot("y", angle) for angle in (30, -20, 45, -35, 15)]
@@ -38,7 +39,10 @@ def targets(mode, frame, recorded):
     """Return physical raw, expected corrected and tracker-local linear acceleration for each sender."""
     body = [Rotation.identity() for _ in ROLES]
     if mode in ("B", "badB"):
-        body = [rot("x", angle) for angle in (90, 90, -33, -41, -21 if mode == "B" else 0)]
+        body = [rot("x", angle) for angle in (90, 90, -53, -49, 0 if mode == "B" else 1)]
+    elif mode == "C":
+        # Patient's right shoulder (+X) moves toward the mat. Arms are down.
+        body = [rot("y", -45) * rot("x", angle) for angle in (0, 0, -53, -49, 0)]
     elif mode == "left":
         body[0] = rot("z", 11) * rot("x", 66)
     elif mode == "rightleg":
@@ -179,7 +183,7 @@ if __name__ == "__main__":
     sender.add_argument("--fixtures", type=Path, help="Optional recorded 5IMU rest/recorded JSON for model preparation")
     reader = commands.add_parser("read")
     reader.add_argument("--endpoint", default="ws://127.0.0.1:22110")
-    reader.add_argument("--mode", choices=("A","B","badB","left","rightleg","three","hipthrust","sidebridge_right"), required=True)
+    reader.add_argument("--mode", choices=("A","B","C","badB","left","rightleg","three","hipthrust","sidebridge_right"), required=True)
     reader.add_argument("--fixtures", type=Path, help="Recorded rest poses, for verifying the subsequent model input")
     reader.add_argument("--output", type=Path, required=True)
     reader.add_argument("--standing-csv", type=Path, help="Original JVM standing-control.csv for measured A and dynamics")

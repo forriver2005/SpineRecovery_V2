@@ -3,6 +3,7 @@ package com.metaspine.mobile;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PointF;
 import android.view.View;
 import dev.slimevr.VRServer;
@@ -24,16 +25,16 @@ final class SupinePoseView extends View {
         BoneType.RIGHT_HIP, BoneType.RIGHT_UPPER_LEG, BoneType.RIGHT_LOWER_LEG, BoneType.RIGHT_FOOT
     };
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private boolean poseB, live, reading, fullSkeleton;
+    private boolean poseB, poseC, live, reading, fullSkeleton;
     private float[] projected;
     private static final TrackerPosition[] SENSORS = {TrackerPosition.WAIST, TrackerPosition.LEFT_HAND,
         TrackerPosition.RIGHT_HAND, TrackerPosition.LEFT_LOWER_LEG, TrackerPosition.RIGHT_LOWER_LEG};
     private Quaternion[] measured;
 
     SupinePoseView(Context c) { super(c); pen.setStrokeCap(Paint.Cap.ROUND); }
-    void pose(boolean b, boolean preview) {
-        if (b == poseB && preview == live) return;
-        poseB = b; live = preview;
+    void pose(boolean b, boolean rightRoll, boolean preview) {
+        if (b == poseB && rightRoll == poseC && preview == live) return;
+        poseB = b; poseC = rightRoll; live = preview;
         if (!live) { projected = null; measured = null; fullSkeleton = false; }
         invalidate();
     }
@@ -70,20 +71,22 @@ final class SupinePoseView extends View {
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
         if (live) { if (fullSkeleton) drawSkeleton(c); else drawSensors(c); return; }
-        // Author the two standing templates in (forward, up). Every joint shares
-        // one rigid 90-degree recline: screen x = -up, screen y = -forward.
+        if (poseC) { drawRightRoll(c); return; }
+        // Side view in (height above mat, distance toward head). Only the limbs move.
         float scale = Math.min(getWidth()/156f, getHeight()/96f);
-        c.translate(getWidth()/2f+62f*scale, getHeight()/2f+(poseB ? 25f : 0)*scale);
+        c.translate(getWidth()/2f+(poseB ? 72f : 62f)*scale, getHeight()/2f+(poseB ? 22f : 3f)*scale);
         c.scale(scale, scale);
-        float hx = 0, hy = poseB ? 56 : 66, sx = poseB ? 16 : 0, sy = poseB ? 96 : 110;
-        float kx = poseB ? 35 : 0, ky = poseB ? 41 : 35;
-        float ax = poseB ? 14 : 0, ay = poseB ? 8 : 2;
+        float hx = 0, hy = 66, sx = 0, sy = 110;
+        float kx = poseB ? 27 : 0, ky = poseB ? 49 : 35;
+        float ax = poseB ? -2.5f : 0, ay = poseB ? 27 : 2;
         float wx = poseB ? sx+48 : 5, wy = poseB ? sy : sy-48;
+        segment(c, -5.5f,136, -5.5f,poseB ? 8 : -5, 2, 0xffd9e4f4);
         segment(c, hx,hy, sx,sy, 9, BODY);
         segment(c, hx,hy, kx,ky, 7, BODY);
         segment(c, kx,ky, ax,ay, 6, BODY);
-        segment(c, ax,ay, ax+11,ay, 4, BODY);
-        float nx = sx+2, ny = sy+12;
+        if (poseB) segment(c, ax,ay, ax,ay-12, 4, BODY);
+        else segment(c, ax,ay, ax+11,ay, 4, BODY);
+        float nx = sx+3.5f, ny = sy+12;
         segment(c, sx,sy, nx,ny, 5, BODY);
         pen.setColor(0xffc5d6eb);
         c.drawCircle(-ny, -nx, 8, pen);
@@ -91,6 +94,68 @@ final class SupinePoseView extends View {
         segment(c, sx+2,sy, wx,wy, 4, LEFT);
         dot(c, wx,wy); dot(c, kx*.35f+ax*.65f, ky*.35f+ay*.65f);
         dot(c, hx*.85f+sx*.15f, hy*.85f+sy*.15f);
+    }
+
+    private void drawRightRoll(Canvas c) {
+        // Oblique view from the patient's right. Orange shoulder and hip rest on the mat.
+        float scale = Math.min(getWidth()/156f, getHeight()/96f);
+        c.translate(getWidth()/2f - 78*scale, getHeight()/2f - 48*scale);
+        c.scale(scale, scale);
+        pen.setColor(0xffedf4fe);
+        c.drawRoundRect(4, 50, 152, 73, 6, 6, pen);
+        pen.setColor(0xffd9e4f4);
+        pen.setStrokeWidth(2);
+        c.drawLine(9, 73, 147, 73, pen);
+
+        // The shoulders and hips tilt together. The knees stay bent and arms lowered.
+        pen.setColor(BODY);
+        pen.setStrokeWidth(7);
+        c.drawLine(21, 47, 81, 47, pen);
+        c.drawLine(39, 34, 36, 58, pen);
+        c.drawLine(82, 36, 80, 57, pen);
+        pen.setColor(0xffc5d6eb);
+        c.drawCircle(19, 47, 10, pen);
+        pen.setColor(BODY);
+        pen.setStrokeWidth(2);
+        c.drawPoint(17, 51, pen);
+        c.drawLine(20, 55, 21, 58, pen);
+        for (int i = 0; i < 2; i++) {
+            boolean right = i == 1;
+            float x = right ? 80 : 82, y = right ? 57 : 36;
+            pen.setColor(right ? RIGHT : LEFT);
+            pen.setStrokeWidth(6);
+            c.drawLine(x, y, x+25, y+12, pen);
+            c.drawLine(x+25, y+12, x+51, y-2, pen);
+            pen.setStrokeWidth(4);
+            c.drawLine(x+51, y-2, x+56, y+5, pen);
+            float sx = right ? 36 : 39, sy = right ? 58 : 34;
+            c.drawLine(sx, sy, sx+13, sy+10, pen);
+            c.drawLine(sx+13, sy+10, sx+31, sy+10, pen);
+            c.drawCircle(sx, sy, 3.5f, pen);
+        }
+        pen.setColor(0xff149ac1);
+        c.drawCircle(74, 48, 3.4f, pen);
+
+        Path arrow = new Path();
+        arrow.moveTo(49, 23);
+        arrow.cubicTo(56, 5, 79, 9, 73, 28);
+        arrow.moveTo(67, 22);
+        arrow.lineTo(73, 28);
+        arrow.lineTo(81, 24);
+        pen.setColor(RIGHT);
+        pen.setStyle(Paint.Style.STROKE);
+        pen.setStrokeWidth(2.8f);
+        c.drawPath(arrow, pen);
+        pen.setStyle(Paint.Style.FILL);
+        pen.setStrokeWidth(1);
+        pen.setTextAlign(Paint.Align.CENTER);
+        pen.setTextSize(8);
+        for (int x : new int[]{36, 80}) {
+            pen.setColor(RIGHT);
+            c.drawLine(x, 64, x, 78, pen);
+            pen.setColor(0xffa95622);
+            c.drawText(x == 36 ? "右肩" : "右胯", x, 88, pen);
+        }
     }
     private void dot(Canvas c, float f, float u) { pen.setColor(0xff149ac1); c.drawCircle(-u,-f,3.4f,pen); }
     private void segment(Canvas c, float f, float u, float f2, float u2, float width, int color) {

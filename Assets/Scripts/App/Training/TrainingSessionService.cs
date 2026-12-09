@@ -89,6 +89,8 @@ namespace SpineRecovery.App
         public bool CanContinueAfterFeedback => IsSkipFeedback && IsV2Prescription && HasNextPrescriptionItem &&
             string.IsNullOrEmpty(CurrentResult?.endReason);
         public bool IsV2Prescription => IsPrescribedTraining && CurrentPlan.prescriptionContractVersion == 2;
+        public bool CanCalibrateBeforeNextAction => IsV2Prescription && HasNextPrescriptionItem && !HasNextStepInItem &&
+            SpineFlowTrainingSession.CurrentPrescriptionGameCompleted && string.IsNullOrEmpty(CurrentResult?.endReason);
         public int CurrentPrescriptionRestSeconds => IsV2Prescription ? CurrentStep.restSeconds : 30;
         // A bilateral round is left then right; rest only before another round.
         public bool RestAfterCurrentPrescriptionStep => HasNextStepInItem &&
@@ -275,6 +277,7 @@ namespace SpineRecovery.App
 
         public void ContinuePrescription()
         {
+            if (AppBootstrap.Instance?.GetComponent<AppShellUi>()?.IsActionCalibrationPending == true) return;
             string next = AdvanceWithinPrescriptionItem();
             if (next == null && !CompletePrescriptionItem(out next)) return;
             if (next != null)

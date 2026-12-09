@@ -34,7 +34,16 @@ namespace SpineRecovery.App
         private Text arTrainingMessage;
         private Text trainingMenuMessage;
         private EventSystem appEventSystem;
-        private Button trackingCompleteButton;
+        private sealed class CalibrationAttempt
+        {
+            public readonly string Id = System.Guid.NewGuid().ToString("N");
+            public string SessionId;
+            public int Item;
+        }
+        private CalibrationAttempt calibrationAttempt;
+        public bool IsActionCalibrationPending => calibrationAttempt?.SessionId != null;
+        public string ActionCalibrationMessage { get; private set; }
+        private float nextTrackerStatusRefresh;
         private Button adminImuCommitButton;
         private RectTransform adminImuBindingContent;
         private Text trackingStatusTitle;
@@ -232,6 +241,18 @@ namespace SpineRecovery.App
         private void Update()
         {
             if (safeContent != null && Screen.safeArea != lastSafeArea) ApplySafeArea();
+            if (calibrationAttempt != null && Application.isFocused)
+            {
+                string result = EmbeddedSlimeVrBridge.ConsumeSupineResult(calibrationAttempt.Id);
+                if (!string.IsNullOrEmpty(result))
+                    FinishCalibrationAttempt(calibrationAttempt.Id, result == "confirmed" && EmbeddedSlimeVrBridge.HasValidSupineCalibration());
+            }
+            if (trainingTrackerStatus != null && trainingTrackerStatus.gameObject.activeInHierarchy &&
+                Time.unscaledTime >= nextTrackerStatusRefresh)
+            {
+                nextTrackerStatusRefresh = Time.unscaledTime + 2f;
+                RefreshTrainingPreparationStatus();
+            }
         }
 
         private void ApplySafeArea()
@@ -253,6 +274,7 @@ namespace SpineRecovery.App
 
         private void HandleSessionChanged(UserSession session)
         {
+            calibrationAttempt = null;
             sessionIdentityGeneration++;
             if (session == null)
             {
@@ -303,7 +325,7 @@ namespace SpineRecovery.App
             {
                 Name = session.accountId,
                 Activated = session.profile != null && session.profile.activationBound,
-                Calibrated = !string.IsNullOrEmpty(session.trackingCalibratedAt),
+                Calibrated = EmbeddedSlimeVrBridge.HasValidSupineCalibration(),
                 MonthlyStatus = monthlyStatus,
             };
         }
@@ -369,7 +391,7 @@ namespace SpineRecovery.App
         private void RefreshTrainingPreparationStatus()
         {
             if (trainingTrackerStatus == null) return;
-            bool confirmed = !string.IsNullOrEmpty(bootstrap?.State?.Session?.trackingCalibratedAt);
+            bool confirmed = EmbeddedSlimeVrBridge.HasValidSupineCalibration();
             if (EmbeddedSlimeVrBridge.TryReadState(out var state, true) && state.trackers != null)
             {
                 int connected = state.trackers.Count(item => item.connected);
@@ -384,12 +406,15 @@ namespace SpineRecovery.App
         {
             trackingReturnRoute = AppRoute.Home;
             bootstrap.Router.Navigate(AppRoute.TrackingCalibration);
+            ShowTrackingStatus();
         }
 
         private void OpenTrackingCalibrationFromPreparation()
         {
             trackingReturnRoute = AppRoute.TrainingPreparation;
             bootstrap.Router.Navigate(AppRoute.TrackingCalibration);
+            ShowTrackingStatus();
+            OpenEmbeddedSlimeVrQuickCalibration();
         }
 
         private void ReturnFromTrackingCalibration()
@@ -779,6 +804,7 @@ namespace SpineRecovery.App
 
         private void HandlePostActionBack()
         {
+            if (calibrationAttempt != null) return;
             // Keep the durable session result; the next login resumes this survey.
             if (bootstrap.Training != null) bootstrap.Training.DeferFeedback();
             bootstrap.Router.Navigate(AppRoute.Home);
@@ -786,6 +812,7 @@ namespace SpineRecovery.App
 
         private void HandlePostActionSubmitted(int intensity, int pain)
         {
+            if (calibrationAttempt != null || !bootstrap.Training.HasPendingFeedback) return;
             // Keep the existing feedback transport. Its separator is " / ", so
             // score captions must not contain that separator themselves.
             if (bootstrap.Training.SubmitFeedback("疼痛 " + pain + "（0–10）", "运动强度 " + intensity + "（0–10）")) return;
@@ -800,6 +827,15 @@ namespace SpineRecovery.App
             if (bootstrap.Training.HasPendingFeedback) { ShowPostTrainingSurvey(); return; }
             RefreshHistorySummary();
             bootstrap.Router.Navigate(AppRoute.History);
+        }
+
+        public void CalibrateBeforeNextAction()
+        {
+            var training = bootstrap.Training;
+            if (!training.CanCalibrateBeforeNextAction || calibrationAttempt != null) return;
+            ActionCalibrationMessage = null;
+            StartSupineCalibration(new CalibrationAttempt { SessionId = training.CurrentPlan.sessionId,
+                Item = training.CurrentPrescriptionItemNumber });
         }
 
         private void FinishAfterPainStop()
@@ -930,7 +966,7 @@ namespace SpineRecovery.App
         {
             RectTransform root = QuestionnaireUi.CreateScreen(parent, "TrackingCalibrationPanel", null, out GameObject panel);
             QuestionnaireUi.Header(root, "追踪器校准", ReturnFromTrackingCalibration);
-            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, 212f, 670f);
+            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, 152f, 670f);
             QuestionnaireUi.Label(content, "IMU 追踪器校准", 29, QuestionnaireUi.Accent, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 20f, 36f, 350f, 48f);
             QuestionnaireUi.Label(content, "训练前需要连接并校准追踪器，动作识别才准确", 15,
@@ -947,18 +983,14 @@ namespace SpineRecovery.App
             QuestionnaireUi.Label(steps, "校准步骤", 20, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 20f, 18f, 310f, 34f);
             AddCalibrationStep(steps, 1, "连接并佩戴追踪器", "更换设备时先重新匹配传感器", 72f);
-            AddCalibrationStep(steps, 2, "打开快速校准", "按提示完成校准", 151f);
-            AddCalibrationStep(steps, 3, "返回此页确认", "完成后点击下方按钮继续", 230f);
+            AddCalibrationStep(steps, 2, "完成两步卧姿校准", "按图示摆好姿势，保持静止", 151f);
+            AddCalibrationStep(steps, 3, "预览并确认", "检查动作方向后，确认返回", 230f);
 
-            RectTransform footer = QuestionnaireUi.Footer(root, 212f);
+            RectTransform footer = QuestionnaireUi.Footer(root, 152f);
             QuestionnaireUi.PillButton(footer, "重新匹配传感器", 20f, 12f, 350f, 44f, false,
                 RematchTrackers);
-            Button quick = QuestionnaireUi.PillButton(footer, "快速校准", 20f, 72f, 350f, 44f, false,
+            QuestionnaireUi.PillButton(footer, "卧姿校准", 20f, 72f, 350f, 52f, true,
                 OpenEmbeddedSlimeVrQuickCalibration);
-            quick.GetComponent<Image>().color = Color.white;
-            trackingCompleteButton = QuestionnaireUi.PillButton(footer, "我已完成校准，继续", 20f, 132f,
-                350f, 52f, true, ConfirmTrackingCalibration);
-            trackingCompleteButton.interactable = false;
             return panel;
         }
 
@@ -976,36 +1008,77 @@ namespace SpineRecovery.App
 
         private void OpenEmbeddedSlimeVrQuickCalibration()
         {
-            int height = bootstrap.State.Session != null ? bootstrap.State.Session.profile.heightCm : 0;
-            if (!EmbeddedSlimeVrBridge.TryOpenCalibration(height, out string error, true))
+            StartSupineCalibration(new CalibrationAttempt());
+        }
+
+        private void ShowTrackingStatus()
+        {
+            bool valid = EmbeddedSlimeVrBridge.HasValidSupineCalibration();
+            trackingStatusTitle.text = valid ? "当前追踪器已校准" : "当前追踪器未校准";
+            string last = bootstrap.State.Session?.trackingCalibratedAt;
+            trackingMessage.text = System.DateTimeOffset.TryParse(last, out var time)
+                ? "上次完成 " + time.ToLocalTime().ToString("MM-dd HH:mm") : "按提示完成两步卧姿校准";
+        }
+
+        private void StartSupineCalibration(CalibrationAttempt attempt)
+        {
+            if (calibrationAttempt != null) return;
+            int height = bootstrap.State.Session?.profile?.heightCm ?? 0;
+            if (!EmbeddedSlimeVrBridge.TryOpenSupineCalibration(attempt.Id, height, out string error))
             {
-                trackingStatusTitle.text = "无法启动快速校准";
-                trackingMessage.text = error;
+                if (attempt.SessionId != null) ActionCalibrationMessage = error;
+                else
+                {
+                    trackingStatusTitle.text = "无法启动卧姿校准";
+                    trackingMessage.text = error;
+                }
                 return;
             }
-            trackingCompleteButton.interactable = true;
-            trackingStatusTitle.text = "快速校准已打开";
-            trackingMessage.text = "完成后返回此页面确认";
+            calibrationAttempt = attempt;
+            Debug.Log("[SupineCalibration] open " + attempt.Id + " route=" + bootstrap.State.Route);
+        }
+
+        private void FinishCalibrationAttempt(string id, bool confirmed)
+        {
+            var attempt = calibrationAttempt;
+            if (attempt == null || attempt.Id != id) return;
+            calibrationAttempt = null;
+            Debug.Log("[SupineCalibration] return " + id + " confirmed=" + confirmed);
+            if (attempt.SessionId != null)
+            {
+                var training = bootstrap.Training;
+                if (training.CurrentPlan?.sessionId != attempt.SessionId || training.CurrentPrescriptionItemNumber != attempt.Item ||
+                    !training.CanCalibrateBeforeNextAction) return;
+                if (confirmed)
+                {
+                    RecordTrackingCalibration();
+                    ActionCalibrationMessage = null;
+                    training.ContinuePrescription();
+                }
+                else ActionCalibrationMessage = "校准已取消，可重新校准或直接继续下一动作";
+            }
+            else if (bootstrap.State.Route == AppRoute.TrackingCalibration)
+            {
+                if (confirmed)
+                {
+                    RecordTrackingCalibration();
+                    ReturnFromTrackingCalibration();
+                }
+                else ShowTrackingStatus();
+            }
         }
 
         private void RematchTrackers()
         {
             if (!(bootstrap.AdminConfigs is JsonAdminConfigRepository repository)) return;
             repository.ClearTrackerBindings();
-            UserSession session = bootstrap.State.Session;
-            if (session != null)
-            {
-                session.trackingCalibratedAt = "";
-                bootstrap.Users.Save(session);
-            }
-            trackingCompleteButton.interactable = false;
             RefreshTrainingPreparationStatus();
             bool opened = EmbeddedSlimeVrBridge.TryOpenFullInterface(out string error);
             trackingStatusTitle.text = opened ? "传感器匹配已打开" : "无法打开传感器匹配";
             trackingMessage.text = opened ? "连接并分配部位后返回快速校准" : error;
         }
 
-        private void ConfirmTrackingCalibration()
+        private void RecordTrackingCalibration()
         {
             UserSession session = bootstrap.State.Session;
             if (session != null)
@@ -1014,15 +1087,6 @@ namespace SpineRecovery.App
                 bootstrap.Users.Save(session);
             }
             RefreshTrainingPreparationStatus();
-            if (trackingMessage != null)
-            {
-                bool available = EmbeddedSlimeVrBridge.TryReadState(out var tracking, true);
-                int connected = available && tracking.trackers != null ? tracking.trackers.Count(t => t.connected) : 0;
-                trackingStatusTitle.text = connected > 0 ? "追踪器已连接" : "校准确认已记录";
-                trackingMessage.text = available ? "在线追踪器：" + connected + " · " +
-                    (tracking.rpcReady ? "追踪服务已就绪，进入动作后校准" : "等待追踪服务") : "校准状态已保存";
-            }
-            ReturnFromTrackingCalibration();
         }
 
         private void HandleLoginClicked()

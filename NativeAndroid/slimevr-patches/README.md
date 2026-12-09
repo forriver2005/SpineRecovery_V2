@@ -1,24 +1,38 @@
-# 实时 IMU 与标准 SlimeVR 校准运行时
+# SlimeVR 双卧姿校准与实时 IMU 通道
 
-2026-12-05：实时通道替代按动作归档上传。`LiveImuTap` 在 UDP 报文处理及 `dataTick` 后读取 `tracker.getRotation()`，与 SolarXR 的 `rotationReferenceAdjusted` 使用同一输出，使用 SlimeVR 原有快速校准，不叠加双卧姿校准。原始四元数和加速度仅作为实时转换输入，不再保存 UDP 原包或 JSONL 归档，不修改硬件或固件。
+MetaspineApp 合并 `5IMU@80f2853` 的原生双卧姿校准，并保留实时上传需要的 `LiveImuTap`。两步姿势、稳定窗口和原生 Full/Mount 求解来自该提交，不使用历史 `0144a31` 的 `SupinePose.apply` 输出覆盖。
 
-源基线：既有 SpineFlowMobile 源码 `30c0b6f`（SlimeVR 上游来源仍见 `Assets/Plugins/Android/SlimeVR-Licenses/UPSTREAM.md`）。本机恢复的构建源位于 `D:/SpineFlow/tmp/sensor-rebind/legacy-source`。
+源码基线为 SpineFlowMobile `30c0b6f18f936dae3068d09f9209d6412021f81f`。SlimeVR、SolarXR 上游版本见 [UPSTREAM.md](../../Assets/Plugins/Android/SlimeVR-Licenses/UPSTREAM.md)。`supine-calibration.patch` 包含双卧姿求解、固定绑定、测试及依赖版本锁定；`live-imu-after-supine.patch` 在报文处理和 `dataTick` 后恢复只读实时旁路。
 
-该源码基线早于 Unity `cd55e5c` 的固定绑定功能；不能直接用其构建输出覆盖现有 JAR。本目录补丁还保留既有 `FixedImuPolicy`、Tracker 部位读写约束，以及 UDP 握手、处理和保活时的绑定校验。这部分根据原安装产物的方法字节码逐项恢复，并以 `FixedImuPolicyTest` 验证重新绑定、拒绝旧设备和禁止更改固定部位。
+## 重建
 
-已移除 `0144a31` 的双卧姿页面、语音、`SupinePose.apply` 输出覆盖和 `Quaternion.ofLab` 工厂。实时上报的 `needsReset` 直接使用 SlimeVR 状态。游戏场景自身的动作校准不属于该补丁。
+在上述基线的干净检出中，以 JDK 21 和 Android SDK 构建：
 
-重建步骤：
+```powershell
+$unityRepo = 'D:/SpineFlow/SpineRecovery_V2'
+git apply "$unityRepo/NativeAndroid/slimevr-patches/supine-calibration.patch"
+if ($LASTEXITCODE) { throw '卧姿补丁应用失败' }
+git apply "$unityRepo/NativeAndroid/slimevr-patches/live-imu-after-supine.patch"
+if ($LASTEXITCODE) { throw '实时旁路补丁应用失败' }
+$core = 'third_party/slimevr/server/core'
+Copy-Item "$unityRepo/NativeAndroid/slimevr-patches/LiveImuTap.kt" "$core/src/main/java/dev/slimevr/tracking/trackers/udp/LiveImuTap.kt"
+New-Item -ItemType Directory -Force "$core/src/test/java/dev/slimevr/tracking/trackers/udp" | Out-Null
+Copy-Item "$unityRepo/NativeAndroid/slimevr-patches/LiveImuTapTest.kt" "$core/src/test/java/dev/slimevr/tracking/trackers/udp/LiveImuTapTest.kt"
+./gradlew.bat :slimevr-core:test --tests '*MountingResetTests' --tests '*SkeletonResetTests' --tests '*FixedImuPolicyTest' --tests '*SupineCalibration*' --tests '*LiveImuTapTest' --tests '*QuaternionTest' :slimevr-core:jar
+if ($LASTEXITCODE) { throw 'core 构建或验证失败' }
+Copy-Item "$core/build/libs/slimevr-core.jar" "$unityRepo/Assets/Plugins/Android/slimevr-core.jar"
+```
 
-1. 从上述基线应用 `raw-imu-tap.patch`，复制 `LiveImuTap.kt` 和 `FixedImuPolicy.kt` 到核心源码对应包；复制对应测试。
-2. 不应用旧 `supine-calibration.patch`，不复制 `SupinePose.java`；从旧构建源升级时反向移除该补丁和相关测试。
-3. JDK 21 执行 `gradlew :slimevr-core:test --tests '*LiveImuTapTest' --tests '*FixedImuPolicyTest' --tests '*QuaternionTest' :slimevr-core:jar`。
-4. 将 `third_party/slimevr/server/core/build/libs/slimevr-core.jar` 复制到 Unity `Assets/Plugins/Android/slimevr-core.jar`。禁止编辑 JAR 内部替换类。
+本次合并构建的 JAR SHA-256：`847d01006896c9fde2a6c093d21b1f61c71174e4a04b5274e7bb3a7436b45e03`。111 项 core 测试通过。不要直接用 5IMU 分支未含实时旁路的 JAR 覆盖本包，也不要编辑 JAR 内部替换类。
 
-接口 `LiveImuTap.setListener(Consumer<String>)` 注册只读旁路。每个更新传感器的原始测量与参考校准后旋转以 JSON 文本送给移动模块的有界队列；网络接收线程不执行磁盘写入或医院 HTTP 请求。
+## 校准与页面衔接
 
-JSON 包含 `capturedAtNs/rotationAtNs/accelerationAtNs`（手机接收单调时钟，字符串纳秒）、`hardwareId/sensorId/bodyPosition/protocolVersion/status/needsReset`、`quaternionWxyz`、`referenceQuaternionWxyz` 和 `accelerationXyz`。协议 17 的 correction 包不当成姿态测量；缺少旋转或加速度、超过 150 ms 的测量不补零。手机不转换坐标。
+`SupineCalibration.start/capture/status/cancel/isValid` 在 VRServer 队列中管理当前五路设备的校准。A/B 各采集 2 秒，每路至少 10 个姿态包，间隔最多 250 ms，静止偏差最多 6°。候选全部通过后才应用；失败、取消保留上一完整结果，设备变化或服务重启使关联结果失效。详见 [原生校准方案](../../docs/slimevr-supine-calibration-plan.md)。
 
-`LiveImuPublisher` 每 50 ms 尝试发送一个 HTTPS 批次，仅启用已有证书绑定的 LAN 发现模式。批次附 version=1、streamId、deviceId、sessionId、itemIndex、stepIndex、actionId、side、state、sequence、sentAtNs、droppedFrames、frames。最多缓存 100 帧；发现服务器和建立 TLS 后才取最新数据，断线不重试旧批次。训练结束、进入问卷、退出登录停止；切换处方条目或左右阶段清空流。升级启动删除应用私有目录旧 `training-imu` 队列。
+MetaspineApp 在训练准备页打开双卧姿校准；动作之间的入口放在本项最后一组、最后一侧的结算页。成功后进入下一处方项，取消则留在当前结算页。最后一项不显示入口。问卷仍在整次训练结束后按动作填写，跳过动作仍立即填写原因。每次尝试使用唯一 ID，忽略重复、过期或跨会话返回。
 
-医生端执行 SlimeVR 固定坐标变换、协议 22 以前的加速度轴修正、WXYZ→XYZW、按 lw/rw/ls/rs/waist 排序、时间对齐及 60 Hz 重采样。HAND 映射沿用本项目的前臂传感器绑定约定；物理佩戴仍须符合模型要求。模型自身的 93.2769 Hz 重采样、特征窗口及动作校准留给模型运行时，不能以 `needsReset=false` 替代模型动作校准完成。
+## 实时 IMU 契约
+
+`LiveImuTap.setListener(Consumer<String>)` 注册只读旁路，读取 `tracker.getRotation()`，与 SolarXR 的 `rotationReferenceAdjusted` 一致。保留原来的 `capturedAtNs/rotationAtNs/accelerationAtNs`、设备和部位标识、`quaternionWxyz`、`referenceQuaternionWxyz`、`accelerationXyz` 字段。缺少旋转或加速度、超过 150 ms 的测量不补零；手机不另做坐标转换。网络接收线程不写磁盘或发送医院 HTTP 请求。
+
+现有实时发布、压缩、去重、校准快照同步和医生端保存流程保持不变；不恢复旧 UDP/JSONL 动作归档上传。硬件实戴的滑移、校准姿势可重复性与动作精度需现场验证。

@@ -1,16 +1,145 @@
 using System;
 using System.IO;
-using System.Reflection;
+using System.Collections;
 using System.Linq;
-using UnityEngine.UI;
+using System.Reflection;
 using SpineRecovery.App;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 // Run only in an isolated batch editor. Restore the pre-existing local session afterwards.
 public static class PostActionFeedbackVerification
 {
     private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private static int checks;
+    private const string PlayKey = "PostActionFeedbackVerification.Supine";
+    private static IEnumerator steps;
+
+    // Simulate the native callback and the finished games; run real screen buttons,
+    // per-item persistence, scene loads, and model-session invalidation in Play Mode.
+    public static void RunSupine()
+    {
+        Run();
+        string path = JsonFileStore.PathFor("unified-training-session.json");
+        SessionState.SetString(PlayKey + ".backup", File.Exists(path) ? Convert.ToBase64String(File.ReadAllBytes(path)) : "-");
+        SessionState.SetString(PlayKey + ".account", "supine-qa-" + Guid.NewGuid().ToString("N"));
+        SessionState.SetBool(PlayKey, true);
+        SessionState.SetFloat(PlayKey + ".started", (float)EditorApplication.timeSinceStartup);
+        EditorSceneManager.OpenScene("Assets/Scenes/AppShell.unity");
+        InstallPlayChecks();
+        EditorApplication.isPlaying = true;
+    }
+
+    [InitializeOnLoadMethod]
+    private static void InstallPlayChecks()
+    {
+        if (!SessionState.GetBool(PlayKey, false)) return;
+        EditorApplication.update -= Tick;
+        EditorApplication.update += Tick;
+    }
+
+    private static void Tick()
+    {
+        if (!EditorApplication.isPlaying || AppBootstrap.Instance == null) return;
+        var shell = AppBootstrap.Instance.GetComponent<AppShellUi>();
+        if (shell == null || Get(shell, "postActionScreen") == null) return;
+        try
+        {
+            if (EditorApplication.timeSinceStartup - SessionState.GetFloat(PlayKey + ".started", 0) >= 180)
+                throw new InvalidOperationException("Supine transition verification timed out");
+            steps ??= CheckPlayFlow(shell);
+            if (steps.MoveNext()) return;
+            Debug.Log("[SupineFlow] PASS. Android callbacks and completed games supplied by the fixture.");
+            Finish(0);
+        }
+        catch (Exception error) { Debug.LogException(error); Finish(1); }
+    }
+
+    private static void Finish(int exitCode)
+    {
+        EditorApplication.update -= Tick;
+        SessionState.SetBool(PlayKey, false);
+        string path = JsonFileStore.PathFor("unified-training-session.json");
+        string backup = SessionState.GetString(PlayKey + ".backup", "-");
+        if (backup == "-") File.Delete(path); else File.WriteAllBytes(path, Convert.FromBase64String(backup));
+        File.Delete(JsonFileStore.PathFor("spine-user-" + SessionState.GetString(PlayKey + ".account", "") + ".json"));
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static IEnumerator CheckPlayFlow(AppShellUi shell)
+    {
+        var app = AppBootstrap.Instance;
+        var service = app.Training;
+        var account = SessionState.GetString(PlayKey + ".account", "");
+        service.ClearCurrentPlan();
+        app.State.SetSession(new UserSession { accountId = account });
+        string nativeId = null;
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineLaunch", Private).SetValue(null, (Action<string>)(id => nativeId = id));
+        app.Router.Navigate(AppRoute.TrainingPreparation);
+        shell.GetComponentsInChildren<Button>().Single(b => b.name == "IMU 追踪器Action").onClick.Invoke();
+        Check(nativeId != null && app.State.Route == AppRoute.TrackingCalibration, "Preparation opens supine activity");
+        Call(shell, "FinishCalibrationAttempt", nativeId, true);
+        Check(app.State.Route == AppRoute.TrainingPreparation && service.CurrentPlan == null, "Confirmed preparation returns without starting training");
+        Begin(service, account);
+        for (int i = 0; i < 3; i++)
+        {
+            FinishGame(service);
+            var score = new FinalTrainingScore();
+            score.Reset(FinalTrainingScore.Mode.Repetition, new[] {new FinalTrainingScore.Plan(1,0,.5,.5,.1)});
+            score.Finish();
+            var resultPanel = TrainingResultPanel.Create(TMPro.TMP_Settings.defaultFontAsset, () => {});
+            resultPanel.Show("死虫", score);
+            Call(resultPanel, "LateUpdate");
+            Check(resultPanel.CalibrationButton.gameObject.activeSelf == (i < 2), "Recalibration offered only between complete prescription items");
+            if (i == 1)
+            {
+                resultPanel.CalibrationButton.onClick.Invoke();
+                string cancelled = nativeId;
+                service.ContinuePrescription();
+                Check(service.CurrentPrescriptionItemNumber == 2 && service.CurrentResult.actionFeedbacks.Length == 0,
+                    "Pending calibration cannot advance or invent a questionnaire answer");
+                Call(shell, "FinishCalibrationAttempt", cancelled, false);
+                Check(service.CurrentPrescriptionItemNumber == 2 && !shell.IsActionCalibrationPending &&
+                    !string.IsNullOrEmpty(shell.ActionCalibrationMessage), "Cancel leaves result and current item intact");
+                resultPanel.CalibrationButton.onClick.Invoke();
+                Check(cancelled != nativeId, "Retry creates a fresh native attempt");
+                Call(shell, "FinishCalibrationAttempt", cancelled, true);
+                Check(shell.IsActionCalibrationPending, "Stale result cannot consume a new attempt");
+                Call(shell, "FinishCalibrationAttempt", nativeId, true);
+                Call(shell, "FinishCalibrationAttempt", nativeId, true);
+            }
+            else service.ContinuePrescription();
+            if (resultPanel != null) UnityEngine.Object.Destroy(resultPanel.gameObject);
+            if (i < 2)
+            {
+                // Repeated actions reload the same scene; wait for sceneLoaded,
+                // not just the name of the scene that is still being unloaded.
+                yield return null;
+                while (SceneManager.GetActiveScene().name != "DeadBugPractice") yield return null;
+                Check(service.CurrentPrescriptionItemNumber == i + 2 && !service.HasPendingFeedback &&
+                    service.CurrentResult.actionFeedbacks.Length == 0, "Continue directly without intermediate questionnaires");
+                var modelType = typeof(AppShellUi).Assembly.GetType("FiveImuVmcSession");
+                var model = modelType.GetField("instance", Private).GetValue(null);
+                Check((int)Get(model, "prescriptionItemNumber") == i + 2 && Get(model, "lifetime") == null,
+                    "Next item requires its own model start-pose preparation");
+            }
+            else
+            {
+                while (SceneManager.GetActiveScene().name != "AppShell") yield return null;
+                Check(service.HasPendingFeedback, "All training completed before opening questionnaires");
+            }
+        }
+        var record = service.CurrentResult;
+        for (int i = 0; i < 3; i++) service.SubmitFeedback("疼痛 1", "运动强度 3");
+        Check(record.actionFeedbacks.Length == 3 && service.CurrentPlan == null,
+            "Deferred answers saved once per prescription item after training");
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineLaunch", Private).SetValue(null, null);
+    }
+
+    private static object Get(object target, string field) => target.GetType().GetField(field, Private).GetValue(target);
     public static void Run()
     {
         if (!Application.isBatchMode) throw new InvalidOperationException("Use batch mode.");
@@ -122,10 +251,10 @@ public static class PostActionFeedbackVerification
             else if (File.Exists(userPath)) File.Delete(userPath);
         }
     }
-    private static void Begin(TrainingSessionService service)
+    private static void Begin(TrainingSessionService service, string account = "survey-test")
     {
         service.ClearCurrentPlan();
-        var plan = new TrainingPlan { sessionId = Guid.NewGuid().ToString("N"), accountId = "survey-test", patientId = "survey-test",
+        var plan = new TrainingPlan { sessionId = Guid.NewGuid().ToString("N"), accountId = account, patientId = account,
             startedAt = DateTimeOffset.UtcNow.ToString("O"), prescriptionOrderId = 12, prescriptionContractVersion = 2,
             feedbackGroupedByPrescriptionItem = true, actions = Enumerable.Range(0, 3).SelectMany(index => new[] {true, false}.Select(coach =>
                 new TrainingAction { actionId = "dead_bug", actionName = "动作 " + (char)('A' + index),

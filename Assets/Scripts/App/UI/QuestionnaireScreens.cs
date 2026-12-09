@@ -818,7 +818,8 @@ namespace SpineRecovery.App
         private readonly Button[] intensityButtons = new Button[11];
         private readonly Button[] painButtons = new Button[11];
 
-        private Action<int, int> onSubmit;
+        private RectTransform footer;
+        private Button calibrationButton;
         private RectTransform contentRect;
         private Text chipLabel;
         private Text titleLabel;
@@ -829,18 +830,20 @@ namespace SpineRecovery.App
         private int intensity = -1;
         private int pain = -1;
 
-        public GameObject Build(Transform canvasParent, UnityAction onBack, Action<int, int> submit)
+        public GameObject Build(Transform canvasParent, UnityAction onBack, Action<int, int> submit,
+            Action<int, int> calibrate)
         {
-            onSubmit = submit;
             RectTransform root = QuestionnaireUi.CreateScreen(canvasParent, "PostTrainingPanel", null, out GameObject panel);
             contentRect = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, FooterHeight, ContentHeight);
             BuildContent(contentRect);
 
-            RectTransform footer = QuestionnaireUi.Footer(root, FooterHeight);
+            footer = QuestionnaireUi.Footer(root, FooterHeight);
             notice = QuestionnaireUi.Label(footer, "", 13, QuestionnaireUi.Muted, TextAnchor.MiddleCenter,
                 FontStyle.Normal, 20f, 8f, 350f, 20f);
-            Button next = QuestionnaireUi.PillButton(footer, "完成训练", 20f, 38f, 350f, 52f, true, HandleNext);
+            Button next = QuestionnaireUi.PillButton(footer, "完成训练", 20f, 38f, 350f, 52f, true, () => HandleNext(submit));
             nextLabel = next.GetComponentInChildren<Text>();
+            calibrationButton = QuestionnaireUi.PillButton(footer, "卧姿校准并继续", 20f, 100f, 350f, 52f,
+                false, () => HandleNext(calibrate));
 
             QuestionnaireUi.Header(root, "腰椎康复系统", onBack);
             return panel;
@@ -854,6 +857,11 @@ namespace SpineRecovery.App
             chipLabel.text = "动作 " + actionNumber + "/" + actionCount;
             titleLabel.text = actionName + (completed ? " 完成" : " 已结束");
             nextLabel.text = continueTraining ? "保存并继续下一动作" : actionNumber < actionCount ? "保存并继续" : "保存反馈";
+            calibrationButton.gameObject.SetActive(continueTraining);
+            float height = continueTraining ? FooterHeight + 62f : FooterHeight;
+            footer.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            var viewport = (RectTransform)contentRect.parent;
+            viewport.offsetMin = new Vector2(viewport.offsetMin.x, height);
             contentRect.anchoredPosition = Vector2.zero;
             RefreshNotice();
             Refresh();
@@ -941,7 +949,13 @@ namespace SpineRecovery.App
             notice.color = QuestionnaireUi.Muted;
         }
 
-        private void HandleNext()
+        public void ShowCalibrationMessage(string message)
+        {
+            notice.text = message;
+            notice.color = QuestionnaireUi.Muted;
+        }
+
+        private void HandleNext(Action<int, int> submit)
         {
             if (intensity < 0 || pain < 0)
             {
@@ -949,7 +963,7 @@ namespace SpineRecovery.App
                 notice.color = QuestionnaireUi.DangerText;
                 return;
             }
-            if (onSubmit != null) onSubmit(intensity, pain);
+            submit(intensity, pain);
         }
     }
 

@@ -1,14 +1,142 @@
 using System;
 using System.IO;
+using System.Collections;
+using System.Linq;
 using System.Reflection;
 using SpineRecovery.App;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 // Run only in an isolated batch editor. Restore the pre-existing local session afterwards.
 public static class PostActionFeedbackVerification
 {
     private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private static int checks;
+    private const string PlayKey = "PostActionFeedbackVerification.Supine";
+    private static IEnumerator steps;
+
+    // Simulate the native callback and the finished games; run real screen buttons,
+    // per-item persistence, scene loads, and model-session invalidation in Play Mode.
+    public static void RunSupine()
+    {
+        Run();
+        string path = JsonFileStore.PathFor("unified-training-session.json");
+        SessionState.SetString(PlayKey + ".backup", File.Exists(path) ? Convert.ToBase64String(File.ReadAllBytes(path)) : "-");
+        SessionState.SetString(PlayKey + ".account", "supine-qa-" + Guid.NewGuid().ToString("N"));
+        SessionState.SetBool(PlayKey, true);
+        EditorSceneManager.OpenScene("Assets/Scenes/AppShell.unity");
+        InstallPlayChecks();
+        EditorApplication.isPlaying = true;
+    }
+
+    [InitializeOnLoadMethod]
+    private static void InstallPlayChecks()
+    {
+        if (!SessionState.GetBool(PlayKey, false)) return;
+        EditorApplication.update -= Tick;
+        EditorApplication.update += Tick;
+    }
+
+    private static void Tick()
+    {
+        if (!EditorApplication.isPlaying || AppBootstrap.Instance == null) return;
+        var shell = AppBootstrap.Instance.GetComponent<AppShellUi>();
+        if (shell == null || Get(shell, "postActionScreen") == null) return;
+        try
+        {
+            steps ??= CheckPlayFlow(shell);
+            if (steps.MoveNext()) return;
+            Debug.Log("[SupineFlow] PASS. Android callbacks and completed games supplied by the fixture.");
+            Finish(0);
+        }
+        catch (Exception error) { Debug.LogException(error); Finish(1); }
+    }
+
+    private static void Finish(int exitCode)
+    {
+        EditorApplication.update -= Tick;
+        SessionState.SetBool(PlayKey, false);
+        string path = JsonFileStore.PathFor("unified-training-session.json");
+        string backup = SessionState.GetString(PlayKey + ".backup", "-");
+        if (backup == "-") File.Delete(path); else File.WriteAllBytes(path, Convert.FromBase64String(backup));
+        File.Delete(JsonFileStore.PathFor("spine-user-" + SessionState.GetString(PlayKey + ".account", "") + ".json"));
+        EditorApplication.Exit(exitCode);
+    }
+
+    private static IEnumerator CheckPlayFlow(AppShellUi shell)
+    {
+        var app = AppBootstrap.Instance;
+        var service = app.Training;
+        var account = SessionState.GetString(PlayKey + ".account", "");
+        service.ClearCurrentPlan();
+        app.State.SetSession(new UserSession { accountId = account });
+        var panel = Get(shell, "postActionScreen");
+        var calibrate = (Button)Get(panel, "calibrationButton");
+        var direct = ((Text)Get(panel, "nextLabel")).GetComponentInParent<Button>(true);
+        string nativeId = null;
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineLaunch", Private).SetValue(null, (Action<string>)(id => nativeId = id));
+        app.Router.Navigate(AppRoute.TrainingPreparation);
+        shell.GetComponentsInChildren<Button>().Single(b => b.name == "IMU 追踪器Action").onClick.Invoke();
+        Check(nativeId != null && app.State.Route == AppRoute.TrackingCalibration, "Preparation opens supine activity");
+        Call(shell, "FinishCalibrationAttempt", nativeId, true);
+        Check(app.State.Route == AppRoute.TrainingPreparation && service.CurrentPlan == null, "Confirmed preparation returns without starting training");
+        var plan = new TrainingPlan { accountId = account, sessionId = Guid.NewGuid().ToString("N"), prescriptionOrderId = 23,
+            prescriptionContractVersion = 2, actions = Enumerable.Range(0, 6).Select(i => {
+                var action = Action(i / 2, "deadbug", "死虫");
+                action.arTaskType = i % 2 == 0 ? "coach_training" : "game_training";
+                action.sceneName = i % 2 == 0 ? "DeadBugPractice" : "DeadBugGaming";
+                return action;
+            }).ToArray() };
+        Set(service, "CurrentPlan", plan);
+        Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Three-item prescription starts");
+        for (int i = 0; i < 3; i++)
+        {
+            SpineFlowTrainingSession.SkipPrescriptionCoach();
+            Check(service.AdvancePrescriptionCoach() == "DeadBugGaming", "Coach advances to game in item " + (i + 1));
+            var live = typeof(SpineFlowTrainingSession).GetField("instance", Private).GetValue(null);
+            typeof(SpineFlowTrainingSession).GetField("prescriptionGameCompleted", Private).SetValue(live, true);
+            typeof(SpineFlowTrainingSession).GetField("coachMeasurement", Private).SetValue(live, Call(live, "CreateUnavailableMeasurement", "coach"));
+            service.ContinuePrescription();
+            while (!direct.gameObject.activeInHierarchy || app.State.Route != AppRoute.PostTrainingSurvey) yield return null;
+            var record = service.CurrentResult;
+            Check(calibrate.gameObject.activeInHierarchy == (i < 2), "Calibration visibility matches remaining items " + (i + 1));
+            ((Button[])Get(panel, "intensityButtons"))[3].onClick.Invoke();
+            ((Button[])Get(panel, "painButtons"))[1].onClick.Invoke();
+            if (i == 1)
+            {
+                calibrate.onClick.Invoke();
+                string cancelled = nativeId;
+                direct.onClick.Invoke();
+                Call(shell, "FinishCalibrationAttempt", cancelled, false);
+                Check(service.CurrentPrescriptionItemNumber == 2 && record.actionFeedbacks.Length == 1 &&
+                    (int)Get(panel, "intensity") == 3 && (int)Get(panel, "pain") == 1, "Cancel retains answers and previous feedback; item unchanged");
+                calibrate.onClick.Invoke();
+                Check(cancelled != nativeId, "Retry creates a fresh native attempt");
+                Call(shell, "FinishCalibrationAttempt", cancelled, true);
+                Check(service.HasPendingFeedback, "Stale native result ignored");
+                Call(shell, "FinishCalibrationAttempt", nativeId, true);
+                Call(shell, "FinishCalibrationAttempt", nativeId, true);
+            }
+            else direct.onClick.Invoke();
+            Check(record.actionFeedbacks.Length == i + 1 && record.actionFeedbacks[i].prescriptionItemId == 101 + i &&
+                record.actionFeedbacks[i].feeling.Contains("疼痛 1") && record.actionFeedbacks[i].difficulty.Contains("运动强度 3"),
+                "Preserved scores saved exactly once for item " + (i + 1));
+            if (i < 2)
+            {
+                while (SceneManager.GetActiveScene().name != "DeadBugPractice") yield return null;
+                var modelType = typeof(AppShellUi).Assembly.GetType("FiveImuVmcSession");
+                var model = modelType.GetField("instance", Private).GetValue(null);
+                Check(service.CurrentPrescriptionItemNumber == i + 2 && (int)Get(model, "prescriptionItemNumber") == i + 2 &&
+                    Get(model, "lifetime") == null, "Next coach enters original model preparation for item " + (i + 2));
+            }
+            else Check(service.CurrentPlan == null && app.State.Route == AppRoute.History, "Last submission returns to history");
+        }
+    }
+
+    private static object Get(object target, string field) => target.GetType().GetField(field, Private).GetValue(target);
     public static void Run()
     {
         if (!Application.isBatchMode) throw new InvalidOperationException("Use batch mode.");

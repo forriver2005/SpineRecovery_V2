@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Calibration standard poses</title>
+<style>
+body{margin:0;background:#101719;color:#edf7f2;font:15px system-ui,sans-serif}header{padding:18px 24px;border-bottom:1px solid #29413c}h1{margin:0 0 5px;font-size:22px}p{margin:0;color:#a8c4bb}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;padding:18px}.card{background:#172321;border:1px solid #31514a;border-radius:8px;padding:10px}.card h2{font-size:16px;margin:0 0 6px;color:#8de0c2}.card small{color:#a8c4bb}.pose{width:100%;height:220px;background:#0c1213;border-radius:5px;display:block;margin-top:8px}
+</style>
+<header><h1>校准标准动作预览</h1><p>这是后台校准模板的关节点示意，用于确认手机端示范姿势。</p></header>
+<main class="grid" id="grid"></main>
+<script>
+const poses=[
+ ['左侧桥','sidebridge_left','侧卧，支撑肘在肩下，前臂向前，双腿屈曲'],
+ ['右侧桥','sidebridge_right','侧卧，支撑肘在肩下，前臂向前，双腿屈曲'],
+ ['鸟狗','birddog','四点跪姿，手在肩下，膝在髋下'],
+ ['死虫','deadbug','仰卧，双臂向上，大腿竖直，小腿水平'],
+ ['臀桥','hipthrust','仰卧屈膝，双脚踩地，双臂贴体侧'],
+ ['卧位猫','lyingcat','四点跪姿，掌心贴地，背部自然平直'],
+ ['卷腹','crunch','仰卧屈膝，双脚踩地，双手抱头']
+];
+function draw(c,name){let dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*dpr;c.height=h*dpr;let x=c.getContext('2d');x.scale(dpr,dpr);x.strokeStyle='#8de0c2';x.fillStyle='#d9fff2';x.lineWidth=5;x.lineCap='round';let pts;
+ if(name==='lyingcat'||name==='birddog'){pts=[[.18,.68],[.35,.5],[.52,.47],[.7,.5],[.84,.68],[.35,.8],[.52,.8],[.7,.8],[.24,.78],[.8,.78]]}
+ else if(name==='crunch'){pts=[[.18,.72],[.38,.64],[.58,.62],[.75,.68],[.86,.78],[.46,.82],[.65,.9],[.3,.82],[.7,.43],[.75,.3]]}
+ else if(name==='deadbug'){pts=[[.18,.66],[.37,.62],[.56,.6],[.7,.66],[.82,.75],[.48,.37],[.64,.37],[.48,.2],[.64,.2]]}
+ else if(name==='hipthrust'){pts=[[.16,.73],[.36,.67],[.56,.65],[.72,.7],[.84,.8],[.47,.82],[.66,.88],[.36,.82],[.64,.47],[.73,.4]]}
+ else {pts=[[.18,.7],[.38,.58],[.56,.55],[.7,.62],[.84,.74],[.48,.78],[.63,.88],[.37,.78],[.3,.42],[.73,.42]]}
+ x.strokeStyle='#668d82';x.lineWidth=2;x.beginPath();x.moveTo(12,h*.9);x.lineTo(w-12,h*.9);x.stroke();x.strokeStyle='#8de0c2';x.lineWidth=5;
+ const links=[[0,1],[1,2],[2,3],[3,4],[1,5],[2,6],[5,7],[6,8],[2,9]];links.forEach(([a,b])=>{x.beginPath();x.moveTo(pts[a][0]*w,pts[a][1]*h);x.lineTo(pts[b][0]*w,pts[b][1]*h);x.stroke()});pts.forEach(p=>{x.beginPath();x.arc(p[0]*w,p[1]*h,5,0,Math.PI*2);x.fill()});
+}
+for(const [title,name,desc] of poses){let card=document.createElement('section');card.className='card';card.innerHTML=`<h2>${title}</h2><small>${desc}</small><canvas class="pose"></canvas>`;document.querySelector('#grid').append(card);draw(card.querySelector('canvas'),name)}
+</script>

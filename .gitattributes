@@ -16,3 +16,4 @@ NativeAndroid/slimevr-patches/*.patch text eol=lf -whitespace
 Assets/StreamingAssets/fiveimu-runtime-v7.tgz filter=lfs diff=lfs merge=lfs -text
 Assets/Resources/CoachAvatars/*.vrm filter=lfs diff=lfs merge=lfs -text
 Tools/MobileInference/fiveimu-runtime-v7-base.tgz filter=lfs diff=lfs merge=lfs -text
+python/humanoid_browser_reference.bin filter=lfs diff=lfs merge=lfs -text

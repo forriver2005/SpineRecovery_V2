@@ -13,19 +13,22 @@ public sealed class GameTestMenu : MonoBehaviour
         "BirdDog_RingSkinC_Recorded", "BirdDog_RingBridge_Hold30", "DeadBug_RingSkinC_Recorded", "DeadBug_RingBridge_Hold30",
         "HipThrust_RingBridge_NewScoring", "HipThrust_RingBridge_Hold30", "SideBridge_RingBridge_Dynamic", "SideBridge_RingBridge_Hold30",
         "SideBridgeRight_RingBridge_Dynamic", "SideBridgeRight_RingBridge_Hold30", "CrunchPractice_TaikoNight", "Crunch_RingBridge_Hold30",
-        "LyingCatPractice_TaikoNight", "LyingCat_RingBridge_Hold30", "HipThrust_TaikoNight_Dynamic", "BridgeWave_StandardFollow"
+        "LyingCatPractice_TaikoNight", "LyingCat_RingBridge_Hold30", "HipThrust_TaikoNight_Dynamic", "BridgeWave_StandardFollow",
+        "BirdDog_RingStar_Hold", "DeadBug_RingStar_Hold"
     };
     public static readonly string[] Titles = {
         "鸟狗式 · 往复", "鸟狗式 · 保持", "死虫式 · 往复", "死虫式 · 保持",
         "臀桥 · 动态", "臀桥 · 保持", "左侧桥 · 动态", "左侧桥 · 保持",
         "右侧桥 · 动态", "右侧桥 · 保持", "卷腹 · 往复", "卷腹 · 保持",
-        "卧位猫式 · 往复", "卧位猫式 · 保持", "臀桥 · 星轨", "臀桥 · 曲线"
+        "卧位猫式 · 往复", "卧位猫式 · 保持", "臀桥 · 星轨", "臀桥 · 曲线",
+        "鸟狗式 · 星轨保持", "死虫式 · 星轨保持"
     };
     public static bool EnabledForBuild
     {
         get => true;
     }
     public GameObject Panel => panel;
+    internal bool IsOpen => opened || loading || IsPaused;
     public Button[] GameButtons { get; private set; }
     public bool IsPaused => entry != null && entry.IsPaused;
     GameWorkoutScene entry;
@@ -70,7 +73,7 @@ public sealed class GameTestMenu : MonoBehaviour
         for (int i = 0; i < Scenes.Length; i++) {
             int index = i;
             GameButtons[i] = MakeButton(Titles[i] + (Scenes[i] == gameObject.scene.name ? "  · 当前" : ""), card,
-                new Vector2((i%4-1.5f)*390, 150 - i / 4 * 120), new Vector2(370, 96), () => SelectGame(index));
+                new Vector2((i%4-1.5f)*390, (Scenes.Length>16?170:150) - i / 4 * (Scenes.Length>16?94:120)), new Vector2(370, Scenes.Length>16?80:96), () => SelectGame(index));
             GameButtons[i].name = "Select " + Scenes[i];
             var caption=GameButtons[i].GetComponentInChildren<TMP_Text>();caption.enableAutoSizing=true;caption.fontSizeMin=23;caption.fontSizeMax=32;caption.enableWordWrapping=false;
         }

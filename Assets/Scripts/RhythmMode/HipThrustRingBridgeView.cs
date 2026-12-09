@@ -9,6 +9,8 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
     public HipThrustTaikoController transport;
     public GameWorkoutScene entry;
     public RingBridge.RingBridgeChart chart;
+    [Tooltip("Disable only when a separate note presentation replaces the three-phase ring.")]
+    public bool renderPhaseChart=true;
     public Camera presentationCamera;
     public GameObject artwork;
     public Canvas gamingCanvas;
@@ -73,7 +75,7 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
         SetVisible(visible);
         if (!visible) return;
         RenderAtSourceFrame(transport.IsRunning ? transport.SourceTime * transport.PhaseTimeline.sourceClip.frameRate : 0);
-        score.enabled=combo.enabled=!IsTimedHold;
+        score.enabled=combo.enabled=false;
         score.text = transport.Score.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
         if(transport.RuleScoring!=null&&transport.RuleScoring.sideBridge!=null&&!transport.IsRunning)score.text="0";
         combo.text = transport.RuleScoring != null ?
@@ -126,7 +128,7 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
         phaseProgress.anchorMax = new Vector2(phase < 0 ? 0 : CurrentSample.progress, 1);
         phaseProgress.GetComponent<Image>().color = phase < 0 ? Color.white : PhaseColors[phase];
         int plannedRepetitions = SpineFlowTrainingSession.PlannedPrescriptionGameHoldSeconds >= 0
-            ? SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1).TotalRepetitions
+            ? PrescriptionGameSets.GameVolume(1, 1).TotalRepetitions
             : transport.Hold30Timeline?.Repetitions.Length ?? transport.PrescriptionDose?.Total ?? 0;
         if (ruleHint != null)
         {
@@ -152,7 +154,7 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
             var side=transport.RuleScoring.sideBridge;var rule=side.Rule;
             bool started=transport.IsRunning;
             bool ready=started&&transport.RuleScoring.InputFresh&&transport.RuleScoring.calibration!=null&&transport.RuleScoring.calibration.IsCalibrated;
-            qualityMetric.text=ready?$"动作质量 {side.TrackingQuality:0} / 100":"动作质量 — / 100";
+            qualityMetric.text=ready?"跟随教练完成动作":"等待动作数据";
             holdMetric.text=started?$"{(rule.RequiresContinuousHold?"连续有效":"有效保持")} {rule.DisplayHoldSeconds:0.0} / {rule.TargetHoldSeconds:0.0} 秒":"有效保持 · 准备开始计时";
             repetitionMetric.text=$"合格 {(started?rule.QualifiedRounds:0)}/{plannedRepetitions} 次 · 示范 {(started?transport.CompletedDemonstrations:0)}/{plannedRepetitions} 次";
             holdProgress.anchorMax=new Vector2(started&&rule.TargetHoldSeconds>0?Mathf.Clamp01(rule.DisplayHoldSeconds/rule.TargetHoldSeconds):0,1);
@@ -165,7 +167,7 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
         CurrentSample = transport.PhaseTimeline.Evaluate(frame, repeated);
         if (transport.IsRunning && transport.Hold30Timeline != null)
             CurrentSample = transport.Hold30Timeline.Evaluate(transport.Elapsed,out _,out _,out _);
-        chart.RenderRecorded(CurrentSample);
+        if(renderPhaseChart)chart.RenderRecorded(CurrentSample);
     }
 
     public void SetCaptureResolution(int width, int height)

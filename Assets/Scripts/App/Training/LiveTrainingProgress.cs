@@ -1,0 +1,165 @@
+using System;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace SpineRecovery.App
+{
+    [Serializable]
+    public sealed class LiveTrainingProgress
+    {
+        public string sessionId, actionId, actionName, sceneName, mode, side, state;
+        public long sequence, prescriptionItemId;
+        public int itemIndex, itemCount, stepIndex, stepCount, setIndex, setCount;
+        public int completedReps, targetReps, holdRemaining, elapsedSeconds;
+        public bool itemCompleted;
+    }
+
+    public sealed partial class TrainingSessionService
+    {
+        private bool liveSession, liveBackground;
+        private float nextLiveSample, liveStartedAt;
+        private long liveSequence;
+        private LiveTrainingProgress lastLiveProgress;
+        private float terminalRetryUntil;
+        private string terminalAccount;
+
+        private void BeginLiveProgress()
+        {
+            liveSession = true;
+            liveStartedAt = Time.realtimeSinceStartup;
+            liveSequence = 0;
+            nextLiveSample = 0;
+            terminalRetryUntil = 0;
+            lastLiveProgress = null;
+            PublishCurrentLiveProgress();
+        }
+
+        private void PublishCurrentLiveProgress()
+        {
+            if (!liveSession || CurrentPlan == null) return;
+            lastLiveProgress = CaptureLiveProgress();
+            PublishLiveProgress(CurrentPlan.accountId, lastLiveProgress);
+        }
+
+        private void LateUpdate()
+        {
+            if (Time.realtimeSinceStartup < nextLiveSample) return;
+            nextLiveSample = Time.realtimeSinceStartup + 1f;
+            if (liveSession && CurrentPlan != null)
+            {
+                lastLiveProgress = CaptureLiveProgress();
+                PublishLiveProgress(CurrentPlan.accountId, lastLiveProgress);
+            }
+            else if (lastLiveProgress != null && Time.realtimeSinceStartup < terminalRetryUntil)
+                PublishLiveProgress(terminalAccount, lastLiveProgress);
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            liveBackground = paused;
+            nextLiveSample = 0;
+            if (liveSession && CurrentPlan != null)
+                PublishLiveProgress(CurrentPlan.accountId, CaptureLiveProgress());
+        }
+
+        private void OnApplicationQuit() { if (liveSession) EndLiveProgress(); }
+
+        private void EndLiveProgress()
+        {
+            if (!liveSession || CurrentPlan == null) return;
+            lastLiveProgress = CaptureLiveProgress();
+            lastLiveProgress.state = CurrentResult?.completed == true ? "completed" : "stopped";
+            terminalAccount = CurrentPlan.accountId;
+            terminalRetryUntil = Time.realtimeSinceStartup + 30f;
+            liveSession = false;
+            PublishLiveProgress(terminalAccount, lastLiveProgress);
+        }
+
+        private void PublishLiveProgress(string account, LiveTrainingProgress value)
+        {
+            value.sequence = ++liveSequence;
+            NativeMobileService.Call("publishTrainingProgress", account, JsonUtility.ToJson(value));
+        }
+
+        public LiveTrainingProgress CaptureLiveProgress()
+        {
+            var steps = CurrentPlan.actions;
+            var step = steps[Mathf.Clamp(actionOffset, 0, steps.Length - 1)];
+            var value = new LiveTrainingProgress {
+                sessionId = CurrentPlan.sessionId, prescriptionItemId = step.prescriptionItemId,
+                actionId = step.actionId, actionName = string.IsNullOrEmpty(step.actionName) ? GameWorkoutPlan.ActionName(step.actionId) : step.actionName,
+                sceneName = step.sceneName, mode = step.arTaskType == "coach_training" ? "coach" : "game",
+                side = step.actionId.Contains("right") ? "right" : step.actionId.Contains("side_bridge") ? "left" : "none",
+                itemIndex = IsV2Prescription ? CurrentItemIndex : 0, itemCount = FeedbackActionCount,
+                stepIndex = actionOffset, stepCount = steps.Length, setCount = Mathf.Max(1, step.sets),
+                targetReps = Mathf.Max(1, step.reps), state = "preparing",
+                elapsedSeconds = Mathf.FloorToInt(Time.realtimeSinceStartup - liveStartedAt)
+            };
+            var scene = SceneManager.GetActiveScene();
+            // During transitions, never attach the previous action's counters to the next item.
+            if (scene.name == step.sceneName) LiveTrainingSceneProgress.Read(value);
+            if (SpineFlowTrainingSession.CurrentPrescriptionGameCompleted && value.mode == "game")
+            {
+                value.completedReps = value.targetReps; value.state = "resting";
+                value.itemCompleted = !HasNextStepInItem;
+            }
+            if (value.mode == "coach" && SpineFlowTrainingSession.CurrentPrescriptionCoachReady)
+                value.state = "resting";
+            if (openingSurvey) value.state = "feedback";
+            if (!string.IsNullOrEmpty(CurrentResult?.endReason) && CurrentResult?.completed != true) value.state = "stopped";
+            if (liveBackground && value.state != "stopped") value.state = "paused";
+            value.completedReps = Mathf.Clamp(value.completedReps, 0, value.targetReps);
+            value.setIndex = Mathf.Clamp(value.setIndex, 0, value.setCount - 1);
+            return value;
+        }
+    }
+
+    internal static class LiveTrainingSceneProgress
+    {
+        public static void Read(LiveTrainingProgress value)
+        {
+            if (value.mode == "coach")
+            {
+                var controller = UnityEngine.Object.FindObjectOfType<SegmentedCoachController>();
+                if (controller == null) return;
+                value.setIndex = controller.CurrentSetIndex;
+                value.completedReps = controller.CompletedRepetitions % value.targetReps;
+                value.holdRemaining = controller.IsHoldingAtSegment ? Mathf.CeilToInt(controller.CurrentHoldRemaining) : 0;
+                value.state = controller.IsComplete ? "resting" : controller.IsPaused ? "paused" : controller.HasStarted ? "training" : "preparing";
+                if (controller.IsComplete) value.completedReps = value.targetReps;
+                return;
+            }
+            var workout = UnityEngine.Object.FindObjectOfType<GameWorkoutSession>();
+            if (workout != null && workout.IsRunning) {
+                value.setIndex = workout.CompletedSets;
+                if (workout.RestSecondsRemaining > 0) { value.state = "resting"; return; }
+            }
+            var wave = UnityEngine.Object.FindObjectOfType<BridgeWave.BridgeWaveFollowController>();
+            if (wave != null) {
+                value.completedReps = wave.Session == null ? 0 : wave.CompletedRepetitions;
+                value.state = wave.State == BridgeWave.BridgeWaveFollowController.RunState.Paused ? "paused" :
+                    wave.State == BridgeWave.BridgeWaveFollowController.RunState.Playing ? "training" :
+                    wave.State == BridgeWave.BridgeWaveFollowController.RunState.Finished ? "resting" : "preparing";
+                return;
+            }
+            var night = UnityEngine.Object.FindObjectOfType<TaikoNight.TaikoNightActionRuntime>();
+            if (night != null) {
+                value.completedReps = night.CompletedRepetitions;
+                value.state = TaikoNight.TaikoNightPracticeClock.IsPaused ? "paused" : night.IsRunning ? "training" : night.IsResultVisible ? "resting" : "preparing";
+                return;
+            }
+            var transport = UnityEngine.Object.FindObjectOfType<HipThrustTaikoController>();
+            if (transport != null) {
+                value.completedReps = transport.LiveCompletedRepetitions;
+                value.holdRemaining = transport.LiveHoldRemaining;
+                value.state = transport.IsPaused ? "paused" : transport.IsRunning ? "training" : "preparing";
+                return;
+            }
+            var coach = UnityEngine.Object.FindObjectOfType<SegmentedCoachController>();
+            if (coach != null) {
+                value.completedReps = coach.IsComplete ? value.targetReps : coach.CompletedRepetitions;
+                value.state = coach.IsPaused ? "paused" : coach.IsComplete ? "resting" : coach.HasStarted ? "training" : "preparing";
+            }
+        }
+    }
+}

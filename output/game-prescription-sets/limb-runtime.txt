@@ -1,0 +1,25 @@
+Integrated app + game-only changes. Synthetic model acceptance, real UDP. Natural gameplay at 4x, REAL 30s rests and REAL 10s auto-start. Survey submitted at service boundary; no live doctor server.
+CALIBRATE BirdDog_RingSkinC_Recorded
+PASS disconnect blocked start; recalibrated model resumed
+START 1 BirdDog_RingSkinC_Recorded set=1/2
+REST after set=1 completed=1/2
+PASS explicit skip ended rest; next set still requires normal readiness and 10s preparation
+PASS user-skipped rest=1.005
+START 2 BirdDog_RingSkinC_Recorded set=2/2
+PUBLISH once: birddog planned=2 available=True hold=0
+REST after set=2 completed=2/2
+PASS real rest=29.989
+SURVEY completed; next=DeadBugPractice
+CALIBRATE DeadBug_RingSkinC_Recorded
+START 3 DeadBug_RingSkinC_Recorded set=1/1
+PUBLISH once: deadbug planned=1 available=True hold=0
+REST after set=3 completed=1/1
+PASS real rest=29.993
+SURVEY completed; next=CatCamelPractice
+CALIBRATE LyingCatPractice_TaikoNight
+START 4 LyingCatPractice_TaikoNight set=1/1
+PUBLISH once: lying_cat planned=1 available=True hold=1.5
+REST after set=4 completed=1/1
+PASS real rest=29.989
+SURVEY completed; next=end
+PASS limb prescription: bird-dog, dead-bug, lying-cat; 4 natural sets, explicit rest skip, real rests, single results and feedback

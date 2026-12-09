@@ -32,6 +32,7 @@ public class ScoreDisplayUI : MonoBehaviour
     /// </summary>
     public void ShowScore(float score)
     {
+        if (TrainingActionCatalog.ForGame(gameObject.scene.name) != null) return;
         if (displayCoroutine != null)
         {
             StopCoroutine(displayCoroutine);

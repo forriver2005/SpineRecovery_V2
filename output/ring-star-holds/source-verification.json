@@ -1,0 +1,74 @@
+[
+  {
+    "path": "Assets/Scripts/RhythmMode/RingStarHoldNote.cs",
+    "sha256": "104e0fad55dd9d02b5d2f3983527eb1af2718b3c53fa67d629a01d4e7f165419",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scripts/RhythmMode/RingStarHoldPresentation.cs",
+    "sha256": "eae1c5583b8bf20c7ee24582cd8b2de60df698030d33cb35ac8dd5755eb9e2cc",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scripts/RhythmMode/RhythmPoseJudge.cs",
+    "sha256": "76628ff302ae6cfdefb5c287bd5a13eeac647c0bd0940f091fd4eaed22124f96",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scripts/RhythmMode/RecordedActionHoldScoring.cs",
+    "sha256": "de3b9b00dee83e6cf4771f35c2ba96502a496b891a36af7c85a2c537d83dc6df",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scripts/RhythmMode/RhythmNoteView.cs",
+    "sha256": "75b47e1efdc44ccab4a36d6f6f3d6ac6d01e8bb1b605bb18c45473ed93278da7",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scripts/RhythmMode/GameWorkoutPlan.cs",
+    "sha256": "101ef095afe38f91f96e5041419b8bf9a5fd80c8a8f6984b445ec344b0588266",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scripts/RhythmMode/GameTestMenu.cs",
+    "sha256": "e948a2f970d38166bfaa724474710aca6c1b9d2634ba04bc163da6fbf12d9ea2",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scripts/RhythmMode/HipThrustRingBridgeView.cs",
+    "sha256": "905f8debd23caf4908ec7de5c70333766181dab9e8abb5708fda49f8f551d14c",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scripts/Editor/RingStarHoldGamesBuilder.cs",
+    "sha256": "d25694f916d50009c48bceb19fd72fffb826a7464cad502a5646341aa3773048",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scripts/Editor/RingStarHoldGamesVerification.cs",
+    "sha256": "b5ca4883d6f7903db04960a74f334402384580b3ddfadac282e3309aa3e0021d",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scenes/BirdDog_RingStar_Hold.unity",
+    "sha256": "eb3cc5be88f5abb0880025415d1d39459535d64eb24ee6ef505c8faf251d5dd3",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  },
+  {
+    "path": "Assets/Scenes/DeadBug_RingStar_Hold.unity",
+    "sha256": "835e6fcfcf8bec5908855c6c73c98b498ba1822770e362dbe6ca2f75b536d6ae",
+    "matchesValidatedCopy": true,
+    "comparison": "Normalized line endings and trailing whitespace"
+  }
+]

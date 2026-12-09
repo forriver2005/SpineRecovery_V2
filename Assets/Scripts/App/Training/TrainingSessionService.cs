@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 
 namespace SpineRecovery.App
 {
-    public sealed class TrainingSessionService : MonoBehaviour
+    public sealed partial class TrainingSessionService : MonoBehaviour
     {
         [Serializable]
         private sealed class SavedSession
@@ -102,6 +102,7 @@ namespace SpineRecovery.App
         {
             actionOffset++;
             SpineFlowTrainingSession.AdvanceUnifiedPrescription(actionOffset);
+            PublishCurrentLiveProgress();
             return CurrentStep.sceneName;
         }
 
@@ -136,6 +137,7 @@ namespace SpineRecovery.App
 
         public void ClearCurrentPlan()
         {
+            EndLiveProgress();
             CurrentPlan = null;
             CurrentResult = null;
             actionOffset = 0;
@@ -178,6 +180,7 @@ namespace SpineRecovery.App
             CurrentPlan = plan;
             CurrentResult = null;
             SaveCheckpoint(SpineFlowTrainingSession.CaptureUnifiedResult());
+            BeginLiveProgress();
             TrainingStarted?.Invoke(plan);
             ScreenOrientationService.SetLandscape();
             SceneManager.LoadScene(plan.targetScene, LoadSceneMode.Single);
@@ -199,6 +202,7 @@ namespace SpineRecovery.App
             CurrentResult = null;
             ReplaySessionContext.Clear();
             SaveCheckpoint(SpineFlowTrainingSession.CaptureUnifiedResult());
+            BeginLiveProgress();
             TrainingStarted?.Invoke(plan);
             ScreenOrientationService.SetLandscape();
             SceneManager.LoadScene(plan.targetScene);
@@ -233,6 +237,7 @@ namespace SpineRecovery.App
         {
             if (!IsV2Prescription || !SpineFlowTrainingSession.CurrentPrescriptionGameCompleted || HasNextStepInItem || openingSurvey) return false;
             openingSurvey = true;
+            PublishCurrentLiveProgress();
             SaveCheckpoint(SpineFlowTrainingSession.CaptureUnifiedResult());
             CurrentResult.feedbackPending = true;
             Persist();

@@ -18,6 +18,15 @@ namespace SpineRecovery.App
             var register = AuthButton(card, "还没有账号？立即注册", 388,
                 () => bootstrap.Router.Navigate(AppRoute.Register), false);
             AuthLayout(content, card, loginMessage, login, register, 264);
+            if (NativeMobileService.Available)
+            {
+                var pair = AuthButton(card, "扫码绑定医生端 / 更换工作站", 454, NativeMobileService.OpenWorkstationScanner, false);
+                var layout = content.GetComponent<AuthMessageLayout>();
+                layout.Tertiary = (RectTransform)pair.transform;
+                var binding = card.gameObject.AddComponent<WorkstationPairingControls>();
+                binding.Primary = login; binding.Secondary = register;
+                binding.Status = AuthText(card, "", 24, 96, 302, 24, 12, false, QuestionnaireUi.Muted);
+            }
             return panel;
         }
 
@@ -141,7 +150,7 @@ namespace SpineRecovery.App
     // error. Grow the card and scroll content instead of drawing over actions.
     internal sealed class AuthMessageLayout : MonoBehaviour
     {
-        internal RectTransform Card, Primary, Secondary;
+        internal RectTransform Card, Primary, Secondary, Tertiary;
         internal Text Message;
         internal float MessageTop;
         private void LateUpdate() => Apply();
@@ -153,8 +162,28 @@ namespace SpineRecovery.App
             Primary.anchoredPosition = new Vector2(24, -(MessageTop + height + 20));
             Secondary.anchoredPosition = new Vector2(24, -(MessageTop + height + 86));
             float cardHeight = MessageTop + height + 158;
+            if (Tertiary != null)
+            {
+                Tertiary.anchoredPosition = new Vector2(24, -(MessageTop + height + 152));
+                cardHeight += 66;
+            }
             Card.sizeDelta = new Vector2(350, cardHeight);
             ((RectTransform)transform).sizeDelta = new Vector2(0, 198 + cardHeight + 28);
+        }
+    }
+
+    internal sealed class WorkstationPairingControls : MonoBehaviour
+    {
+        internal Button Primary, Secondary;
+        internal Text Status;
+        private float next;
+        private void Update()
+        {
+            if (Time.unscaledTime < next) return;
+            next = Time.unscaledTime + 1;
+            bool bound = NativeMobileService.Call<bool>("workstationBound");
+            Primary.interactable = Secondary.interactable = bound;
+            Status.text = NativeMobileService.Call<string>("workstationName");
         }
     }
 

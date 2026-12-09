@@ -1,0 +1,14 @@
+Original delivery art; real game clocks/UI; synthetic separate patient skeleton. No wearable validation.
+PASS BirdDog 2x20s: paired spawning/alternation, exact length, timed removal, final=100.
+PASS BirdDog 2x45s: paired spawning/alternation, exact length, timed removal, final=100.
+PASS BirdDog 2x30s: paired spawning/alternation, exact length, timed removal, final=100.
+PASS BirdDog 5x2s: paired spawning/alternation, exact length, timed removal, final=100.
+PASS independent HIT / fail / lost signal / recovery / pause / end, no stale particles or glow.
+PASS BirdDog: no-input gate, real start/countdown, pause, natural settlement, export, return and cancel.
+PASS DeadBug 2x20s: paired spawning/alternation, exact length, timed removal, final=100.
+PASS DeadBug 2x45s: paired spawning/alternation, exact length, timed removal, final=100.
+PASS DeadBug 2x30s: paired spawning/alternation, exact length, timed removal, final=100.
+PASS DeadBug 5x2s: paired spawning/alternation, exact length, timed removal, final=100.
+PASS independent HIT / fail / lost signal / recovery / pause / end, no stale particles or glow.
+PASS DeadBug: no-input gate, real start/countdown, pause, natural settlement, export, return and cancel.
+PASS BOTH STAR HOLD GAMES checks=146462

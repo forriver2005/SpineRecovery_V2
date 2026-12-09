@@ -478,6 +478,8 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                         (frameSessionId == previousSessionId && !state.preparing))
                         continue;
 
+                    FiveImuCalibrationSync.Observe(frame);
+
                     if (!guided && (frame.controlMessage ?? "").Contains("start pose fit ("))
                         lastFitMessage = FormatFitReport(frame.controlMessage);
                     if (!guided)

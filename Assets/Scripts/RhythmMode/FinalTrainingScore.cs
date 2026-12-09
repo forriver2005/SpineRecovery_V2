@@ -5,7 +5,7 @@ using UnityEngine;
 /// <summary>Settlement only. Consumes existing action scores/validity, never controls a scorer, HIT or a coach.</summary>
 public sealed class FinalTrainingScore
 {
-    public const string Version = "phase-80-5-15_hold-ratio_v2";
+    public const string Version = "hit-consistent_hold-ratio_v3";
     public const float MinimumCoverage = .95f;
     public enum Mode { Repetition, TimedHold }
     public enum Part { Target, Lift, Lower, Return }
@@ -49,9 +49,20 @@ public sealed class FinalTrainingScore
     public Mode Kind { get; private set; }
     public Attempt[] Attempts { get; private set; }=Array.Empty<Attempt>();
     public bool Finished { get; private set; }
+    public int MeasuredSamples { get; private set; }
     public event Action<FinalTrainingScore> Settled;
+    public int ExpectedHits { get; private set; }
+    public int JudgedHits { get; private set; }
+    public int SuccessfulHits { get; private set; }
+    public bool AllJudgementsHit => ExpectedHits>0 && JudgedHits==ExpectedHits && SuccessfulHits==ExpectedHits;
+    public void ExpectHits(int count) { ExpectedHits=Math.Max(0,count); JudgedHits=SuccessfulHits=0; }
+    public void RecordHit(bool hit)
+    {
+        if(Finished||ExpectedHits==0||JudgedHits>=ExpectedHits)return;
+        JudgedHits++; if(hit)SuccessfulHits++;
+    }
     public int Planned => Attempts.Length;
-    public int Complete { get {int n=0;foreach(var a in Attempts)if(a.Complete)n++;return n;} }
+    public int Complete { get {if(AllJudgementsHit)return Planned;int n=0;foreach(var a in Attempts)if(a.Complete)n++;return n;} }
     public int ContinuousCompleted { get {int n=0;foreach(var a in Attempts)if(a.ContinuousMet)n++;return n;} }
     public double Expected => Sum(a=>Kind==Mode.TimedHold?a.plan.target:a.plan.duration);
     public double Tracked => Sum(a=>a.tracked);
@@ -64,7 +75,7 @@ public sealed class FinalTrainingScore
     {
         get
         {
-            if(Kind==Mode.TimedHold)return true;
+            if(Kind==Mode.TimedHold||AllJudgementsHit)return true;
             foreach(var a in Attempts)
                 foreach(int i in new[]{0,3})
                     if(a.parts[i].expected<=0||a.parts[i].tracked+1e-5<a.parts[i].expected*.8)return false;
@@ -74,12 +85,12 @@ public sealed class FinalTrainingScore
     public float TargetQuality => Mean(a=>a.HasMovement?a.Target:0);
     public float ProcessQuality => Mean(a=>a.HasMovement?a.Process:0);
     public float ReturnQuality => Mean(a=>a.HasMovement?a.Return:0);
-    public float ExactScore => Kind==Mode.TimedHold ? TargetHold>0?Mathf.Clamp((float)(100*ValidHold/TargetHold),0,100):0 : Mean(a=>a.Score);
+    public float ExactScore => Kind==Mode.TimedHold ? TargetHold>0?Mathf.Clamp((float)(100*ValidHold/TargetHold),0,100):0 : AllJudgementsHit ? Mathf.Max(95f,Mean(a=>a.Score)) : Mean(a=>a.Score);
     public int Score => Mathf.RoundToInt(ExactScore);
     public float UpperBound => Kind==Mode.TimedHold&&TargetHold>0?Mathf.Clamp((float)(100*(ValidHold+Math.Max(0,Expected-Tracked))/TargetHold),0,100):100;
     public void Reset(Mode mode,Plan[] plans)
     {
-        Kind=mode;Finished=false;Attempts=new Attempt[plans.Length];
+        Kind=mode;Finished=false;MeasuredSamples=0;ExpectHits(0);Attempts=new Attempt[plans.Length];
         for(int i=0;i<plans.Length;i++)
         {
             var p=plans[i];if(!Finite(p.duration)||p.duration<=0||p.target<0||p.lift<0||p.lower<0)throw new ArgumentException("Invalid settlement plan");
@@ -98,7 +109,7 @@ public sealed class FinalTrainingScore
     {
         if(Finished||index<0||index>=Planned||!Finite(seconds)||seconds<=0)return;
         var a=Attempts[index];double limit=Kind==Mode.TimedHold?a.plan.target:a.plan.duration;
-        double dt=Math.Min(seconds,Math.Max(0,limit-a.observed));a.observed+=dt;if(tracked)a.tracked+=dt;
+        double dt=Math.Min(seconds,Math.Max(0,limit-a.observed));a.observed+=dt;if(tracked){a.tracked+=dt;if(dt>0)MeasuredSamples++;}
     }
     public void ObservePart(int index,Part part,double seconds,bool tracked,float quality)
     {
@@ -146,6 +157,33 @@ public sealed class FinalTrainingScore
         var a=Attempts[index];
         if(!tracked||!qualified){a.continuous=0;return;}
         double dt=Math.Min(seconds,Math.Max(0,a.plan.target-a.hold));a.hold+=dt;a.continuous+=dt;a.longest=Math.Max(a.longest,a.continuous);
+    }
+    // Copy completed evidence before a scene collector resets for its next set.
+    public FinalTrainingScore Snapshot()
+    {
+        var copy = new FinalTrainingScore();
+        copy.Reset(Kind, Array.ConvertAll(Attempts, a => new Plan(a.plan.duration, a.plan.target, a.plan.lift, a.plan.lower, a.plan.endpoint)));
+        for (int i = 0; i < Planned; i++)
+        {
+            var a = Attempts[i]; var b = copy.Attempts[i];
+            b.observed=a.observed; b.tracked=a.tracked; b.hold=a.hold; b.continuous=a.continuous;
+            b.longest=a.longest; b.previousHoldCounter=a.previousHoldCounter; b.counterInitialized=a.counterInitialized;
+            b.startedLow=a.startedLow; b.targetReached=a.targetReached; b.returned=a.returned;
+            b.minimum=a.minimum; b.maximum=a.maximum;
+            for(int j=0;j<4;j++) b.parts[j].Assign(a.parts[j].expected,a.parts[j].measured,a.parts[j].tracked,a.parts[j].integral);
+        }
+        copy.MeasuredSamples=MeasuredSamples; copy.Finished=Finished;
+        copy.ExpectedHits=ExpectedHits;copy.JudgedHits=JudgedHits;copy.SuccessfulHits=SuccessfulHits;
+        return copy;
+    }
+    internal void Combine(IReadOnlyList<FinalTrainingScore> completed, FinalTrainingScore current)
+    {
+        if (Finished) return;
+        var attempts = new List<Attempt>(); int samples = 0;
+        ExpectedHits=JudgedHits=SuccessfulHits=0;
+        foreach(var score in completed) { Kind=score.Kind; attempts.AddRange(score.Attempts); samples+=score.MeasuredSamples; ExpectedHits+=score.ExpectedHits;JudgedHits+=score.JudgedHits;SuccessfulHits+=score.SuccessfulHits; }
+        if(current!=null) { Kind=current.Kind; attempts.AddRange(current.Attempts); samples+=current.MeasuredSamples;ExpectedHits+=current.ExpectedHits;JudgedHits+=current.JudgedHits;SuccessfulHits+=current.SuccessfulHits; }
+        Attempts=attempts.ToArray(); MeasuredSamples=samples;
     }
     public void BreakContinuity(){foreach(var a in Attempts){a.continuous=0;foreach(var b in a.parts)b.filter.Clear();}}
     public void Finish(){if(Finished)return;Finished=true;Settled?.Invoke(this);}

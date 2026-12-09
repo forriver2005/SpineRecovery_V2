@@ -31,7 +31,7 @@ public sealed class HipThrustPrescriptionDose : MonoBehaviour
         if(previewPrescription!=null && SetPrescriptionJson(previewPrescription.text,0,out _)) IsPreview=true;
         if (SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true)
         {
-            var volume = SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1);
+            var volume = PrescriptionGameSets.GameVolume(1, 1);
             SetDose(volume.sets, volume.repetitionsPerSet,
                 preserveRecordedTiming ? 0 : SpineFlowTrainingSession.PlannedPrescriptionGameHoldSeconds, out _);
         }

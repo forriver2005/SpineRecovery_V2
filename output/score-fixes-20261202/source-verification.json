@@ -1,0 +1,67 @@
+[
+  {
+    "file": "Assets/Scripts/SpineFlowTrainingSession.cs",
+    "sha256": "9D40C8233FEC1EF04A2596A50FEA8B7FCA425E720EC14DD31E2B4123A9274AF8",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Scripts/RhythmMode/FinalTrainingScore.cs",
+    "sha256": "90F4214B982688AFD18CFF31A2D3F3CAE8D4691CC43C6F999444B6068A6D0243",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Scripts/RhythmMode/FinalTrainingResult.cs",
+    "sha256": "18EBF12947B0C9A473AF9EDCF1DDDED60FE37908AD81703F940B50EBC72A1B10",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Scripts/RhythmMode/GameWorkoutScene.cs",
+    "sha256": "CB2FFB1EEDEAE998BEEC900A410EAB83D1F1FB0AA0327C58B333BD0B940ABB68",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Scripts/RhythmMode/TrainingResultPanel.cs",
+    "sha256": "51A1E760FB15E5036B017BA6DE4B9172BBE055C67F670BA87162B6F876E191FC",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Scripts/RhythmMode/SideBridgeHoldRule.cs",
+    "sha256": "89EF5563FA45DDCCCFA67ADD378B7B89036C5EE494872D7CC7E2802554F1A70C",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Scripts/RhythmMode/SideBridgePoseScoring.cs",
+    "sha256": "CB48AA5A51672CC2D2884A7BF8E6033898AB52187D123341506F515E86214B86",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Scripts/Editor/RecordedCoachMotionImporter.cs",
+    "sha256": "475891920BDA1EE4C907DEA01AD9F71A5CA884668F0ABE8A08EB996446BF0896",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Scripts/Editor/SideBridgeRightGameBuilder.cs",
+    "sha256": "69FC1F735494E01231A311E9A6524F74EAE4832BFED2080728C8D1CBCEA6ACC6",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Scripts/Editor/SideBridgeScoringVerification.cs",
+    "sha256": "847CF1E582ADFB5058C7031E6541EDE7FD1AAA57CBBB3BE4CD60D878B7BBB0E8",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Scripts/Editor/ScoreDeliveryVerification.cs",
+    "sha256": "0E2A40A191B609B483B71BDDD74CCF1479C4DA0D3E9E850F5DA18EA59ACB0542",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Movements/RecordedSideBridge/SideBridgeRightTimeline.asset",
+    "sha256": "2CE08ACB61612177A71838B0C1344EA835E240C9F36532C8D686B17995BB2D49",
+    "matchesTestedSourceIgnoringWhitespace": true
+  },
+  {
+    "file": "Assets/Movements/RecordedSideBridge/SideBridgeRight_Wrap.anim",
+    "sha256": "8C3379530D22BEC0D1FC1F187ADFC1C2A429D3F97ADBA7841716C120EB0EE8AD",
+    "matchesTestedSourceIgnoringWhitespace": true
+  }
+]

@@ -30,6 +30,11 @@ public sealed class GameWorkoutSession : MonoBehaviour
     private Coroutine transition;
     private bool awaitingCompletion;
     private bool startingSet;
+    private bool skipRestRequested;
+    public void SkipRest()
+    {
+        if (IsRunning && RestSecondsRemaining > 0) skipRestRequested = true;
+    }
     private float restSecondsBeforeNextSet = 3f;
     private bool useRecordedCoachAnimations;
     private string hipThrustSceneOverride;
@@ -143,12 +148,14 @@ public sealed class GameWorkoutSession : MonoBehaviour
     {
         if (restSecondsBeforeNextSet >= 30f)
         {
-            for (int remaining = Mathf.CeilToInt(restSecondsBeforeNextSet); remaining > 0; remaining--)
+            skipRestRequested = false;
+            for (int remaining = Mathf.CeilToInt(restSecondsBeforeNextSet); remaining > 0 && !skipRestRequested; remaining--)
             {
                 RestSecondsRemaining = remaining;
                 Status = $"组间休息 · {remaining} 秒";
                 Changed?.Invoke();
-                yield return new WaitForSecondsRealtime(1f);
+                double secondEnds = Time.realtimeSinceStartupAsDouble + 1;
+                while (!skipRestRequested && Time.realtimeSinceStartupAsDouble < secondEnds) yield return null;
             }
             RestSecondsRemaining = 0;
             Changed?.Invoke();

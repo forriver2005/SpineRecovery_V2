@@ -1,0 +1,21 @@
+Synthetic settlement evidence; real scene bindings and production serialization. No network send.
+PASS cancel, replay/reset, duplicate finish, unavailable=null, measured zero, preview and immutable snapshots.
+PASS BirdDog_RingSkinC_Recorded: UI=95, game/action export=95, V2 mode=95, old callback ignored.
+PASS BirdDog_RingBridge_Hold30: UI=90, game/action export=90, V2 mode=90, old callback ignored.
+PASS DeadBug_RingSkinC_Recorded: UI=95, game/action export=95, V2 mode=95, old callback ignored.
+PASS DeadBug_RingBridge_Hold30: UI=90, game/action export=90, V2 mode=90, old callback ignored.
+PASS HipThrust_RingBridge_NewScoring: UI=95, game/action export=95, V2 mode=95, old callback ignored.
+PASS HipThrust_RingBridge_Hold30: UI=90, game/action export=90, V2 mode=90, old callback ignored.
+PASS SideBridge_RingBridge_Dynamic: UI=95, game/action export=95, V2 mode=95, old callback ignored.
+PASS SideBridge_RingBridge_Hold30: UI=90, game/action export=90, V2 mode=90, old callback ignored.
+PASS SideBridgeRight_RingBridge_Dynamic: UI=95, game/action export=95, V2 mode=95, old callback ignored.
+PASS SideBridgeRight_RingBridge_Hold30: UI=90, game/action export=90, V2 mode=90, old callback ignored.
+PASS CrunchPractice_TaikoNight: UI=95, game/action export=95, V2 mode=95, old callback ignored.
+PASS Crunch_RingBridge_Hold30: UI=90, game/action export=90, V2 mode=90, old callback ignored.
+PASS LyingCatPractice_TaikoNight: UI=95, game/action export=95, V2 mode=95, old callback ignored.
+PASS LyingCat_RingBridge_Hold30: UI=90, game/action export=90, V2 mode=90, old callback ignored.
+PASS HipThrust_TaikoNight_Dynamic: UI=95, game/action export=95, V2 mode=95, old callback ignored.
+PASS BridgeWave_StandardFollow: UI=95, game/action export=95, V2 mode=95, old callback ignored.
+PASS BirdDog_RingStar_Hold: UI=90, game/action export=90, V2 mode=90, old callback ignored.
+PASS DeadBug_RingStar_Hold: UI=90, game/action export=90, V2 mode=90, old callback ignored.
+PASS all 18 scene bindings and lifecycle cases; checks=168

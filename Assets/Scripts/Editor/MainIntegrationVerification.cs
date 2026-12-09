@@ -118,7 +118,9 @@ public static class MainIntegrationVerification
     private static void VerifyFullCatalog()
     {
         var packaged = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => Path.GetFileNameWithoutExtension(s.path)).ToArray();
-        Check(TrainingActionCatalog.Entries.Length == 16, "Full library has sixteen game routes");
+        var modelAction=typeof(GameWorkoutScene).Assembly.GetType("FiveImuVmcSession").GetMethod("ActionForScene",
+            System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+        Check(TrainingActionCatalog.Entries.Length == 18, "Full library has eighteen game routes");
         foreach(var entry in TrainingActionCatalog.Entries)
         {
             Check(packaged.Contains(entry.Coach) && packaged.Contains(entry.Game), "Coach/game packaged: " + entry.Key);
@@ -127,6 +129,9 @@ public static class MainIntegrationVerification
             Check(CoachModeNavigation.TryGetCoachSceneForGame(entry.Game, out string coach) && coach == entry.Coach,
                 "Game tutorial returns to correct coach: " + entry.Key);
             Check(CoachModeNavigation.IsSupportedCoachScene(entry.Coach), "Coach can return to game: " + entry.Key);
+            var gameAction=(string)modelAction.Invoke(null,new object[]{entry.Game});
+            Check(gameAction!=null&&gameAction==(string)modelAction.Invoke(null,new object[]{entry.Coach}),
+                "Game shares its coach's five-IMU action: " + entry.Key);
         }
         var host = new GameObject("Scorer hold verification");
         try

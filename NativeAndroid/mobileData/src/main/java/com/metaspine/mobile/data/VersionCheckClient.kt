@@ -10,7 +10,7 @@ object SpineFlowServerConfig {
     var baseUrlOverride: String? = null
 
     val BASE_URL: String
-        get() = ServerOriginPolicy.normalize(
+        get() = LocalServerDiscovery.binding?.origin ?: ServerOriginPolicy.normalize(
             baseUrlOverride?.takeIf { it.isNotBlank() } ?: BuildConfig.SERVER_BASE_URL,
             BuildConfig.SERVER_BASE_URL,
             BuildConfig.DEBUG

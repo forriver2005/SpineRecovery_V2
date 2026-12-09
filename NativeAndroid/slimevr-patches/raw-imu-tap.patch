@@ -1,0 +1,62 @@
+diff --git a/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/Tracker.kt b/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/Tracker.kt
+index 61186d1..e489582 100644
+--- a/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/Tracker.kt
++++ b/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/Tracker.kt
+@@ -180,7 +180,11 @@ class Tracker @JvmOverloads constructor(
+ 		}
+ 	}
+ 
+-	var trackerPosition: TrackerPosition? by Delegates.observable(trackerPosition) { _, old, new ->
++	var trackerPosition: TrackerPosition?
++		get() = FixedImuPolicy.position(this, storedPosition)
++		set(value) { storedPosition = FixedImuPolicy.position(this, value) }
++
++	private var storedPosition: TrackerPosition? by Delegates.observable(trackerPosition) { _, old, new ->
+ 		if (old == new) return@observable
+ 
+ 		if (allowReset && !needReset) {
+diff --git a/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/udp/TrackersUDPServer.kt b/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/udp/TrackersUDPServer.kt
+index 09f6f84..1939ed3 100644
+--- a/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/udp/TrackersUDPServer.kt
++++ b/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/udp/TrackersUDPServer.kt
+@@ -67,6 +67,7 @@ class TrackersUDPServer(private val port: Int, name: String, private val tracker
+ 	private var lastKeepup = System.currentTimeMillis()
+ 
+ 	private fun setUpNewConnection(handshakePacket: DatagramPacket, handshake: UDPPacket3Handshake) {
++		if (!FixedImuPolicy.accepts(handshake.macString)) return
+ 		LogManager.info("[TrackerServer] Handshake received from ${handshakePacket.address}:${handshakePacket.port}")
+ 		val addr = handshakePacket.address
+ 		val socketAddr = handshakePacket.socketAddress
+@@ -327,9 +328,10 @@ class TrackersUDPServer(private val port: Int, name: String, private val tracker
+ 					bb.limit(received.length)
+ 					bb.rewind()
+ 					val connection = synchronized(connections) { connectionsByAddress[received.socketAddress] }
+-					parser.parse(bb, connection)
+-						.filterNotNull()
+-						.forEach { processPacket(received, it, connection) }
++					val packets = parser.parse(bb, connection).filterNotNull()
++					packets.forEach { processPacket(received, it, connection) }
++					// Read the same adjusted rotation as SolarXR, after dataTick.
++					try { LiveImuTap.record(packets, connection) } catch (_: Exception) {}
+ 
+ 					queues.forEach { (t, p) ->
+ 						val q = p.firstOrNull() ?: return@forEach
+@@ -355,6 +357,10 @@ class TrackersUDPServer(private val port: Int, name: String, private val tracker
+ 					lastKeepup = System.currentTimeMillis()
+ 					synchronized(connections) {
+ 						for (conn in connections) {
++							if (!FixedImuPolicy.accepts(conn.hardwareIdentifier)) {
++								conn.trackers.values.forEach { it.status = TrackerStatus.DISCONNECTED }
++								continue
++							}
+ 							bb.limit(bb.capacity())
+ 							bb.rewind()
+ 							parser.write(bb, conn, UDPPacket1Heartbeat)
+@@ -430,6 +436,7 @@ class TrackersUDPServer(private val port: Int, name: String, private val tracker
+ 	}
+ 
+ 	private fun processPacket(received: DatagramPacket, packet: UDPPacket, connection: UDPDevice?) {
++		if (packet !is UDPPacket3Handshake && connection != null && !FixedImuPolicy.accepts(connection.hardwareIdentifier)) return
+ 		when (packet) {
+ 			is UDPPacket0Heartbeat, is UDPPacket1Heartbeat, is UDPPacket25SetConfigFlag -> {}
+ 

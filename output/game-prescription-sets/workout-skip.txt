@@ -1,0 +1,3 @@
+Standalone workout, natural game completion, explicit skip through result button. Synthetic model acceptance.
+PASS skip rest through actual button, second set starts once after normal readiness
+PASS both sets naturally completed; standalone workout still works

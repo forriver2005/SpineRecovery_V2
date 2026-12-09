@@ -34,7 +34,7 @@ namespace BridgeWave
         bool Prescribed => SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true;
         public int CompletedRepetitions => Session.Finished ? Session.Repetitions :
             game.standardTrack.Completed(Session.Elapsed, Session.Repetitions);
-        public bool CanStart => State == RunState.Ready && (skipCalibrationForFlowTest || ReadyForTraining) &&
+        public bool CanStart => (workout?.PrescriptionSets == null || workout.PrescriptionSets.CanStart) && State == RunState.Ready && (skipCalibrationForFlowTest || ReadyForTraining) &&
             (workout != null ? workout.FiveImuReady : FiveImuVmcSession.IsReady(gameObject.scene)) &&
             (!Prescribed || (!skipCalibrationForFlowTest &&
                 SpineRecovery.App.AppBootstrap.Instance.Training.AllowsPrescriptionGame(gameObject.scene.name))) &&
@@ -94,7 +94,7 @@ namespace BridgeWave
             if (Prescribed)
             {
                 skipCalibrationForFlowTest = false;
-                game.totalCount = SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 4).TotalRepetitions;
+                game.totalCount = PrescriptionGameSets.GameVolume(1, 4).TotalRepetitions;
             }
         }
         public void Begin()
@@ -174,12 +174,12 @@ namespace BridgeWave
             finishPanel.SetActive(false);
             if(State == RunState.Finished) ResultPanel.Show("臀桥",FinalScore,IsFlowTest);
             else ResultPanel.Hide();
-            calibrationButton.gameObject.SetActive(!IsFlowTest);
+            calibrationButton.gameObject.SetActive(!IsFlowTest && !input.UsesFiveImu);
             calibrationStatus.gameObject.SetActive(!IsFlowTest);
             coachPreview.SetTrainingVisible(!ready && State != RunState.Finished);
             calibrationButton.interactable = ready && input.Fresh && !input.Calibrating;
             calibrationLabel.text = input.Calibrating ? "正在校准…" : input.Calibrated ? "重新躺姿校准" : "躺姿校准";
-            startLabel.text = IsFlowTest ? "开始游戏" : !input.Fresh ? "请先连接传感器" : !input.Calibrated ? "请先完成躺姿校准" : "开始游戏";
+            startLabel.text = IsFlowTest ? "开始游戏" : !input.Fresh ? "请先连接传感器" : !input.Calibrated ? (input.UsesFiveImu ? "请先完成 5IMU 校准" : "请先完成躺姿校准") : "开始游戏";
             startButton.interactable = CanStart;
             pauseButton.interactable = State == RunState.Countdown || State == RunState.Playing || State == RunState.Paused;
             pauseLabel.text = State == RunState.Paused ? "▶" : "Ⅱ";

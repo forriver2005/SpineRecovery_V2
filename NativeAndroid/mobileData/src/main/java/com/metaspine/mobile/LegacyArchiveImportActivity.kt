@@ -18,6 +18,7 @@ class LegacyArchiveImportActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         accountId = intent.getStringExtra("accountId").orEmpty()
         if (savedInstanceState == null) startActivityForResult(
             Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")

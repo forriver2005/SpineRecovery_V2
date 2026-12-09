@@ -35,8 +35,26 @@ public sealed class MobileDisplayModeBootstrap : MonoBehaviour
         ApplyPolicy(scene);
     }
 
+    private void OnApplicationPause(bool paused)
+    {
+        if (!paused) KeepScreenAwake();
+    }
+
+    private void OnApplicationFocus(bool focused)
+    {
+        if (focused) KeepScreenAwake();
+    }
+
+    private static void KeepScreenAwake()
+    {
+        // Sensor-driven training does not generate touch activity. Apply this
+        // to the whole foreground app, including coaching and questionnaires.
+        Screen.sleepTimeout = SleepTimeout.NeverSleep;
+    }
+
     private void ApplyPolicy(Scene scene)
     {
+        KeepScreenAwake();
         if (scene.name == "AppShell")
         {
             SpineRecovery.App.ScreenOrientationService.SetPortrait();

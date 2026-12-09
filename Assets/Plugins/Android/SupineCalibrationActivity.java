@@ -30,12 +30,12 @@ public final class SupineCalibrationActivity extends Activity {
     private static final String TAG = "SupineCalibrationUI";
     private static final int INK = 0xff1a1f2e, MUTED = 0xff6b758a, BLUE = 0xff38bdf8;
     private static final String A = "仰卧，面朝天花板。双腿伸直平行，双臂自然放在身体两侧。";
-    private static final String B = "屈髋屈膝，双臂伸直指向天花板。按侧视图倾起躯干，让腰部传感器随躯干一起转动。";
+    private static final String B = "弯起双腿，双臂伸直指向天花板。像图里这样，稍微抬起上身，让腰部也跟着动。";
     private static String owner = "", outcome = "";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String attempt, coreId = "", phase = "", lastVoice = "";
     private boolean confirmed, heightApplied;
-    private long opened, captureSince;
+    private long opened, captureAt;
     private long requestedAt;
     private TextView heading, guide, message;
     private Button primary, retry, viewMode;
@@ -141,7 +141,10 @@ public final class SupineCalibrationActivity extends Activity {
         if (!next.equals(phase)) {
             phase = next;
             Log.i(TAG, attempt + " " + coreId + " " + phase);
-            if (sampling) { captureSince = SystemClock.elapsedRealtime(); stopVoice(); }
+            if (sampling) {
+                captureAt = SystemClock.elapsedRealtime() + state.optLong("remainingMs");
+                stopVoice();
+            }
         }
         if ("CANCELLED".equals(next) || "INVALID".equals(next)) {
             showFailure(error.isEmpty() ? "设备状态已变更，请重新校准。" : error, null);
@@ -159,16 +162,16 @@ public final class SupineCalibrationActivity extends Activity {
         }
         String clip = preview ? "verify" : atB ? "b" : "a";
         if (!clip.equals(lastVoice)) { lastVoice = clip; playVoice(); }
-        String hint = sampling ? "请保持姿势　" + Math.max(1, 2 - (SystemClock.elapsedRealtime()-captureSince)/1000)
+        String hint = sampling ? "准备采集　" + Math.max(1, (captureAt - SystemClock.elapsedRealtime() + 999) / 1000)
             : preview ? diagram.showsFullSkeleton() ? "SlimeVR 骨架估计 · 蓝色为左侧，橙色为右侧。"
                 : "腕部和小腿方向取自追踪器，蓝左橙右。中央深线为腰部方向，浅线连接未测关节。"
-            : "姿势摆好后，保持静止约 2 秒。";
+            : "摆好姿势后，点击下方的采集按钮。";
         if ("WAIT_A".equals(next) && error.contains("未连接")) error = "上次检测：" + error + "。连接后可重新采集。";
         message.setText(error.isEmpty() ? hint : error);
         message.setTextColor(error.isEmpty() ? MUTED : 0xffad2727);
         primary.setEnabled(selectable || preview);
         primary.setAlpha(primary.isEnabled() ? 1f : .55f);
-        primary.setText(preview ? "确认完成" : sampling ? "正在采集" : atB ? "采集第二个姿势" : "采集第一个姿势");
+        primary.setText(preview ? "确认完成" : sampling ? "准备采集" : atB ? "采集第二个姿势" : "采集第一个姿势");
         retry.setVisibility(preview ? View.VISIBLE : View.GONE);
     }
 

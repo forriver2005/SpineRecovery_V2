@@ -951,7 +951,7 @@ namespace SpineRecovery.App
             QuestionnaireUi.Label(steps, "校准步骤", 20, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 20f, 18f, 310f, 34f);
             AddCalibrationStep(steps, 1, "连接并佩戴追踪器", "更换设备时先重新匹配传感器", 72f);
-            AddCalibrationStep(steps, 2, "完成两步卧姿校准", "按图示摆好姿势，保持静止", 151f);
+            AddCalibrationStep(steps, 2, "完成两步卧姿校准", "按图示摆好姿势，依次采集", 151f);
             AddCalibrationStep(steps, 3, "预览并确认", "检查动作方向后，确认返回", 230f);
 
             RectTransform footer = QuestionnaireUi.Footer(root, 152f);

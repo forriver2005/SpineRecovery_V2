@@ -1,5 +1,7 @@
 # SlimeVR 双卧姿校准实施与验收方案
 
+> 此文档记录初版设计。当前版本遵循原生 Full/Mount 的倒计时和单帧读取方式，已取消额外的姿势与稳定性限制。实现见[当前校准说明](../NativeAndroid/slimevr-patches/README.md)。
+
 面向下一次开发对话。方案基于 2026-12-09 的 SpineRecovery_V2 `5IMU@481688bf`、随包 Android 插件和 SpineFlowMobile 的 SlimeVR 源码。交付目标是让佩戴五台 IMU 的用户在**正式训练前和处方动作之间**都能打开同一个双卧姿校准页面。两个入口共用原生 **Full Reset + Mounting Reset**，成功后新的参考立即作用于 SlimeVR 和 SolarXR。训练前回准备页，动作间按原处方继续到下一项。
 
 ## 一、确定用户要做的两个姿势

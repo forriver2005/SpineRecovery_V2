@@ -23,10 +23,10 @@ Copy-Item $coreJar "$unityRepo\Assets\Plugins\Android\slimevr-core.jar"
 Get-FileHash $coreJar
 ```
 
-本次交付的 JAR SHA-256 为 `f07e1b9467f100e60aff3f80791640eb23be7934a23d5d6b5f7e4c152579cf7e`。在本机命令中另外指定了 `--offline --no-configuration-cache -I D:/Code/SpineRecovery_V2/.codex/supine-acceptance/junit-cache.gradle`，从 Maven Central 的本地镜像解析 JUnit 测试依赖。运行了 72 项测试，其中原生 Mounting 65 项、Skeleton Reset 3 项、固定绑定 1 项、站姿基准 1 项、卧姿动态对照与失败重试 2 项。每次构建的 JUnit XML 在 `third_party/slimevr/server/core/build/test-results/test/`。
+当前 JAR SHA-256 为 `3df0d057dd6c45da36ffbe1800ce3804bd3f7a9558ccbe4fe1e5e6315e3b20ef`。本机另外指定了 `--offline --no-configuration-cache -I D:/Code/SpineRecovery_V2/.codex/supine-acceptance/junit-cache.gradle`，从本地镜像解析 JUnit 测试依赖。73 项测试通过，包含原生 Mounting、Skeleton Reset、固定绑定、站姿基准和卧姿对照。JUnit XML 在 `third_party/slimevr/server/core/build/test-results/test/`。
 
 ## 接口与参考系
 
-`dev.slimevr.tracking.trackers.SupineCalibration` 提供 Java 静态方法 `start()`、`capture(id, "A"|"B")`、`status(id)`、`cancel(id)` 及 `isValid()`。原生 Activity 只向当前 VRServer 的队列发送命令。每段采集为 2 秒，每路至少 10 个实际姿态包，间隔最多 250 毫秒，静止偏差最多 6°。B 缺少有向倾转、移动、断流及改绑均带回对应部位或原因。仅当五套候选都通过才发布，B 失败可重试，A/B 期间不会修改上次的参考。
+`dev.slimevr.tracking.trackers.SupineCalibration` 提供 Java 静态方法 `start()`、`capture(id, "A"|"B")`、`status(id)`、`cancel(id)` 及 `isValid()`。原生 Activity 向当前 VRServer 的队列发送命令。A、B 分别沿用 SlimeVR 的 `fullResetDelay`、`mountingResetDelay`，默认各 3 秒，可设为 0。倒计时仅留给用户摆姿势，到点各读取一次五台设备的 `getRawRotation()`。两次姿态的相对转轴在水平面没有方向时，该路航向变换取单位旋转，仍执行原生求解。此时无法从两帧独立测出该路航向。两次采集应使用同一组设备和绑定。
 
 `TrackerResetsHandler.solveFull` 和 `solveMounting` 同时用于标准重置和虚拟立姿采样。独立真实 Y 轴偏航先由两姿势的有向转轴校正，虚拟立姿明确使用 FORWARD。参考输出乘回病房训练坐标，调试用零参考输出对物理坐标共轭，在 A 仍为单位旋转。UDP 原始数据和世界线加速度沿原数据链输出。标准 Full 或 Clear、设备变化和服务重启使这组参考失效。普通 Yaw 在真实重力轴上更新，随后切到标准 Mounting 需先做标准 Full。标准安装参数照常写入原持久化配置，卧姿参考只存于当前服务内。

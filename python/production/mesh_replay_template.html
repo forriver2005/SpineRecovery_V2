@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SMPL surface comparison</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #101318; color: #e9edf2; font: 14px system-ui, sans-serif; }
+header { padding: 12px 16px; border-bottom: 1px solid #2b313b; }
+h1 { margin: 0 0 4px; font-size: 16px; }
+.muted { color: #9ca8b8; font-size: 12px; }
+main { height: calc(100vh - 73px); display: grid; grid-template-columns: minmax(0, 1fr) 290px; }
+.stage { position: relative; min-width: 0; background: #171b22; }
+.labels { position: absolute; top: 0; left: 0; right: 0; z-index: 1; display: flex; pointer-events: none; }
+.labels span { width: 50%; padding: 12px 16px; background: #101318bb; font-weight: 600; }
+.labels span + span { border-left: 1px solid #596678; }
+.stage::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: #596678; pointer-events: none; }
+canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+canvas.drag { cursor: grabbing; }
+aside { border-left: 1px solid #2b313b; padding: 16px; overflow: auto; }
+button { padding: 7px 12px; margin-right: 6px; color: inherit; background: #252c37; border: 1px solid #3a4553; border-radius: 4px; cursor: pointer; }
+input { width: 100%; }
+.status { margin-top: 16px; font-size: 12px; line-height: 1.5; }
+.status span { color: #9ca8b8; }
+@media (max-width: 700px) { main { grid-template-columns: 1fr; grid-template-rows: 62vh auto; height: auto; } aside { border-left: 0; border-top: 1px solid #2b313b; } }
+</style>
+</head>
+<body>
+<header><h1 id="title"></h1><span class="muted">Left: raw V7 local pose (the model has no world translation). Right: postprocessed pose with recorded world root. Drag to rotate; scroll to zoom.</span></header>
+<main>
+  <section class="stage">
+    <div class="labels"><span id="rawLabel">Raw V7 model</span><span>Postprocessed + world root</span></div>
+    <canvas id="c"></canvas>
+  </section>
+  <aside>
+    <button id="play">Play</button><button id="reset">Reset view</button>
+    <p><input id="seek" type="range" min="0" value="0"></p>
+    <div id="time" class="muted"></div>
+    <div id="legs" class="status"></div>
+  </aside>
+</main>
+<script>
+const D=__DATA__;
+const M=D.model, canvas=document.getElementById('c'), gl=canvas.getContext('webgl',{antialias:true});
+const seek=document.getElementById('seek'), time=document.getElementById('time');
+document.getElementById('title').textContent=D.title+' | SMPL surface comparison';
+if(!D.rawFrames)document.getElementById('rawLabel').textContent='Raw model pose was not recorded';
+seek.max=D.frames.length-1;
+let frame=0,playing=false,yaw=-.4,pitch=.12,zoom=1,drag=null,last=0,acc=0;
+
+// WHY: Both panels share the same SMPL mesh, camera, timeline and WebGL buffers.
+// Only the local rotations and the explicitly available world translation differ.
+function shader(type,source){const item=gl.createShader(type);gl.shaderSource(item,source);gl.compileShader(item);if(!gl.getShaderParameter(item,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(item));return item}
+const cases=Array.from({length:23},(_,i)=>`if(i<${i+.5})return uB[${i}];`).join('');
+const program=gl.createProgram();
+gl.attachShader(program,shader(gl.VERTEX_SHADER,`attribute vec3 aP,aN;attribute vec4 aI,aW;uniform mat4 uB[24],uV;varying float L;mat4 b(float i){${cases}return uB[23];}void main(){mat4 s=aW.x*b(aI.x)+aW.y*b(aI.y)+aW.z*b(aI.z)+aW.w*b(aI.w);vec3 n=normalize(mat3(s)*aN);L=.55+.45*abs(dot(n,normalize(vec3(-.3,.8,.5))));gl_Position=uV*s*vec4(aP,1.);}`));
+gl.attachShader(program,shader(gl.FRAGMENT_SHADER,'precision mediump float;varying float L;void main(){gl_FragColor=vec4(vec3(.42,.70,.88)*L,1.0);}'));
+gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));gl.useProgram(program);
+function buffer(data,size,name,bytes=false){const item=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,item);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);const loc=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,bytes?gl.UNSIGNED_BYTE:gl.FLOAT,false,0,0)}
+buffer(new Float32Array(M.vertices),3,'aP');buffer(new Float32Array(M.normals),3,'aN');buffer(new Uint8Array(M.boneIds),4,'aI',true);buffer(new Float32Array(M.weights),4,'aW');
+const index=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(M.faces),gl.STATIC_DRAW);
+gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
+function multiply(a,b){return[a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]]}
+function rotate(q,v){return multiply(multiply(q,[...v,0]),[-q[0],-q[1],-q[2],q[3]]).slice(0,3)}
+function matrix(q,t){const[x,y,z,w]=q,X=x+x,Y=y+y,Z=z+z,xx=x*X,xy=x*Y,xz=x*Z,yy=y*Y,yz=y*Z,zz=z*Z,wx=w*X,wy=w*Y,wz=w*Z;return[1-yy-zz,xy+wz,xz-wy,0,xy-wz,1-xx-zz,yz+wx,0,xz+wy,yz-wx,1-xx-yy,0,t[0],t[1],t[2],1]}
+function bones(flat,root){const local=Array.from({length:24},(_,j)=>flat.slice(j*4,j*4+4)),global=[],positions=[],out=new Float32Array(384);for(let j=0;j<24;j++){const parent=M.parents[j],joint=M.joints.slice(j*3,j*3+3);if(parent<0){global[j]=local[j];positions[j]=root}else{global[j]=multiply(global[parent],local[j]);const base=M.joints.slice(parent*3,parent*3+3),offset=rotate(global[parent],joint.map((v,k)=>v-base[k]));positions[j]=positions[parent].map((v,k)=>v+offset[k])}const rest=rotate(global[j],joint),translation=positions[j].map((v,k)=>v-rest[k]);out.set(matrix(global[j],translation),j*16)}return out}
+function draw(){const ratio=devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;canvas.width=Math.max(2,Math.round(w*ratio));canvas.height=Math.max(2,Math.round(h*ratio));gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.06,.07,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const half=Math.floor(canvas.width/2);for(let pane=0;pane<2;pane++){const flat=pane?D.frames[frame]:D.rawFrames?.[frame];if(!flat)continue;const root=pane?(D.rootTranslations?.[frame]||[0,0,0]):[0,0,0],skin=bones(flat,root);const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),s=1.05*zoom,sx=s*canvas.height/Math.max(half,1);const view=new Float32Array([cy*sx,sp*sy*s,-.2*cp*sy,0,0,cp*s,.2*sp,0,sy*sx,-sp*cy*s,.2*cp*cy,0,0,.1,0,1]);gl.viewport(pane*half,0,pane?canvas.width-half:half,canvas.height);gl.uniformMatrix4fv(gl.getUniformLocation(program,'uB[0]'),false,skin);gl.uniformMatrix4fv(gl.getUniformLocation(program,'uV'),false,view);gl.drawElements(gl.TRIANGLES,M.faces.length,gl.UNSIGNED_SHORT,0)}seek.value=frame;time.textContent=(frame/D.fps).toFixed(2)+' s / '+((D.frames.length-1)/D.fps).toFixed(2)+' s';if(D.status)document.getElementById('legs').innerHTML=D.statusText[D.status[frame]]||''}
+function tick(now){if(playing){acc+=(now-last)/1000*D.fps;while(acc>=1&&frame<D.frames.length-1){frame++;acc--}if(frame>=D.frames.length-1)playing=false;draw()}last=now;requestAnimationFrame(tick)}
+document.getElementById('play').onclick=()=>{if(frame>=D.frames.length-1)frame=0;playing=!playing};document.getElementById('reset').onclick=()=>{yaw=-.4;pitch=.12;zoom=1;draw()};seek.oninput=()=>{frame=+seek.value;draw()};
+canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY,yaw,pitch];canvas.setPointerCapture(e.pointerId);canvas.classList.add('drag')};
+canvas.onpointermove=e=>{if(!drag)return;yaw=drag[2]+(e.clientX-drag[0])*.01;pitch=Math.max(-1.2,Math.min(1.2,drag[3]+(e.clientY-drag[1])*.01));draw()};
+canvas.onpointerup=canvas.onpointercancel=()=>{drag=null;canvas.classList.remove('drag')};
+canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.55,Math.min(2.4,zoom*Math.exp(-e.deltaY*.001)));draw()};
+onresize=draw;draw();requestAnimationFrame(tick);
+</script>
+</body>
+</html>

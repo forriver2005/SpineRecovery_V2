@@ -34,7 +34,6 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
     int repetition=-1,cycle;
     string difficulty;
     double continuous;
-    float previousCounter;
 
     void Awake()
     {
@@ -95,7 +94,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
     {
         if(repetition>=0)LastBest=100f*Mathf.Clamp01((float)(ValidSeconds/transport.PrescribedHoldSeconds));
         repetition=index;cycle=transport.AssessmentRepetitions()[index].cycle;
-        ValidSeconds=LongestSeconds=continuous=0;previousCounter=0;
+        ValidSeconds=LongestSeconds=continuous=0;
         Array.Clear(limbHits,0,limbHits.Length);
         if(IsLimbAction)range.Begin(calibration,upStates[cycle%upStates.Length]);
         else if(crunch!=null)crunch.BeginContinuousSession();else cat.BeginContinuousSession();
@@ -138,12 +137,16 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
             var scorer=(ITaikoHoldScorer)crunch??cat;
             Measured=usable&&scorer.TrackingAvailable;
             Progress=crunch!=null?crunch.CurrentProgress:cat.CurrentProgress;Quality=scorer.CurrentLiveComparisonScore;
-            float counter=scorer.ValidHoldSeconds;
-            // A prescribed static hold requires the original target-entry amplitude
-            // throughout the credited window, not the looser descent hysteresis.
-            float targetProgress=crunch!=null?crunch.HoldEntryProgress:cat.HoldEntryProgress;
-            accepted=Measured&&(constraint==null||!constraint.RejectedInputThisFrame)&&Progress>=targetProgress&&counter>previousCounter+1e-7f;
-            previousCounter=counter;
+            // The static game is pose-driven, not the practice A->B->A state
+            // machine. Re-entering B after signal loss must resume credit without
+            // requiring another A pose or an increment of its private timer.
+            float targetProgress=crunch!=null?crunch.HoldEntryProgress:GameDifficultyPolicy.CatHoldExtension(difficulty);
+            float formFloor=GameDifficultyPolicy.HitThreshold(difficulty);
+            bool form=crunch!=null
+                ? CrunchPose.TryCapture(calibration.UserAnimator,out var pose)&&Mathf.Abs(pose.Lift)<.8f&&
+                    crunch.CurrentSymmetryQuality>=formFloor&&crunch.CurrentKneeQuality>=formFloor
+                : cat.SupportAvailable&&cat.CurrentSymmetryQuality>=formFloor&&cat.CurrentKneeQuality>=formFloor&&cat.CurrentArmQuality>=formFloor;
+            accepted=Measured&&form&&(constraint==null||!constraint.RejectedInputThisFrame)&&Progress>=targetProgress;
             Matches=Measured&&(now<rep.lower?accepted:crunch!=null?crunch.IsRelaxedPreparationPose(calibration.UserAnimator,Vector3.up):cat.IsRelaxedPreparationPose(calibration.UserAnimator,Vector3.up));
         }
         Accepted=accepted;

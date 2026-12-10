@@ -63,7 +63,7 @@ public static class PrescriptionGameSetsVerification
         Set(frame,"joints",joints);Set(frame,"rootTranslation",new float[3]);Set(frame,"actionState",state);
         Set(model,"action",action);Set(model,"startPose","synthetic-accepted");Set(model,"calibrationSessionId",1);Set(model,"newestFrame",-1);
         Set(model,"calibrationFrame",frame);Set(model,"calibrationRevision",(int)Get(model,"calibrationRevision")+1);
-        Set(model,"lifetime",new CancellationTokenSource());frames=0;
+        Set(model,"lifetime",new CancellationTokenSource());Model.GetMethod("BeginPoseApplication",F)?.Invoke(model,null);frames=0;
     }
     static void Feed(){Set(frame,"frame",++frames);Call(model,"Accept",frame);}
     static void Result(FinalTrainingResult result)
@@ -232,7 +232,7 @@ public static class PrescriptionGameSetsVerification
         }
         if (Star) { Item("bird_dog_star_hold",2,5,0); Item("dead_bug_star_hold",2,7,2); Item("bird_dog_star_hold",1,3,600); }
         else if (Limb) { Item("bird_dog",2,0,7); Item("dead_bug",1,0,17); Item("cat_camel",1,0,600); }
-        else { Item("hip_thrust_hold30",2,20,0); Item("side_bridge_hold30",2,45,2,true); Item("curl_up",2,0,7); Item("hip_thrust_curve",1,0,600); }
+        else { Item("hip_thrust_hold30",2,20,30); Item("side_bridge_hold30",2,45,2,true); Item("curl_up",2,0,7); Item("hip_thrust_curve",1,0,600); }
         return new TrainingPlan { accountId="audit-synthetic",patientId="audit-synthetic",sessionId="sets-verification",
             startedAt="2026-12-08T00:00:00.000Z",prescriptionOrderId=9001,prescriptionContractVersion=2,gender="female",actions=actions.ToArray() };
     }

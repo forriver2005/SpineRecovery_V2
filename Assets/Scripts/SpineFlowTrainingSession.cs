@@ -711,7 +711,27 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         else
         {
             instance.prescriptionGameSkipped = !instance.prescriptionGameCompleted;
-            instance.gameMeasurement ??= CreateUnavailableMeasurement("game");
+            if(instance.prescriptionGameSkipped)
+            {
+                // A deliberate game skip replaces partial-set evidence, including
+                // a completed side of a bilateral prescription item. Native V2
+                // maps scoreAvailable=false to score:null and the skip flag to SKIPPED.
+                instance.DetachFinalGame(); LastGameResult=null; instance.gameTiming=false;
+                var measured=instance.gameMeasurement;
+                instance.gameMeasurement=CreateUnavailableMeasurement("game");
+                // Keep already observed progress monotonic for doctor result revisions;
+                // skipping removes the score, not the fact that some time was spent.
+                instance.gameMeasurement.durationSeconds=measured?.durationSeconds??0;
+                instance.gameMeasurement.completedRepetitions=measured?.completedRepetitions??0;
+                long item=instance.unifiedActions[instance.unifiedActionOffset].prescriptionItemId;
+                foreach(var row in instance.previousPrescriptionActions)
+                    if(row.trainingMode=="game"&&row.prescriptionItemId==item)
+                    {
+                        row.scoreAvailable=false;row.scoreSampleCount=0;
+                        row.overallScore=row.rawOverallScore=row.averageScore=row.rawAverageScore=row.bestScore=row.rawBestScore=0;
+                        row.prescriptionModeSkipped=true;row.prescriptionModeCompleted=false;
+                    }
+            }
         }
         instance.SaveUnifiedCheckpoint();
     }

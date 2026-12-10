@@ -31,7 +31,7 @@ async function main() {
     assert.ok(parsed, `${name}: doctor rejected Unity score`);
     assert.deepEqual(parsed.itemResults[0].modeResults[1], mode, `${name}: doctor changed Unity result`);
     if (/missing|preview/.test(name)) assert.equal(mode.score, null);
-    if (/stationary/.test(name)) assert.equal(mode.score, 0);
+    if (/stationary/.test(name)) assert.equal(mode.score, 40);
     const legacyFile = path.join(evidence, name.replace('-mode.json', '-legacy.json'));
     if (fs.existsSync(legacyFile)) {
       // Mapping in NativeAndroid/mobileData/.../UnifiedPrescriptionV2.kt::result:

@@ -6469,11 +6469,11 @@ MonoBehaviour:
   hitArea: {fileID: 521654081}
   previewAnimator: {fileID: 1390636358}
   selectionHighlight: {fileID: 1821027878}
-  previewStateName: sidebridge_start
+  previewStateName: sidebridgeright_start
   rewindWhenDeselected: 1
   mirrorCoachSequenceInGaming: 1
   coachActionController: {fileID: 1723679892}
-  segmentedStartStateName: sidebridge_start
+  segmentedStartStateName: sidebridgeright_start
 --- !u!114 &521654083
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -7782,7 +7782,7 @@ PrefabInstance:
     - target: {fileID: 4870552773557632513, guid: 92fdc8607e571ee448d17397903ecb70, type: 3}
       propertyPath: m_Controller
       value: 
-      objectReference: {fileID: 9100000, guid: b85eb77bb0c0f19489b03c94624ee626, type: 2}
+      objectReference: {fileID: 9100000, guid: 28e0127fa91852e4c958228225031aa0, type: 2}
     - target: {fileID: 5159078012444724336, guid: 92fdc8607e571ee448d17397903ecb70, type: 3}
       propertyPath: m_LocalScale.x
       value: 0.8
@@ -8111,8 +8111,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 07dab94499618024882db0deb75a519b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  skipCalibrationForPreview: 1
-  referenceClip: {fileID: 1026896346211277696, guid: affadeca38c2475fa304bc099c663f86, type: 3}
+  skipCalibrationForPreview: 0
+  referenceClip: {fileID: 391796481250879326, guid: 16eba630e2a0c224aa4a0002ff9ca973, type: 3}
   referenceSeconds: 3.5
   leftSideBridge: 1
   supportSide: 1
@@ -13715,7 +13715,7 @@ PrefabInstance:
     - target: {fileID: 4870552773557632513, guid: 92fdc8607e571ee448d17397903ecb70, type: 3}
       propertyPath: m_Controller
       value: 
-      objectReference: {fileID: 9100000, guid: b85eb77bb0c0f19489b03c94624ee626, type: 2}
+      objectReference: {fileID: 9100000, guid: 28e0127fa91852e4c958228225031aa0, type: 2}
     - target: {fileID: 5159078012444724336, guid: 92fdc8607e571ee448d17397903ecb70, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0
@@ -15276,7 +15276,7 @@ MonoBehaviour:
   countdownSeconds: 5
   countdownStepSeconds: 1
   autoStartOnPlay: 0
-  autoStartActionStateName: sidebridge_start
+  autoStartActionStateName: sidebridgeright_start
 --- !u!1 &1077123508
 GameObject:
   m_ObjectHideFlags: 0
@@ -15718,9 +15718,9 @@ MonoBehaviour:
   practiceActionMenu: {fileID: 0}
   countdownController: {fileID: 1073672393}
   rhythmSongClock: {fileID: 2107000004}
-  simpleActionStateName: sidebridge_start
-  standardActionStateName: sidebridge_start
-  hardActionStateName: sidebridge_start
+  simpleActionStateName: sidebridgeright_start
+  standardActionStateName: sidebridgeright_start
+  hardActionStateName: sidebridgeright_start
   defaultDifficulty: 1
 --- !u!21 &1174132504
 Material:
@@ -23927,7 +23927,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   coachAnimator: {fileID: 568678932}
   sideFeedback: {fileID: 0}
-  actionStateName: sidebridge_start
+  actionStateName: sidebridgeright_start
   returnIdleWhenActionCompletes: 0
   playRandomIdleVariations: 0
   idleStateNames:
@@ -32333,8 +32333,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 854b965e1b1e456fa8e3fd1092df6444, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  sourceClip: {fileID: 1026896346211277696, guid: affadeca38c2475fa304bc099c663f86, type: 3}
-  phaseTimeline: {fileID: 11400000, guid: fa13092c3bf692343b3aa6d49625b7c2, type: 2}
+  sourceClip: {fileID: 391796481250879326, guid: 16eba630e2a0c224aa4a0002ff9ca973, type: 3}
+  phaseTimeline: {fileID: 11400000, guid: a6080ac2988af9442b2ee9babad530a0, type: 2}
   ruleScoring: {fileID: 2146000003}
   hold30Dose: {fileID: 2146000004}
   sourceBeats:
@@ -32349,11 +32349,11 @@ MonoBehaviour:
     downFrame: 1129
   repeatStartFrame: 30
   repeatEndFrame: 765
-  routineStateName: sidebridge_routine
+  routineStateName: sidebridgeright_routine
   actionDisplayName: "\u53F3\u4FA7\u6865"
-  restTransitionStateName: sidebridge_wrap
-  hipThrustStartStateName: sidebridge_start
-  hipThrustAnimatorController: {fileID: 9100000, guid: b85eb77bb0c0f19489b03c94624ee626, type: 2}
+  restTransitionStateName: sidebridgeright_wrap
+  hipThrustStartStateName: sidebridgeright_start
+  hipThrustAnimatorController: {fileID: 9100000, guid: 28e0127fa91852e4c958228225031aa0, type: 2}
   coachAnimator: {fileID: 568678932}
   coachPreviewAnimator: {fileID: 1390636358}
   poseScorer: {fileID: 577822668}
@@ -32429,6 +32429,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 699917140d1a4a1eb57da0f9ced650f0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  rightSupport: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

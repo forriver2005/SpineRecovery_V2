@@ -20,6 +20,7 @@ public sealed class RhythmHitHapticAdapter : MonoBehaviour
         {
             hipThrustController.HitResolved -= HandleHipThrustHit;
             hipThrustController.HitResolved += HandleHipThrustHit;
+            if(hipThrustController.RuleScoring!=null)hipThrustController.RuleScoring.HoldHitEntered+=PulseWaist;
             limbHold=hipThrustController.RuleScoring?.recordedAction;
             if(limbHold!=null&&limbHold.IsLimbAction) limbHold.LimbHitEntered+=Pulse;
         }
@@ -33,6 +34,7 @@ public sealed class RhythmHitHapticAdapter : MonoBehaviour
     private void OnDisable()
     {
         if (hipThrustController != null) hipThrustController.HitResolved -= HandleHipThrustHit;
+        if(hipThrustController!=null&&hipThrustController.RuleScoring!=null)hipThrustController.RuleScoring.HoldHitEntered-=PulseWaist;
         if(limbHold!=null) limbHold.LimbHitEntered-=Pulse;
         if (rhythmController != null)
         {
@@ -91,7 +93,7 @@ public sealed class RhythmHitHapticAdapter : MonoBehaviour
 
     private void HandleHipThrustHit(bool hit)
     {
-        if(!hit||hapticController==null)return;
+        if(!hit||hapticController==null||hipThrustController.RuleScoring?.IsTimedHold==true)return;
         var action=hipThrustController.RuleScoring!=null?hipThrustController.RuleScoring.recordedAction:null;
         if(action!=null&&action.IsLimbAction)
         {
@@ -101,6 +103,7 @@ public sealed class RhythmHitHapticAdapter : MonoBehaviour
         }
         else hapticController.PulseOnce(TrackerWearLocation.Abdomen);
     }
+    void PulseWaist()=>hapticController?.PulseOnce(TrackerWearLocation.Abdomen);
     void Pulse(RhythmBodyTarget target)
     {
         hapticController.PulseOnce(target==RhythmBodyTarget.LeftHand?TrackerWearLocation.LeftForearm:

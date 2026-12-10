@@ -48,14 +48,34 @@ public static class TrainingPauseVerification
                 Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Begin grouped bilateral prescription");
                 for (int i = 0; i < start; i++)
                 {
-                    SpineFlowTrainingSession.SkipCurrentPrescriptionStep();
+                    if(start==3&&i==1)
+                    {
+                        var completed=new FinalTrainingScore();
+                        completed.Reset(FinalTrainingScore.Mode.TimedHold,new[]{new FinalTrainingScore.Plan(20,20,0,0)});
+                        completed.ObserveCoverage(0,20,true);completed.ObserveHold(0,20,true,true);
+                        SpineFlowTrainingSession.BeginFinalGameTraining(completed,"sidebridge_hold30","standard",false);completed.Finish();
+                        SpineFlowTrainingSession.MarkPrescriptionGameCompleted(2);
+                    }
+                    else SpineFlowTrainingSession.SkipCurrentPrescriptionStep();
                     Call(service, "AdvanceStep");
+                }
+                if(start==1)
+                {
+                    var measured=new FinalTrainingScore();
+                    measured.Reset(FinalTrainingScore.Mode.TimedHold,new[]{new FinalTrainingScore.Plan(20,20,0,0)});
+                    measured.ObserveCoverage(0,20,true);measured.ObserveHold(0,10,true,true);
+                    SpineFlowTrainingSession.BeginFinalGameTraining(measured,"sidebridge_hold30","standard",false);
+                    SpineFlowTrainingSession.CapturePartialGameTraining();
                 }
                 Call(service, "PrepareSkipFeedback");
                 Check(service.IsSkipFeedback && service.FeedbackActionIndex == 0, "Bilateral item immediately asks one skip reason");
                 var skipped = JsonUtility.FromJson<Result>(SpineFlowTrainingSession.CaptureUnifiedResult());
                 Check(skipped.actionResults.Length == 6 && skipped.actionResults.All(row => row.prescriptionModeSkipped), "All remaining sides and sets explicitly marked skipped");
                 Check(!skipped.completed && skipped.actionResults.All(row => !row.prescriptionModeCompleted), "Skipped doses never counted as completed");
+                Check(skipped.actionResults.Where(row=>row.trainingMode=="game").All(row=>!row.scoreAvailable), "Skipped game retained a partial score");
+                if(start==1)Check(skipped.actionResults.Where(row=>row.trainingMode=="game").Sum(row=>row.durationSeconds)>=20,"Skip decreased already observed duration");
+                Directory.CreateDirectory("output/game-ratio");
+                File.WriteAllText("output/game-ratio/skip-"+start+"-legacy.json",SpineFlowTrainingSession.CaptureUnifiedResult());
                 Check((string)Call(service, "RecordSkipFeedback", "其他") == "DeadBugPractice" && !service.HasPendingFeedback,
                     "Skip answer advances past all sides and sets");
                 Call(service, "PrepareSkipFeedback");

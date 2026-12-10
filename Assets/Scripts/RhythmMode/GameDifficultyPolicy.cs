@@ -12,6 +12,7 @@ public static class GameDifficultyPolicy
         return leg ? (level=="simple"?.63f:level=="hard"?.72f:.66f)
             : (level=="simple"?.64f:level=="hard"?.76f:.70f);
     }
+    public static float CatHoldExtension(string level) => level=="simple"?.32f:level=="hard"?.60f:.46f;
     public static float FollowingThreshold(string level) => level=="simple"?50f:level=="hard"?70f:60f;
     public static float QualifiedPhaseFraction(string level) => level=="simple"?.70f:level=="hard"?.80f:.75f;
     public static float BridgeProgressTolerance(string level) => level=="simple"?.24f:level=="hard"?.16f:.20f;

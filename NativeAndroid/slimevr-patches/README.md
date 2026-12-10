@@ -27,6 +27,8 @@ Copy-Item "$core/build/libs/slimevr-core.jar" "$unityRepo/Assets/Plugins/Android
 
 ## 校准与页面衔接
 
+训练准备页提供站姿、卧姿二选一。站姿入口由 `StandingCalibrationActivity` 等待原生服务就绪，在服务队列上应用个人身高和骨架比例，再打开原生 `/quick-calibration`。不向内嵌 GUI 传 `profileHeightCm`：当前捆绑 GUI 在预览阶段读取该参数并发送 `SkeletonResetAllRequest`，会清空刚完成的佩戴校准标记。身高准备只发生在进入校准前，预览、完成和返回都不再重置。站姿有效性继续检查服务、佩戴校准和五个必需 IMU 的连接/reset 状态；五 IMU 配置没有脚部设备，不检查全局脚部校准标志。
+
 `SupineCalibration.start/capture/status/cancel/isValid` 在 VRServer 队列中管理当前五路设备的校准，`capture` 接受 A/B/C。A 使用 `fullResetDelay`，B/C 使用 `mountingResetDelay`，默认各 3 秒，也支持 0 秒；倒计时结束时读取当前姿态。A 自然仰卧，采集五路；B 头背贴垫、屈膝举臂，采集双腕和双小腿；C 放下双臂、保持屈膝，肩膀和骨盆一起向患者自己的右侧翻身，只采集腰部。C 完成后才统一应用五路新参考，预览前翻回平躺。
 
 腕和小腿用 A/B，腰部用 A/C。腰部的右滚转轴在立姿模板中为 −Y，通过固定换轴 `R=Rz(−90°)` 映到原生前倾 −X，求解后再换回：输入 `R W⁻¹ F raw`，输出 `W R⁻¹ native R`，其中 W 为仰卧参考，F 为实测转轴到 `W(−Y)` 的航向修正。无稳定度、转角或方向门槛；水平投影为零时航向变换取单位旋转，此时不能独立确定航向。三次采集须保持同一组设备和绑定；中途取消保留上一完整结果，设备变化或服务重启使关联结果失效。详见 [原生校准方案](../../docs/slimevr-supine-calibration-plan.md)。

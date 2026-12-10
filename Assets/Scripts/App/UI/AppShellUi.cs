@@ -41,6 +41,7 @@ namespace SpineRecovery.App
             public int Item;
         }
         private CalibrationAttempt calibrationAttempt;
+        private bool standingCalibrationOpen;
         public bool IsActionCalibrationPending => calibrationAttempt?.SessionId != null;
         public string ActionCalibrationMessage { get; private set; }
         private float nextTrackerStatusRefresh;
@@ -275,6 +276,7 @@ namespace SpineRecovery.App
         private void HandleSessionChanged(UserSession session)
         {
             calibrationAttempt = null;
+            standingCalibrationOpen = false;
             sessionIdentityGeneration++;
             if (session == null)
             {
@@ -325,7 +327,7 @@ namespace SpineRecovery.App
             {
                 Name = session.accountId,
                 Activated = session.profile != null && session.profile.activationBound,
-                Calibrated = EmbeddedSlimeVrBridge.HasValidSupineCalibration(),
+                Calibrated = EmbeddedSlimeVrBridge.HasValidCalibration(),
                 MonthlyStatus = monthlyStatus,
             };
         }
@@ -391,7 +393,7 @@ namespace SpineRecovery.App
         private void RefreshTrainingPreparationStatus()
         {
             if (trainingTrackerStatus == null) return;
-            bool confirmed = EmbeddedSlimeVrBridge.HasValidSupineCalibration();
+            bool confirmed = EmbeddedSlimeVrBridge.HasValidCalibration();
             if (EmbeddedSlimeVrBridge.TryReadState(out var state, true) && state.trackers != null)
             {
                 int connected = state.trackers.Count(item => item.connected);
@@ -414,7 +416,6 @@ namespace SpineRecovery.App
             trackingReturnRoute = AppRoute.TrainingPreparation;
             bootstrap.Router.Navigate(AppRoute.TrackingCalibration);
             ShowTrackingStatus();
-            OpenEmbeddedSlimeVrQuickCalibration();
         }
 
         private void ReturnFromTrackingCalibration()
@@ -455,6 +456,19 @@ namespace SpineRecovery.App
         private void OnApplicationFocus(bool focused)
         {
             if (!focused) return;
+            if (standingCalibrationOpen)
+            {
+                standingCalibrationOpen = false;
+                if (bootstrap.State.Route == AppRoute.TrackingCalibration)
+                {
+                    if (EmbeddedSlimeVrBridge.HasValidStandingCalibration())
+                    {
+                        RecordTrackingCalibration();
+                        ReturnFromTrackingCalibration();
+                    }
+                    else ShowTrackingStatus();
+                }
+            }
             if (adminImuBindingContent != null && adminImuBindingContent.gameObject.activeInHierarchy) RefreshAdminImuBindingPage();
             RefreshTrainingPreparationStatus();
             if (!NativeMobileService.Available || bootstrap?.State?.Session == null) return;
@@ -983,14 +997,16 @@ namespace SpineRecovery.App
             QuestionnaireUi.Label(steps, "校准步骤", 20, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 20f, 18f, 310f, 34f);
             AddCalibrationStep(steps, 1, "连接并佩戴追踪器", "更换设备时先重新匹配传感器", 72f);
-            AddCalibrationStep(steps, 2, "完成三步卧姿校准", "按图示摆好姿势，依次采集", 151f);
+            AddCalibrationStep(steps, 2, "选择卧姿或站姿校准", "选择一种，按页面引导完成", 151f);
             AddCalibrationStep(steps, 3, "预览并确认", "检查动作方向后，确认返回", 230f);
 
             RectTransform footer = QuestionnaireUi.Footer(root, 152f);
             QuestionnaireUi.PillButton(footer, "重新匹配传感器", 20f, 12f, 350f, 44f, false,
                 RematchTrackers);
-            QuestionnaireUi.PillButton(footer, "卧姿校准", 20f, 72f, 350f, 52f, true,
+            QuestionnaireUi.PillButton(footer, "卧姿校准", 20f, 72f, 169f, 52f, true,
                 OpenEmbeddedSlimeVrQuickCalibration);
+            QuestionnaireUi.PillButton(footer, "站姿校准", 201f, 72f, 169f, 52f, true,
+                OpenStandingCalibration);
             return panel;
         }
 
@@ -1013,16 +1029,25 @@ namespace SpineRecovery.App
 
         private void ShowTrackingStatus()
         {
-            bool valid = EmbeddedSlimeVrBridge.HasValidSupineCalibration();
+            bool valid = EmbeddedSlimeVrBridge.HasValidCalibration();
             trackingStatusTitle.text = valid ? "当前追踪器已校准" : "当前追踪器未校准";
             string last = bootstrap.State.Session?.trackingCalibratedAt;
             trackingMessage.text = System.DateTimeOffset.TryParse(last, out var time)
-                ? "上次完成 " + time.ToLocalTime().ToString("MM-dd HH:mm") : "按提示完成三步卧姿校准";
+                ? "上次完成 " + time.ToLocalTime().ToString("MM-dd HH:mm") : "选择卧姿或站姿校准";
+        }
+
+        private void OpenStandingCalibration()
+        {
+            if (calibrationAttempt != null || standingCalibrationOpen) return;
+            int height = bootstrap.State.Session?.profile?.heightCm ?? 0;
+            standingCalibrationOpen = EmbeddedSlimeVrBridge.TryOpenStandingCalibration(height, out string error);
+            trackingStatusTitle.text = standingCalibrationOpen ? "站姿校准已打开" : "无法启动站姿校准";
+            trackingMessage.text = standingCalibrationOpen ? "完成 SlimeVR 校准后返回" : error;
         }
 
         private void StartSupineCalibration(CalibrationAttempt attempt)
         {
-            if (calibrationAttempt != null) return;
+            if (calibrationAttempt != null || standingCalibrationOpen) return;
             int height = bootstrap.State.Session?.profile?.heightCm ?? 0;
             if (!EmbeddedSlimeVrBridge.TryOpenSupineCalibration(attempt.Id, height, out string error))
             {

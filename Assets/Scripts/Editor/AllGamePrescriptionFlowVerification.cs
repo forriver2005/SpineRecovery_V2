@@ -19,19 +19,21 @@ public static class AllGamePrescriptionFlowVerification
     static GameWorkoutScene entry;static Animator patient,coach;static AvatarMotionSource input;
     static HumanPoseHandler from,to;
     static int index,stage,checks,lastAction=-1,lastSet=-1,completedSets;
-    static bool bridgeReady,paused,completionSeen;static double began,sceneBegan,started,pausedAt,frozen,restBegan;
+    static bool bridgeReady,modelPrepared,paused,completionSeen;static double began,sceneBegan,modelPreparedAt,started,pausedAt,frozen,restBegan;
     static GameWorkoutAction action;
     static string runtimeException;
-    static AllGamePrescriptionFlowVerification(){if(SessionState.GetBool(Flag,false)){EditorApplication.update+=Tick;Application.logMessageReceived+=ObserveLog;}}
+    static AllGamePrescriptionFlowVerification(){if(SessionState.GetBool(Flag,false)){index=SessionState.GetInt(Flag+".firstIndex",0);EditorApplication.update+=Tick;Application.logMessageReceived+=ObserveLog;}}
     [MenuItem("Tools/Training/Verify All Prescriptions and Workouts")]
     public static void Run(){SessionState.SetBool("StarHoldsRegression",false);SessionState.SetBool("FieldRegression",false);StartRun();}
+    public static void RunSpecialGamesAndWorkout(){SessionState.SetBool("StarHoldsRegression",false);SessionState.SetBool("FieldRegression",false);StartRun(Array.IndexOf(AllKeys,"hipthrust_curve"));}
     public static void RunFieldRegression(){SessionState.SetBool("StarHoldsRegression",false);SessionState.SetBool("FieldRegression",true);StartRun();}
     public static void RunStarHolds(){SessionState.SetBool("StarHoldsRegression",true);SessionState.SetBool("FieldRegression",false);StartRun();}
-    static void StartRun()
+    static void StartRun(int firstIndex=0)
     {
         Directory.CreateDirectory(Output);File.WriteAllText(Output+"verification.txt",$"{Keys.Length} training scenes: public JSON doses and real UI/executor. Synthetic calibrated patient; no hardware/network doctor delivery claim. Playback speed=4, countdown=5 game seconds, workout rests=30 real seconds.\n");
-        index=stage=checks=completedSets=0;entry=null;began=sceneBegan=EditorApplication.timeSinceStartup;
-        EditorSceneManager.OpenScene("Assets/Scenes/"+GameWorkoutPlan.SceneFor(Keys[0])+".unity");SessionState.SetBool(Flag,true);EditorApplication.update+=Tick;EditorApplication.isPlaying=true;
+        stage=checks=completedSets=0;index=firstIndex;entry=null;began=sceneBegan=EditorApplication.timeSinceStartup;
+        SessionState.SetInt(Flag+".firstIndex",firstIndex);
+        EditorSceneManager.OpenScene("Assets/Scenes/"+GameWorkoutPlan.SceneFor(Keys[index])+".unity");SessionState.SetBool(Flag,true);EditorApplication.update+=Tick;EditorApplication.isPlaying=true;
     }
     static void ObserveLog(string message,string stack,LogType type){if(type==LogType.Exception&&runtimeException==null)runtimeException=message+"\n"+stack;}
     static void Check(bool ok,string msg){checks++;if(!ok)throw new Exception(msg);}
@@ -46,15 +48,23 @@ public static class AllGamePrescriptionFlowVerification
             var current=UnityEngine.Object.FindObjectOfType<GameWorkoutScene>();if(current==null)return;
             if(entry!=current)
             {
-                DisposeHandlers();entry=current;sceneBegan=EditorApplication.timeSinceStartup;bridgeReady=false;input=null;
-                foreach(var r in UnityEngine.Object.FindObjectsOfType<EVMC4U.ExternalReceiver>())r.enabled=false;
-                foreach(var r in UnityEngine.Object.FindObjectsOfType<VmcGameModeSourceBridge>())r.enabled=false;
+                DisposeHandlers();entry=current;sceneBegan=EditorApplication.timeSinceStartup;bridgeReady=modelPrepared=false;input=null;
                 foreach(var h in UnityEngine.Object.FindObjectsOfType<RhythmHitHapticAdapter>())h.enabled=false;
                 foreach(var h in UnityEngine.Object.FindObjectsOfType<CoachHapticFeedbackController>())h.enabled=false;
             }
             if(EditorApplication.timeSinceStartup-sceneBegan<.3)return;
             if(entry.taikoNightAction!=null&&entry.taikoNightAction.ResultPanel==null)return;
             if(entry.taiko!=null&&entry.GetComponent<TrainingResultView>()?.Root==null)return;
+            // Exercise the real five-IMU admission gate; raw avatar telemetry alone is insufficient.
+            if(!modelPrepared)
+            {
+                if(!FiveImuGameCalibrationVerification.PrepareAcceptedModelFixture())return;
+                modelPrepared=true;modelPreparedAt=EditorApplication.timeSinceStartup;
+                var autoStart=(GamePreparationAutoStart)typeof(GameWorkoutScene).GetProperty("PreparationAutoStart",P).GetValue(entry);
+                if(autoStart!=null)autoStart.enabled=false;
+            }
+            FiveImuGameCalibrationVerification.FeedAcceptedModelFixture();
+            if(EditorApplication.timeSinceStartup-modelPreparedAt<1.5)return;
             if(!SetupInput())return;
             Feed();
             var preparation=entry.taikoNightAction!=null?entry.taikoNightAction.Preparation:null;
@@ -112,7 +122,13 @@ public static class AllGamePrescriptionFlowVerification
             if(!bridgeReady)
             {
                 var ui=entry.bridgeWave;ui.visualRoot.SetActive(true);if(ui.game.transform.Find("TrackBandInner")==null)return false;
-                BridgeInvoke("TestCalibration");bridgeReady=true;
+                ui.input.Read();
+                if(!ui.input.Calibrated)
+                {
+                    Check(EditorApplication.timeSinceStartup-modelPreparedAt<10,"Curve game did not adopt accepted 5IMU calibration: "+ui.input.Message);
+                    return false;
+                }
+                bridgeReady=true;
             }
             input=entry.bridgeWave.input.motion;return true;
         }
@@ -126,6 +142,7 @@ public static class AllGamePrescriptionFlowVerification
     }
     static void Feed()
     {
+        FiveImuGameCalibrationVerification.FeedAcceptedModelFixture();
         if(entry.bridgeWave!=null)
         {
             var ui=entry.bridgeWave;float level=ui.State==BridgeWave.BridgeWaveFollowController.RunState.Playing?ui.game.Level(ui.Session.Elapsed+.005f):0;

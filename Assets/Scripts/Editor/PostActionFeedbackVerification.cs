@@ -80,9 +80,31 @@ public static class PostActionFeedbackVerification
         typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineLaunch", Private).SetValue(null, (Action<string>)(id => nativeId = id));
         app.Router.Navigate(AppRoute.TrainingPreparation);
         shell.GetComponentsInChildren<Button>().Single(b => b.name == "IMU 追踪器Action").onClick.Invoke();
-        Check(nativeId != null && app.State.Route == AppRoute.TrackingCalibration, "Preparation opens supine activity");
+        Check(nativeId == null && app.State.Route == AppRoute.TrackingCalibration, "Preparation offers calibration choice");
+        Call(shell, "OpenEmbeddedSlimeVrQuickCalibration");
+        Check(nativeId != null, "Selecting supine opens its activity");
         Call(shell, "FinishCalibrationAttempt", nativeId, true);
         Check(app.State.Route == AppRoute.TrainingPreparation && service.CurrentPlan == null, "Confirmed preparation returns without starting training");
+        bool standingValid = false;
+        int standingLaunches = 0;
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorStandingLaunch", Private).SetValue(null, (Action<int>)(_ => standingLaunches++));
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorStandingValid", Private).SetValue(null, (Func<bool>)(() => standingValid));
+        app.Router.Navigate(AppRoute.TrackingCalibration);
+        Call(shell, "OpenStandingCalibration");
+        Call(shell, "OpenStandingCalibration");
+        Check(standingLaunches == 1, "Standing calibration does not open twice");
+        Call(shell, "OnApplicationFocus", true);
+        Check(app.State.Route == AppRoute.TrackingCalibration && !EmbeddedSlimeVrBridge.HasValidCalibration(),
+            "Cancelled standing calibration stays uncalibrated on choice page");
+        Call(shell, "OpenStandingCalibration");
+        standingValid = true;
+        Call(shell, "OnApplicationFocus", true);
+        Check(app.State.Route == AppRoute.TrainingPreparation && EmbeddedSlimeVrBridge.HasValidCalibration(),
+            "Completed standing calibration returns to preparation and is accepted");
+        standingValid = false;
+        Check(!EmbeddedSlimeVrBridge.HasValidCalibration(), "Runtime invalidation is not replaced with a sticky completion flag");
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorStandingLaunch", Private).SetValue(null, null);
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorStandingValid", Private).SetValue(null, null);
         Begin(service, account);
         for (int i = 0; i < 3; i++)
         {

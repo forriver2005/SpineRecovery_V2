@@ -84,6 +84,16 @@ public static class FiveImuGameCalibrationVerification
     {
         Set(frame, "frame", ++frameNumber); Call(session, "Accept", frame);
     }
+    // Share the model boundary fixture with the full workout-flow regression.
+    internal static bool PrepareAcceptedModelFixture()
+    {
+        session = SessionType.GetField("instance", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        if (session == null || !(bool)Call(session, "TryBindReceiver")) return false;
+        RemovePanel();
+        Admit();
+        return true;
+    }
+    internal static void FeedAcceptedModelFixture() => Feed();
     static void Tick()
     {
         if (!EditorApplication.isPlaying || EditorApplication.isCompiling) return;

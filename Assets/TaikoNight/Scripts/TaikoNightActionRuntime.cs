@@ -61,6 +61,7 @@ namespace TaikoNight
         public event Action Completed;
         public bool IsMenuVisible => !running && !countdownRunning;
         public string StartBlockedReason => motion == null || !motion.IsReady ? "动作资源尚未就绪" :
+            entry?.PrescriptionSets != null && !entry.PrescriptionSets.CanStart ? "请等待组间休息结束" :
             entry != null && !entry.FiveImuReady ? "等待五路 IMU 姿态数据" :
             !HasFreshTracker() ? "等待动作传感器连接" : !IsMenuVisible ? "游戏已开始" :
             Preparation != null && !Preparation.Ready ? Preparation.Status : null;
@@ -166,7 +167,7 @@ namespace TaikoNight
             var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
             if (training?.IsV2Prescription != true) return;
             SelectDifficulty(training.CurrentPrescriptionDifficulty);
-            repetitionCount = SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1).TotalRepetitions;
+            repetitionCount = PrescriptionGameSets.GameVolume(1, 1).TotalRepetitions;
             selection.SyncDifficulty(difficultyKey);
         }
 
@@ -176,8 +177,11 @@ namespace TaikoNight
             lastCompletedScore = score;
             if (scorer.TrackingAvailable)
                 Assessment?.RecordTaikoRound(completedRepetitions, scorer.ValidHoldSeconds, scorer.TargetHoldSeconds);
-            if (running && scorer.TrackingAvailable && scorer.ValidHoldSeconds >= scorer.TargetHoldSeconds)
+            if (running && HasFreshTracker() && scorer.TrackingAvailable && scorer.ValidHoldSeconds >= scorer.TargetHoldSeconds)
+            {
+                roundHit=true;
                 chart.ShowPlayerHit(score >= 90f);
+            }
         }
 
         public bool StartFromMenu()
@@ -348,6 +352,7 @@ namespace TaikoNight
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 0.5f;
             scoreText = Text("0", overlayRoot.transform, new Vector2(-80f, -36f), new Vector2(320f, 58f), 38f, TextAlignmentOptions.Right, Color.white);
+            scoreText.gameObject.SetActive(false);
             holdText = Text(title, overlayRoot.transform, new Vector2(-80f, -92f), new Vector2(320f, 42f), 22f, TextAlignmentOptions.Right, new Color(0.49f, 0.89f, 1f));
             pauseButton = ButtonAt("暂停", overlayRoot.transform, new Vector2(52f, -42f), new Vector2(150f, 58f), TogglePause);
             returnButton = ButtonAt("返回菜单", overlayRoot.transform, new Vector2(52f, -112f), new Vector2(170f, 58f), StopTraining);

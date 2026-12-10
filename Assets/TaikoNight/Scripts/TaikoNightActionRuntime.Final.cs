@@ -9,6 +9,7 @@ namespace TaikoNight
         public FinalTrainingScore FinalScore { get; }=new FinalTrainingScore();
         FinalScoreWindow[] finalReturns;
         double[] finalClock;
+        bool roundHit;
         void BeginFinalScore()
         {
             var plans=new FinalTrainingScore.Plan[repetitionCount];finalReturns=new FinalScoreWindow[repetitionCount];finalClock=new double[repetitionCount];
@@ -19,6 +20,8 @@ namespace TaikoNight
                 finalReturns[i]=new FinalScoreWindow(w);
             }
             FinalScore.Reset(FinalTrainingScore.Mode.Repetition,plans);
+            FinalScore.ExpectHits(repetitionCount);
+            roundHit=false;
         }
         void ObserveFinalScore(float elapsedSeconds)
         {
@@ -57,6 +60,7 @@ namespace TaikoNight
         void FinishFinalRepetition()
         {
             int i=completedRepetitions;
+            FinalScore.RecordHit(roundHit);roundHit=false;
             if(i>=0&&i<FinalScore.Planned)FinalScore.SetEndpoint(i,false,finalReturns[i],FinalScore.Attempts[i].plan.endpoint);
         }
         void ShowFinalResult()

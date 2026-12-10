@@ -86,6 +86,31 @@ class ClinicalPrescriptionTest {
         assertEquals(2, items.getJSONObject(1).getJSONArray("modeResults").getJSONObject(1).getInt("completedReps"))
     }
 
+    @Test fun starHoldsAndRestSurviveSerializationAndChangeTheFrozenManifest() {
+        for (action in listOf("bird_dog", "dead_bug")) for (rest in listOf(0, 17, 600)) {
+            val original = order(action, 47)
+            val prescribed = original.copy(items = listOf(original.items.single().copy(gameVariant = "star", restSeconds = rest)))
+            val decoded = AdmissionPrescriptionV2.fromJson(prescribed.toJson())
+            assertEquals(prescribed, decoded)
+            if (action == "bird_dog" && rest == 17) assertEquals("606d7083461453c177232b02fd287d831e35b588448b068407ebc6543ca3e1cf", decoded.computeManifestSha256())
+            assertNotEquals(original.computeManifestSha256(), decoded.computeManifestSha256())
+            val steps = UnifiedPrescriptionV2.actionsFor(decoded)
+            assertEquals(if (action == "bird_dog") "BirdDog_RingStar_Hold" else "DeadBug_RingStar_Hold", steps.getJSONObject(1).getString("sceneName"))
+            assertEquals(47, steps.getJSONObject(1).getInt("holdSeconds"))
+            assertEquals(rest, steps.getJSONObject(1).getInt("restSeconds"))
+            assertEquals(4, steps.getJSONObject(0).getInt("reps"))
+        }
+        assertEquals(30, UnifiedPrescriptionV2.actionsFor(order()).getJSONObject(1).getInt("restSeconds"))
+        for (rest in listOf(-1, 601)) {
+            val invalid = order().toJson()
+            invalid.getJSONArray("items").getJSONObject(0).put("restSeconds", rest)
+            assertThrows(IllegalArgumentException::class.java) { AdmissionPrescriptionV2.fromJson(invalid) }
+        }
+        val invalid = order("hip_thrust", 30).toJson()
+        invalid.getJSONArray("items").getJSONObject(0).put("gameVariant", "star")
+        assertThrows(IllegalArgumentException::class.java) { AdmissionPrescriptionV2.fromJson(invalid) }
+    }
+
     private fun snapshot(count: Int, skip: Set<Int> = emptySet()): JSONObject {
         val order = order()
         val actions = UnifiedPrescriptionV2.actionsFor(order)
@@ -130,5 +155,29 @@ class ClinicalPrescriptionTest {
             java.io.File(folder, "bilateral-skipped.json").writeText(result.toString(2))
             java.io.File(folder, "bilateral-interrupted.json").writeText(snapshot(3).toString(2))
         }
+    }
+
+    @Test fun skippedGamesAreUploadedAsSkippedWithoutCompletingThePrescription() {
+        for (skips in listOf((0..5).toSet(), setOf(2, 3, 4, 5), setOf(5))) {
+            val result = snapshot(6, skips)
+            val item = result.getJSONArray("itemResults").getJSONObject(0)
+            assertFalse(result.getBoolean("completed"))
+            assertEquals("INTERRUPTED", result.getString("status"))
+            assertEquals("SKIPPED", item.getString("status"))
+            assertEquals("SKIPPED", item.getJSONArray("modeResults").getJSONObject(1).getString("status"))
+            assertEquals(result.toString(), PrescriptionResultV2.parse(result, "patient").toJson().toString())
+        }
+    }
+
+    @Test fun completedActionAfterSkippedActionRemainsInTheUpload() {
+        val result = snapshot(6, (0..5).toSet())
+        val later = snapshot(6).getJSONArray("itemResults").getJSONObject(0)
+            .put("itemId", 8).put("position", 1)
+        result.getJSONArray("itemResults").put(later)
+        result.put("durationSeconds", 60)
+        val parsed = PrescriptionResultV2.parse(result, "patient")
+        assertEquals(listOf(ResultSessionStatus.SKIPPED, ResultSessionStatus.COMPLETED), parsed.itemResults.map { it.status })
+        assertFalse(parsed.completed)
+        assertEquals(12, parsed.itemResults[1].modeResults[1].completedReps)
     }
 }

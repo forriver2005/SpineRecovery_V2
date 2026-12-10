@@ -1,0 +1,40 @@
+Real Unity/recorded HumanPose. Adversarial inputs are synthetic; no wearable/clinical validation.
+PASS low-position arming, strict return, duplicate prevention, 30-second dose, bad-quality/height reset, lost input, and original hip score.
+PASS left dynamic simple 30fps: all six recorded repetitions score >=98 and qualify; targets 7.733, 5.800, 5.767 seconds.
+PASS left dynamic simple 60fps: all six recorded repetitions score >=98 and qualify; targets 7.733, 5.800, 5.767 seconds.
+PASS left dynamic simple 120fps: all six recorded repetitions score >=98 and qualify; targets 7.733, 5.800, 5.767 seconds.
+PASS left dynamic standard 30fps: all six recorded repetitions score >=98 and qualify; targets 7.667, 5.733, 5.692 seconds.
+PASS left dynamic standard 60fps: all six recorded repetitions score >=98 and qualify; targets 7.667, 5.733, 5.692 seconds.
+PASS left dynamic standard 120fps: all six recorded repetitions score >=98 and qualify; targets 7.667, 5.733, 5.692 seconds.
+PASS left dynamic hard 30fps: all six recorded repetitions score >=98 and qualify; targets 7.617, 5.600, 5.633 seconds.
+PASS left dynamic hard 60fps: all six recorded repetitions score >=98 and qualify; targets 7.617, 5.600, 5.633 seconds.
+PASS left dynamic hard 120fps: all six recorded repetitions score >=98 and qualify; targets 7.617, 5.600, 5.633 seconds.
+PASS left hold30 simple 30fps: all six recorded repetitions score >=98 and qualify; targets 7.733, 5.800, 5.767 seconds.
+PASS left hold30 simple 60fps: all six recorded repetitions score >=98 and qualify; targets 7.733, 5.800, 5.767 seconds.
+PASS left hold30 simple 120fps: all six recorded repetitions score >=98 and qualify; targets 7.733, 5.800, 5.767 seconds.
+PASS left hold30 standard 30fps: all six recorded repetitions score >=98 and qualify; targets 7.667, 5.733, 5.692 seconds.
+PASS left hold30 standard 60fps: all six recorded repetitions score >=98 and qualify; targets 7.667, 5.733, 5.692 seconds.
+PASS left hold30 standard 120fps: all six recorded repetitions score >=98 and qualify; targets 7.667, 5.733, 5.692 seconds.
+PASS left hold30 hard 30fps: all six recorded repetitions score >=98 and qualify; targets 7.617, 5.600, 5.633 seconds.
+PASS left hold30 hard 60fps: all six recorded repetitions score >=98 and qualify; targets 7.617, 5.600, 5.633 seconds.
+PASS left hold30 hard 120fps: all six recorded repetitions score >=98 and qualify; targets 7.617, 5.600, 5.633 seconds.
+PASS right dynamic simple 30fps: all six recorded repetitions score >=98 and qualify; targets 7.700, 5.800, 5.733 seconds.
+PASS right dynamic simple 60fps: all six recorded repetitions score >=98 and qualify; targets 7.700, 5.800, 5.733 seconds.
+PASS right dynamic simple 120fps: all six recorded repetitions score >=98 and qualify; targets 7.700, 5.800, 5.733 seconds.
+PASS right dynamic standard 30fps: all six recorded repetitions score >=98 and qualify; targets 7.633, 5.733, 5.667 seconds.
+PASS right dynamic standard 60fps: all six recorded repetitions score >=98 and qualify; targets 7.633, 5.733, 5.667 seconds.
+PASS right dynamic standard 120fps: all six recorded repetitions score >=98 and qualify; targets 7.633, 5.733, 5.667 seconds.
+PASS right dynamic hard 30fps: all six recorded repetitions score >=98 and qualify; targets 7.600, 5.600, 5.600 seconds.
+PASS right dynamic hard 60fps: all six recorded repetitions score >=98 and qualify; targets 7.600, 5.600, 5.600 seconds.
+PASS right dynamic hard 120fps: all six recorded repetitions score >=98 and qualify; targets 7.600, 5.600, 5.600 seconds.
+PASS right hold30 simple 30fps: all six recorded repetitions score >=98 and qualify; targets 7.700, 5.800, 5.733 seconds.
+PASS right hold30 simple 60fps: all six recorded repetitions score >=98 and qualify; targets 7.700, 5.800, 5.733 seconds.
+PASS right hold30 simple 120fps: all six recorded repetitions score >=98 and qualify; targets 7.700, 5.800, 5.733 seconds.
+PASS right hold30 standard 30fps: all six recorded repetitions score >=98 and qualify; targets 7.633, 5.733, 5.667 seconds.
+PASS right hold30 standard 60fps: all six recorded repetitions score >=98 and qualify; targets 7.633, 5.733, 5.667 seconds.
+PASS right hold30 standard 120fps: all six recorded repetitions score >=98 and qualify; targets 7.633, 5.733, 5.667 seconds.
+PASS right hold30 hard 30fps: all six recorded repetitions score >=98 and qualify; targets 7.600, 5.600, 5.600 seconds.
+PASS right hold30 hard 60fps: all six recorded repetitions score >=98 and qualify; targets 7.600, 5.600, 5.600 seconds.
+PASS right hold30 hard 120fps: all six recorded repetitions score >=98 and qualify; targets 7.600, 5.600, 5.600 seconds.
+PASS independent support-arm/alignment gates cannot be compensated by other quality terms.
+PASS assertions: 344

@@ -39,6 +39,8 @@ namespace SpineRecovery.App
         public string planJson;
         public string replaySessionId;
         public int feedbackActionIndex;
+        public bool skipFeedbackPending;
+        public bool deferActionFeedback;
         public ActionTrainingFeedback[] actionFeedbacks = Array.Empty<ActionTrainingFeedback>();
     }
 }

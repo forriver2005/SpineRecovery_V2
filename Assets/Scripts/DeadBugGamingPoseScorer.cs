@@ -41,7 +41,8 @@ public struct DeadBugFrameScore
 }
 
 // Scores the user's Dead Bug pose with the same body-relative anatomical engine
-// used by zEvaluation. Standing calibration is required before a session starts.
+// used by zEvaluation. Model scenes reuse the coach calibration; legacy scenes
+// retain their single-pose calibration.
 public class DeadBugGamingPoseScorer : MonoBehaviour
 {
     [Header("References")]
@@ -218,7 +219,9 @@ public bool HasCurrentUserInput
     public bool IsCalibrating => calibrating;
     public Animator CoachAnimator => coachAnimator;
     public Animator UserAnimator => userAnimator;
-    public string CalibrationInstruction => GetComponent<SupineGameCalibration>() != null
+    public string CalibrationInstruction => UsesFiveImuCalibration
+        ? (IsCalibrated ? "5IMU 校准完成，可以开始训练" : "请完成 5IMU 校准并等待姿态数据")
+        : GetComponent<SupineGameCalibration>() != null
         ? GetComponent<SupineGameCalibration>().PoseInstruction : "请自然站立进行校准";
 
     /// <summary>
@@ -309,8 +312,28 @@ public bool HasCurrentUserInput
         GetComponent<SupineGameCalibration>()?.Release();
     }
 
+    private bool UsesFiveImuCalibration => !externalCoachingMode &&
+        FiveImuVmcSession.UsesModel(gameObject.scene);
+
+    private void UpdateFiveImuCalibration()
+    {
+        // A temporary packet gap does not erase a completed calibration. Keep
+        // scoring the missing frames as zero; start admission still requires
+        // FiveImuReady and HasCurrentUserInput on GameWorkoutScene.
+        bool ready = FiveImuVmcSession.HasCalibration(gameObject.scene) &&
+            (calibrated || FiveImuVmcSession.IsReady(gameObject.scene)) &&
+            coachAnimator != null && userAnimator != null;
+        if (calibrated == ready && calibrating == !ready) return;
+        calibrated = ready;
+        calibrating = !ready;
+        CalibrationStateChanged?.Invoke(ready);
+        ReportCalibrationProgress(ready ? 1f : 0f,
+            ready ? "5IMU 校准完成，可以开始训练" : "请完成 5IMU 校准并等待姿态数据");
+    }
+
     private void LateUpdate()
     {
+        if (UsesFiveImuCalibration) UpdateFiveImuCalibration();
         if (!sessionActive || !calibrated || coachAnimator == null || userAnimator == null)
         {
             return;
@@ -373,6 +396,21 @@ public bool HasCurrentUserInput
         if (calibrationRoutine != null)
         {
             StopCoroutine(calibrationRoutine);
+        }
+
+        if (UsesFiveImuCalibration)
+        {
+            // The model already validated and calibrated the exercise start pose.
+            // Like coach mode, score body-relative directions without a second
+            // standing/recorded-pose alignment or a second stability countdown.
+            calibrationRoutine = null;
+            ResolveReferences();
+            GetComponent<SupineGameCalibration>()?.Release();
+            coachCalibrationDirections.Clear();
+            userCalibrationDirections.Clear();
+            scoringEngine.ClearCalibration();
+            UpdateFiveImuCalibration();
+            return;
         }
 
         if (IsCalibrationBypassed)

@@ -20,6 +20,8 @@ public sealed class GameWorkoutPlan
 
     public static string SceneFor(string action, bool recordedCoach = false)
     {
+        if(action=="birddog_star_hold")return "BirdDog_RingStar_Hold";
+        if(action=="deadbug_star_hold")return "DeadBug_RingStar_Hold";
         if (action == "birddog_hold30") return "BirdDog_RingBridge_Hold30";
         if (action == "deadbug_hold30") return "DeadBug_RingBridge_Hold30";
         if (action == "crunch_hold30") return "Crunch_RingBridge_Hold30";
@@ -59,6 +61,8 @@ public sealed class GameWorkoutPlan
     {
         switch (action)
         {
+            case "birddog_star_hold": return "鸟狗式 · 星轨保持";
+            case "deadbug_star_hold": return "死虫式 · 星轨保持";
             case "birddog_hold30": return "鸟狗式 · 保持";
             case "deadbug_hold30": return "死虫式 · 保持";
             case "crunch_hold30": return "卷腹 · 保持";
@@ -88,7 +92,7 @@ public sealed class GameWorkoutPlan
         }
     }
 
-    public static bool IsTimedHold(string action) => action == "birddog_hold30" || action == "deadbug_hold30" || action == "crunch_hold30" || action == "lyingcat_hold30" || action == "lying_cat_hold30" || action == "hipthrust_hold30" || action == "sidebridge_hold30" || action == "sidebridge_right_hold30" || action == "rightsidebridge_hold30";
+    public static bool IsTimedHold(string action) => action == "birddog_star_hold" || action == "deadbug_star_hold" || action == "birddog_hold30" || action == "deadbug_hold30" || action == "crunch_hold30" || action == "lyingcat_hold30" || action == "lying_cat_hold30" || action == "hipthrust_hold30" || action == "sidebridge_hold30" || action == "sidebridge_right_hold30" || action == "rightsidebridge_hold30";
 
     public static string ActionName(GameWorkoutAction item) => ActionName(item.action) +
         (IsTimedHold(item.action) ? $" {TrainingHoldDuration.Resolve(item.holdSeconds):0.##}秒" : "");

@@ -27,6 +27,7 @@ public static class PostActionFeedbackVerification
         SessionState.SetString(PlayKey + ".backup", File.Exists(path) ? Convert.ToBase64String(File.ReadAllBytes(path)) : "-");
         SessionState.SetString(PlayKey + ".account", "supine-qa-" + Guid.NewGuid().ToString("N"));
         SessionState.SetBool(PlayKey, true);
+        SessionState.SetFloat(PlayKey + ".started", (float)EditorApplication.timeSinceStartup);
         EditorSceneManager.OpenScene("Assets/Scenes/AppShell.unity");
         InstallPlayChecks();
         EditorApplication.isPlaying = true;
@@ -47,6 +48,8 @@ public static class PostActionFeedbackVerification
         if (shell == null || Get(shell, "postActionScreen") == null) return;
         try
         {
+            if (EditorApplication.timeSinceStartup - SessionState.GetFloat(PlayKey + ".started", 0) >= 180)
+                throw new InvalidOperationException("Supine transition verification timed out");
             steps ??= CheckPlayFlow(shell);
             if (steps.MoveNext()) return;
             Debug.Log("[SupineFlow] PASS. Android callbacks and completed games supplied by the fixture.");
@@ -73,9 +76,6 @@ public static class PostActionFeedbackVerification
         var account = SessionState.GetString(PlayKey + ".account", "");
         service.ClearCurrentPlan();
         app.State.SetSession(new UserSession { accountId = account });
-        var panel = Get(shell, "postActionScreen");
-        var calibrate = (Button)Get(panel, "calibrationButton");
-        var direct = ((Text)Get(panel, "nextLabel")).GetComponentInParent<Button>(true);
         string nativeId = null;
         typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineLaunch", Private).SetValue(null, (Action<string>)(id => nativeId = id));
         app.Router.Navigate(AppRoute.TrainingPreparation);
@@ -83,57 +83,60 @@ public static class PostActionFeedbackVerification
         Check(nativeId != null && app.State.Route == AppRoute.TrackingCalibration, "Preparation opens supine activity");
         Call(shell, "FinishCalibrationAttempt", nativeId, true);
         Check(app.State.Route == AppRoute.TrainingPreparation && service.CurrentPlan == null, "Confirmed preparation returns without starting training");
-        var plan = new TrainingPlan { accountId = account, sessionId = Guid.NewGuid().ToString("N"), prescriptionOrderId = 23,
-            prescriptionContractVersion = 2, actions = Enumerable.Range(0, 6).Select(i => {
-                var action = Action(i / 2, "deadbug", "死虫");
-                action.arTaskType = i % 2 == 0 ? "coach_training" : "game_training";
-                action.sceneName = i % 2 == 0 ? "DeadBugPractice" : "DeadBugGaming";
-                return action;
-            }).ToArray() };
-        Set(service, "CurrentPlan", plan);
-        Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Three-item prescription starts");
+        Begin(service, account);
         for (int i = 0; i < 3; i++)
         {
-            SpineFlowTrainingSession.SkipPrescriptionCoach();
-            Check(service.AdvancePrescriptionCoach() == "DeadBugGaming", "Coach advances to game in item " + (i + 1));
-            var live = typeof(SpineFlowTrainingSession).GetField("instance", Private).GetValue(null);
-            typeof(SpineFlowTrainingSession).GetField("prescriptionGameCompleted", Private).SetValue(live, true);
-            typeof(SpineFlowTrainingSession).GetField("coachMeasurement", Private).SetValue(live, Call(live, "CreateUnavailableMeasurement", "coach"));
-            service.ContinuePrescription();
-            while (!direct.gameObject.activeInHierarchy || app.State.Route != AppRoute.PostTrainingSurvey) yield return null;
-            var record = service.CurrentResult;
-            Check(calibrate.gameObject.activeInHierarchy == (i < 2), "Calibration visibility matches remaining items " + (i + 1));
-            ((Button[])Get(panel, "intensityButtons"))[3].onClick.Invoke();
-            ((Button[])Get(panel, "painButtons"))[1].onClick.Invoke();
+            FinishGame(service);
+            var score = new FinalTrainingScore();
+            score.Reset(FinalTrainingScore.Mode.Repetition, new[] {new FinalTrainingScore.Plan(1,0,.5,.5,.1)});
+            score.Finish();
+            var resultPanel = TrainingResultPanel.Create(TMPro.TMP_Settings.defaultFontAsset, () => {});
+            resultPanel.Show("死虫", score);
+            Call(resultPanel, "LateUpdate");
+            Check(resultPanel.CalibrationButton.gameObject.activeSelf == (i < 2), "Recalibration offered only between complete prescription items");
             if (i == 1)
             {
-                calibrate.onClick.Invoke();
+                resultPanel.CalibrationButton.onClick.Invoke();
                 string cancelled = nativeId;
-                direct.onClick.Invoke();
+                service.ContinuePrescription();
+                Check(service.CurrentPrescriptionItemNumber == 2 && service.CurrentResult.actionFeedbacks.Length == 0,
+                    "Pending calibration cannot advance or invent a questionnaire answer");
                 Call(shell, "FinishCalibrationAttempt", cancelled, false);
-                Check(service.CurrentPrescriptionItemNumber == 2 && record.actionFeedbacks.Length == 1 &&
-                    (int)Get(panel, "intensity") == 3 && (int)Get(panel, "pain") == 1, "Cancel retains answers and previous feedback; item unchanged");
-                calibrate.onClick.Invoke();
+                Check(service.CurrentPrescriptionItemNumber == 2 && !shell.IsActionCalibrationPending &&
+                    !string.IsNullOrEmpty(shell.ActionCalibrationMessage), "Cancel leaves result and current item intact");
+                resultPanel.CalibrationButton.onClick.Invoke();
                 Check(cancelled != nativeId, "Retry creates a fresh native attempt");
                 Call(shell, "FinishCalibrationAttempt", cancelled, true);
-                Check(service.HasPendingFeedback, "Stale native result ignored");
+                Check(shell.IsActionCalibrationPending, "Stale result cannot consume a new attempt");
                 Call(shell, "FinishCalibrationAttempt", nativeId, true);
                 Call(shell, "FinishCalibrationAttempt", nativeId, true);
             }
-            else direct.onClick.Invoke();
-            Check(record.actionFeedbacks.Length == i + 1 && record.actionFeedbacks[i].prescriptionItemId == 101 + i &&
-                record.actionFeedbacks[i].feeling.Contains("疼痛 1") && record.actionFeedbacks[i].difficulty.Contains("运动强度 3"),
-                "Preserved scores saved exactly once for item " + (i + 1));
+            else service.ContinuePrescription();
+            if (resultPanel != null) UnityEngine.Object.Destroy(resultPanel.gameObject);
             if (i < 2)
             {
+                // Repeated actions reload the same scene; wait for sceneLoaded,
+                // not just the name of the scene that is still being unloaded.
+                yield return null;
                 while (SceneManager.GetActiveScene().name != "DeadBugPractice") yield return null;
+                Check(service.CurrentPrescriptionItemNumber == i + 2 && !service.HasPendingFeedback &&
+                    service.CurrentResult.actionFeedbacks.Length == 0, "Continue directly without intermediate questionnaires");
                 var modelType = typeof(AppShellUi).Assembly.GetType("FiveImuVmcSession");
                 var model = modelType.GetField("instance", Private).GetValue(null);
-                Check(service.CurrentPrescriptionItemNumber == i + 2 && (int)Get(model, "prescriptionItemNumber") == i + 2 &&
-                    Get(model, "lifetime") == null, "Next coach enters original model preparation for item " + (i + 2));
+                Check((int)Get(model, "prescriptionItemNumber") == i + 2 && Get(model, "lifetime") == null,
+                    "Next item requires its own model start-pose preparation");
             }
-            else Check(service.CurrentPlan == null && app.State.Route == AppRoute.History, "Last submission returns to history");
+            else
+            {
+                while (SceneManager.GetActiveScene().name != "AppShell") yield return null;
+                Check(service.HasPendingFeedback, "All training completed before opening questionnaires");
+            }
         }
+        var record = service.CurrentResult;
+        for (int i = 0; i < 3; i++) service.SubmitFeedback("疼痛 1", "运动强度 3");
+        Check(record.actionFeedbacks.Length == 3 && service.CurrentPlan == null,
+            "Deferred answers saved once per prescription item after training");
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineLaunch", Private).SetValue(null, null);
     }
 
     private static object Get(object target, string field) => target.GetType().GetField(field, Private).GetValue(target);
@@ -142,80 +145,99 @@ public static class PostActionFeedbackVerification
         if (!Application.isBatchMode) throw new InvalidOperationException("Use batch mode.");
         string path = JsonFileStore.PathFor("unified-training-session.json");
         byte[] original = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        string userPath = JsonFileStore.PathFor("spine-user-survey-test.json");
+        byte[] originalUser = File.Exists(userPath) ? File.ReadAllBytes(userPath) : null;
         var host = new GameObject("Feedback verification");
         host.SetActive(false);
         var service = host.AddComponent<TrainingSessionService>();
         try
         {
-            var plan = new TrainingPlan { sessionId = "survey-test", accountId = "survey-test",
-                prescriptionOrderId = 12, prescriptionContractVersion = 2, actions = new[] {
-                    Action(0, "deadbug", "死虫"), Action(0, "deadbug", "死虫"),
-                    Action(1, "deadbug", "死虫"), Action(1, "deadbug", "死虫") } };
-            Set(service, "CurrentPlan", plan);
-            Set(service, "CurrentResult", new TrainingHistoryRecord { sessionId = plan.sessionId,
-                completed = true, feedbackPending = true, feedbackActionIndex = 1, endReason = "COMPLETED" });
-            Check(service.FeedbackActionCount == 2 && service.FeedbackActionIndex == 0, "Coach/game pair shares one action questionnaire");
-            Check(!service.SubmitFeedback("pain 1", "intensity 2") && service.HasPendingFeedback,
-                "First completed action does not discard the second questionnaire");
-            Check(service.FeedbackActionIndex == 1 && service.CurrentResult.actionFeedbacks[0].prescriptionItemId == 101,
-                "Answer is associated with its prescription position");
-            service.DeferFeedback();
-            typeof(TrainingSessionService).GetMethod("Awake", Private).Invoke(service, null);
-            Check(service.FeedbackActionIndex == 1 && service.CurrentResult.actionFeedbacks[0].feeling == "pain 1",
-                "Deferred questionnaire survives reload with earlier answer intact");
-            var result = service.CurrentResult;
-            service.SubmitFeedback("pain 3", "intensity 4");
-            Check(result.actionFeedbacks.Length == 2 && result.actionFeedbacks[1].prescriptionItemId == 102 &&
-                result.actionFeedbacks[1].actionId == result.actionFeedbacks[0].actionId,
-                "Repeated movement in different prescription positions gets separate answers");
-            Check(!result.feedbackPending && service.CurrentPlan == null && !File.Exists(path),
-                "Final submission completes the questionnaire queue");
-            service.SubmitFeedback("duplicate", "duplicate");
-            Check(result.actionFeedbacks.Length == 2, "Repeated final submission is harmless");
-
-            Set(service, "CurrentPlan", plan);
-            Set(service, "CurrentResult", new TrainingHistoryRecord { sessionId = plan.sessionId,
-                feedbackActionIndex = 0, actionFeedbacks = new[] { result.actionFeedbacks[0] } });
-            typeof(TrainingSessionService).GetField("actionOffset", Private).SetValue(service, 2);
-            service.SaveCheckpoint("{\"completed\":false,\"createdAt\":\"2026-11-27T10:00:00Z\"}");
-            Check(service.CurrentResult.actionFeedbacks.Length == 1 && service.CurrentResult.feedbackActionIndex == 1 &&
-                !service.HasPendingFeedback, "Next action checkpoint preserves earlier feedback without reopening it");
-            typeof(TrainingSessionService).GetMethod("Awake", Private).Invoke(service, null);
-            Check(service.CurrentResult.endReason == "PROCESS_RESTART" && service.HasPendingFeedback &&
-                service.FeedbackActionIndex == 1 && !service.CanContinueAfterFeedback,
-                "Interrupted session resumes only the unfinished action questionnaire");
-            service.SubmitFeedback("pain 0", "intensity 1");
-            Check(service.CurrentPlan == null, "Interrupted final questionnaire clears the durable session");
-            var app = host.AddComponent<AppBootstrap>();
-            Set(app, "Training", service);
+            var app = host.AddComponent<AppBootstrap>(); Set(app, "Training", service);
             typeof(AppBootstrap).GetField("<Instance>k__BackingField", Private).SetValue(null, app);
             var live = host.AddComponent<SpineFlowTrainingSession>();
             typeof(SpineFlowTrainingSession).GetField("instance", Private).SetValue(null, live);
-            Set(service, "CurrentPlan", plan);
-            for (int i = 0; i < plan.actions.Length; i++) {
-                plan.actions[i].arTaskType = i % 2 == 0 ? "coach_training" : "game_training";
-                plan.actions[i].sceneName = i % 2 == 0 ? "DeadBugPractice" : "DeadBugGaming";
+            Begin(service);
+            Check(!Complete(service, out _), "Incomplete action cannot advance");
+            for (int i = 0; i < 3; i++) {
+                FinishGame(service);
+                Check(Complete(service, out string next), "Completed action continues");
+                Check(i == 2 ? next == null && service.HasPendingFeedback : next == "DeadBugPractice" && !service.HasPendingFeedback,
+                    "A/B continue without questionnaires; C opens the queue");
+                Check(service.CurrentResult.actionFeedbacks.Length == 0, "No fabricated feedback during training");
             }
-            Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Live multi-action prescription starts");
-            Check(!(bool)Call(service, "PrepareActionFeedback"), "Unfinished action cannot open a completion questionnaire");
-            for (int index = 0; index < 2; index++) {
-                SpineFlowTrainingSession.SkipPrescriptionCoach();
-                Check(service.AdvancePrescriptionCoach() == "DeadBugGaming", "Coach advances to its game");
-                typeof(SpineFlowTrainingSession).GetField("prescriptionGameCompleted", Private).SetValue(live, true);
-                var measurement = typeof(SpineFlowTrainingSession).GetMethod("CreateUnavailableMeasurement", Private)
-                    .Invoke(null, new object[] { "coach" });
-                typeof(SpineFlowTrainingSession).GetField("coachMeasurement", Private).SetValue(live, measurement);
-                Check((bool)Call(service, "PrepareActionFeedback") && service.FeedbackActionIndex == index,
-                    "Completed action opens its own questionnaire: " + index);
-                Check(!(bool)Call(service, "PrepareActionFeedback"), "Repeated result click does not reopen questionnaire");
-                var liveResult = service.CurrentResult;
-                string next = (string)Call(service, "RecordFeedback", "pain " + index, "intensity " + index);
-                if (index == 0) Check(next == "DeadBugPractice" && !service.HasPendingFeedback &&
-                    !SpineFlowTrainingSession.CurrentPrescriptionGameCompleted && service.CurrentResult.actionFeedbacks.Length == 1,
-                    "First answer advances the live prescription and preserves its feedback");
-                else Check(next == null && service.CurrentPlan == null && liveResult.actionFeedbacks.Length == 2,
-                    "Last action finishes without an extra aggregate questionnaire");
+            Check(SpineFlowTrainingSession.CaptureUnifiedResult() == null, "Runtime ends before terminal questionnaires");
+            for (int i = 0; i < 3; i++) {
+                Check(service.FeedbackActionIndex == i, "Questionnaire follows original prescription order");
+                service.SubmitFeedback("疼痛 " + i, "强度 " + i);
+                if (i == 0) { service.DeferFeedback(); Call(service, "Awake"); }
             }
+            Check(service.CurrentPlan == null, "Final answer clears active session");
+            Begin(service); FinishGame(service); Complete(service, out _);
+            service.SkipRemainingPrescriptionCoaches(); Call(service, "PrepareExit", true);
+            Check(service.HasPendingFeedback && service.FeedbackActionIndex == 0, "Exit during B asks completed A only");
+            var result = service.CurrentResult;
+            service.SubmitFeedback("疼痛 1", "强度 2");
+            Check(result.actionFeedbacks.Length == 1 && result.actionFeedbacks[0].prescriptionItemId == 101 && service.CurrentPlan == null,
+                "Incomplete B and unstarted C never receive regular questionnaires");
+            Begin(service); FinishGame(service); Complete(service, out _);
+            Call(service, "PrepareSkipFeedback");
+            Check(service.IsSkipFeedback && service.FeedbackActionIndex == 1 && service.CanContinueAfterFeedback,
+                "Skipped B asks its reason before deferred A");
+            Check(Call(service, "RecordSkipFeedback", "invalid") == null && service.CurrentResult.actionFeedbacks.Length == 0,
+                "Reject unknown skip reason");
+            Check(!service.SubmitFeedback("wrong", "wrong") && service.IsSkipFeedback, "Regular answers cannot replace skip reason");
+            Check((string)Call(service, "RecordSkipFeedback", "不想做") == "DeadBugPractice" && !service.HasPendingFeedback,
+                "Skip reason continues directly to C");
+            FinishGame(service); Complete(service, out _);
+            Check(service.FeedbackActionIndex == 0, "Terminal queue starts with A");
+            service.SubmitFeedback("疼痛 1", "强度 2");
+            Check(service.FeedbackActionIndex == 2, "Skipped B is excluded from regular queue");
+            result = service.CurrentResult;
+            service.SubmitFeedback("疼痛 3", "强度 4");
+            Check(result.actionFeedbacks.Select(a => a.actionIndex).SequenceEqual(new[] {0, 1, 2}) &&
+                result.actionFeedbacks[1].feeling == "跳过原因：不想做" && result.actionFeedbacks[1].difficulty == "",
+                "Doctor order A/B/C and exact skip reason preserved");
+            Check(!result.feedbackPending && result.deferActionFeedback && service.CurrentPlan == null, "Ordered feedback queue ready for upload");
+            Begin(service);
+            foreach (string reason in new[] {"不舒服", "不想做", "其他"}) {
+                Call(service, "PrepareSkipFeedback"); Check(service.IsSkipFeedback, "Every skipped action asks reason");
+                Call(service, "RecordSkipFeedback", reason);
+            }
+            Check(service.CurrentPlan == null && !File.Exists(path), "All-skipped prescription has no regular questionnaire");
+            Begin(service); Call(service, "PrepareSkipFeedback"); Call(service, "Awake");
+            Check(service.IsSkipFeedback && !service.CanContinueAfterFeedback && service.CurrentResult.endReason == "PROCESS_RESTART",
+                "Restart restores pending skip reason without resuming lost runtime");
+            SpineFlowTrainingSession.EndUnifiedTraining();
+            Call(service, "RecordSkipFeedback", "其他");
+            Check(service.CurrentPlan == null, "Restart cannot create unstarted B/C questionnaires");
+            Begin(service); FinishGame(service); Complete(service, out _); Call(service, "PrepareSkipFeedback"); service.DeferFeedback();
+            Check(service.IsSkipFeedback && !service.CanContinueAfterFeedback, "Leaving skip survey preserves reason and ends runtime");
+            Call(service, "RecordSkipFeedback", "不舒服");
+            Check(service.FeedbackActionIndex == 0 && service.HasPendingFeedback, "After deferred reason only completed A remains");
+            service.SubmitFeedback("疼痛 1", "强度 2");
+            Begin(service); Call(service, "PrepareExit", true);
+            Check(service.CurrentPlan == null, "Exit before completion has no regular questionnaire");
+            Begin(service);
+            service.CurrentResult.endReason = "USER_EXIT";
+            service.CurrentResult.feedbackPending = true; // Legacy incomplete-action questionnaire.
+            Call(service, "Persist"); Call(service, "Awake");
+            Check(!service.HasPendingFeedback, "Upgrade removes legacy incomplete-action questionnaire");
+            var state = new AppState();
+            var user = new UserSession { accountId = "survey-test", trainingHistory = new[] { service.CurrentResult } };
+            state.SetSession(user); Set(app, "State", state); Set(app, "Users", new JsonUserRepository());
+            // Restore from native history after logout removed the active session file.
+            Begin(service); Call(service, "PrepareSkipFeedback");
+            user.trainingHistory = new[] { service.CurrentResult };
+            Set(service, "CurrentPlan", null); Set(service, "CurrentResult", null);
+            SpineFlowTrainingSession.EndUnifiedTraining();
+            service.RestoreForCurrentUser();
+            Check(service.IsSkipFeedback && !service.CanContinueAfterFeedback && service.CurrentResult.endReason == "PROCESS_RESTART",
+                "History-restored reason cannot advance a missing runtime");
+            Call(service, "RecordSkipFeedback", "其他");
+            Set(app, "State", null); Set(app, "Users", null);
+            Begin(service); FinishGame(service); Complete(service, out _); Call(service, "PrepareExit", false);
+            Check(service.CurrentPlan == null && !service.HasPendingFeedback, "Discard clears questionnaire queue");
+            VerifyScreen(host.transform);
             Debug.Log("[PostActionFeedbackVerification] PASS: " + checks + " checks");
         }
         finally
@@ -225,10 +247,53 @@ public static class PostActionFeedbackVerification
             UnityEngine.Object.DestroyImmediate(host);
             if (original != null) File.WriteAllBytes(path, original);
             else if (File.Exists(path)) File.Delete(path);
+            if (originalUser != null) File.WriteAllBytes(userPath, originalUser);
+            else if (File.Exists(userPath)) File.Delete(userPath);
         }
     }
-    private static TrainingAction Action(int index, string id, string name) => new TrainingAction {
-        actionId = id, actionName = name, prescriptionPosition = index, prescriptionItemId = 101 + index };
+    private static void Begin(TrainingSessionService service, string account = "survey-test")
+    {
+        service.ClearCurrentPlan();
+        var plan = new TrainingPlan { sessionId = Guid.NewGuid().ToString("N"), accountId = account, patientId = account,
+            startedAt = DateTimeOffset.UtcNow.ToString("O"), prescriptionOrderId = 12, prescriptionContractVersion = 2,
+            feedbackGroupedByPrescriptionItem = true, actions = Enumerable.Range(0, 3).SelectMany(index => new[] {true, false}.Select(coach =>
+                new TrainingAction { actionId = "dead_bug", actionName = "动作 " + (char)('A' + index),
+                    prescriptionPosition = index, prescriptionItemId = 101 + index, arTaskType = coach ? "coach_training" : "game_training",
+                    sceneName = coach ? "DeadBugPractice" : TrainingActionCatalog.Find("dead_bug").Game,
+                    sets = 1, reps = 3, level = "standard" })).ToArray() };
+        Set(service, "CurrentPlan", plan);
+        Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Start multi-item session");
+        service.SaveCheckpoint(SpineFlowTrainingSession.CaptureUnifiedResult());
+    }
+    private static void FinishGame(TrainingSessionService service)
+    {
+        service.SkipRemainingPrescriptionCoaches(); SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
+        Check(SpineFlowTrainingSession.CurrentPrescriptionGameCompleted, "Game completion does not require score availability");
+    }
+    public static bool Complete(TrainingSessionService service, out string next)
+    {
+        object[] args = {null};
+        bool result = (bool)typeof(TrainingSessionService).GetMethod("CompletePrescriptionItem", Private).Invoke(service, args);
+        next = (string)args[0]; return result;
+    }
+    private static void VerifyScreen(Transform parent)
+    {
+        var type = typeof(TrainingSessionService).Assembly.GetType("SpineRecovery.App.PostActionScreen");
+        object screen = Activator.CreateInstance(type, true); int regular = 0; string reason = null;
+        GameObject panel = (GameObject)type.GetMethod("Build").Invoke(screen, new object[] {parent, (UnityEngine.Events.UnityAction)(() => {}),
+            (Action<int,int>)((_, __) => regular++), (Action<string>)(value => reason = value)});
+        type.GetMethod("Show").Invoke(screen, new object[] {2, 3, "B", false, true, true, false});
+        type.GetMethod("HandleNext", Private).Invoke(screen, null);
+        Check(reason == null && regular == 0, "Skip screen requires selection");
+        var buttons = (Button[])type.GetField("skipButtons", Private).GetValue(screen);
+        Check(buttons.Select(b => b.GetComponentInChildren<Text>().text).SequenceEqual(new[] {"不舒服", "不想做", "其他"}), "Exactly three requested skip choices");
+        buttons[2].onClick.Invoke(); type.GetMethod("HandleNext", Private).Invoke(screen, null);
+        Check(reason == "其他" && regular == 0, "Skip screen submits only reason");
+        type.GetMethod("Show").Invoke(screen, new object[] {1, 3, "A", true, false, false, true});
+        Check(!((GameObject)type.GetField("skipQuestions", Private).GetValue(screen)).activeSelf &&
+            ((GameObject)type.GetField("regularQuestions", Private).GetValue(screen)).activeSelf, "Regular screen hides skip choices");
+        UnityEngine.Object.DestroyImmediate(panel);
+    }
     private static void Set(object target, string property, object value) => target.GetType()
         .GetField("<" + property + ">k__BackingField", Private).SetValue(target, value);
     private static object Call(object target, string method, params object[] args) =>

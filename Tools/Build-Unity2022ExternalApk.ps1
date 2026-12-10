@@ -20,6 +20,7 @@ foreach ($relative in @('gradlew', 'gradlew.bat', 'gradle\wrapper\gradle-wrapper
 $nativeDestination = Join-Path $projectPath 'native\mobileData'
 New-Item -ItemType Directory -Path $nativeDestination -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $nativeSource 'build.gradle') -Destination $nativeDestination -Force
+Copy-Item -LiteralPath (Join-Path $nativeSource 'consumer-rules.pro') -Destination $nativeDestination -Force
 Copy-Item -LiteralPath (Join-Path $nativeSource 'src') -Destination $nativeDestination -Recurse -Force
 
 $launcherGradle = Join-Path $projectPath 'launcher\build.gradle'

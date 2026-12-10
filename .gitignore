@@ -43,3 +43,11 @@ Thumbs.db
 # Local AI project memory
 /.codex/
 
+# Python runtime packaging tools
+__pycache__/
+*.pyc
+
+
+# Generated game verification reports and screenshots
+/output/game-auto-start/
+/output/game-prescription-sets/

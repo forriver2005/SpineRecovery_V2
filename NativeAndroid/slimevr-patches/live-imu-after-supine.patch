@@ -1,0 +1,16 @@
+--- a/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/udp/TrackersUDPServer.kt
++++ b/third_party/slimevr/server/core/src/main/java/dev/slimevr/tracking/trackers/udp/TrackersUDPServer.kt
+@@ -328,9 +328,10 @@
+ 					bb.limit(received.length)
+ 					bb.rewind()
+ 					val connection = synchronized(connections) { connectionsByAddress[received.socketAddress] }
+-					parser.parse(bb, connection)
+-						.filterNotNull()
+-						.forEach { processPacket(received, it, connection) }
++					val packets = parser.parse(bb, connection).filterNotNull()
++					packets.forEach { processPacket(received, it, connection) }
++					// Read the same adjusted rotation as SolarXR, after dataTick.
++					try { LiveImuTap.record(packets, connection) } catch (_: Exception) {}
+ 
+ 					queues.forEach { (t, p) ->
+ 						val q = p.firstOrNull() ?: return@forEach

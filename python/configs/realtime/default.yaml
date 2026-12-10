@@ -1,0 +1,6 @@
+model: v7_imuformer2p7m_joint7_20261128
+infer_every: 2
+calibration_frames: 0
+upright_calibration_frames: 30
+upright_settle_seconds: 3.0
+port: 21200

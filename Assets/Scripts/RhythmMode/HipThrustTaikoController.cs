@@ -87,6 +87,27 @@ public sealed class HipThrustTaikoController : MonoBehaviour
 
     public bool IsRunning => running;
     public bool IsPaused => paused;
+    public int LiveCompletedRepetitions
+    {
+        get
+        {
+            if (hold30Timeline != null) return CompletedDemonstrations;
+            int completed = 0;
+            foreach (var repetition in recordedRepetitions) if (elapsed >= repetition.end) completed++;
+            return completed;
+        }
+    }
+    public int LiveHoldRemaining
+    {
+        get
+        {
+            if (!running) return 0;
+            foreach (var beat in beats)
+                if (elapsed >= beat.upTime && elapsed < beat.holdEndTime)
+                    return Mathf.CeilToInt((float)(beat.holdEndTime - elapsed));
+            return 0;
+        }
+    }
     public double Elapsed => elapsed;
     public float SourceTime => SourceTimeAt(elapsed);
     public float ExtraRecordedHoldSeconds { get; set; }
@@ -228,7 +249,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
     {
         if (!CanStart) { StopAndShowMenu(); return; }
         if (hold30Dose == null && SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true)
-            actionRepetitionCount = SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1).TotalRepetitions;
+            actionRepetitionCount = PrescriptionGameSets.GameVolume(1, 1).TotalRepetitions;
         ClearNotes();
         int cycleCount = phaseTimeline != null ? phaseTimeline.cycles.Length : sourceBeats.Length;
         int repetitions = cycleCount;
@@ -380,6 +401,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
             if (!beat.upFeedbackShown && elapsed >= beat.upTime && beat.upHit)
             {
                 beat.upFeedbackShown = true;
+                Assessment?.FinalScore.RecordHit(true);
                 HitFeedback?.Invoke(true);
             }
             if (Math.Abs(elapsed - beat.downTime) <= judgementWindow)
@@ -387,6 +409,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
             if (!beat.downFeedbackShown && elapsed >= beat.downTime && beat.downHit)
             {
                 beat.downFeedbackShown = true;
+                Assessment?.FinalScore.RecordHit(true);
                 HitFeedback?.Invoke(true);
             }
             if (!beat.upResolved && elapsed >= beat.upTime + judgementWindow)
@@ -462,7 +485,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
 
     private void ResolveHit(bool hit, int points, Beat beat)
     {
-        if (!hit) HitFeedback?.Invoke(false);
+        if (!hit) { Assessment?.FinalScore.RecordHit(false); HitFeedback?.Invoke(false); }
         if (hit)
         {
             hitCount++; if (ruleScoring == null) score += points;
@@ -538,7 +561,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
         beats.Clear();
     }
     private void SetPhase(string value) { if (phaseLabel != null) phaseLabel.text = value; }
-    private void UpdateScore() { if (scoreLabel != null) scoreLabel.text = Score.ToString(); }
+    private void UpdateScore() { if (scoreLabel != null) scoreLabel.gameObject.SetActive(false); }
     private static Image MakeImage(string name, Sprite sprite, Transform parent)
     {
         Image image = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();

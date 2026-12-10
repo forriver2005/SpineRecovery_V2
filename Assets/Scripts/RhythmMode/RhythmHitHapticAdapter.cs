@@ -6,6 +6,7 @@ public sealed class RhythmHitHapticAdapter : MonoBehaviour
     [SerializeField] private RhythmModeController rhythmController;
     [SerializeField] private CoachHapticFeedbackController hapticController;
     private HipThrustTaikoController hipThrustController;
+    private RecordedActionHoldScoring limbHold;
 
     private void Awake()
     {
@@ -19,6 +20,8 @@ public sealed class RhythmHitHapticAdapter : MonoBehaviour
         {
             hipThrustController.HitResolved -= HandleHipThrustHit;
             hipThrustController.HitResolved += HandleHipThrustHit;
+            limbHold=hipThrustController.RuleScoring?.recordedAction;
+            if(limbHold!=null&&limbHold.IsLimbAction) limbHold.LimbHitEntered+=Pulse;
         }
         else if (rhythmController != null)
         {
@@ -30,6 +33,7 @@ public sealed class RhythmHitHapticAdapter : MonoBehaviour
     private void OnDisable()
     {
         if (hipThrustController != null) hipThrustController.HitResolved -= HandleHipThrustHit;
+        if(limbHold!=null) limbHold.LimbHitEntered-=Pulse;
         if (rhythmController != null)
         {
             rhythmController.NoteResolved -= HandleNoteResolved;
@@ -91,7 +95,9 @@ public sealed class RhythmHitHapticAdapter : MonoBehaviour
         var action=hipThrustController.RuleScoring!=null?hipThrustController.RuleScoring.recordedAction:null;
         if(action!=null&&action.IsLimbAction)
         {
-            Pulse(action.FirstTarget);Pulse(action.SecondTarget);
+            // Hold HIT edges carry their own limb identity. The delayed return
+            // judgement may already belong to the opposite repetition.
+            return;
         }
         else hapticController.PulseOnce(TrackerWearLocation.Abdomen);
     }

@@ -152,8 +152,21 @@ internal sealed class SmplVrmSkinTransfer
         root.localPosition += localTranslation - appliedTranslation;
         appliedTranslation = localTranslation;
 
-        // WHY: Identical to smplPose(): the parent rotates each SMPL rest-bone
-        // offset, so translated contacts stay attached to the predicted limbs.
+        CalculatePose(local);
+
+        // WHY: humanoidPose() transfers the full source skin matrix, including
+        // translations for the VRM's consolidated chest, heel and hand bones.
+        Matrix4x4 meshToWorld = renderer.transform.localToWorldMatrix;
+        foreach (int i in hierarchyOrder)
+        {
+            Matrix4x4 target = meshToWorld * BoneMatrix(i);
+            skinBones[i].SetPositionAndRotation(target.GetColumn(3), target.rotation);
+        }
+    }
+
+    private void CalculatePose(Quaternion[] local)
+    {
+        // Identical to smplPose(): the parent rotates each SMPL rest-bone offset.
         for (int i = 0; i < 24; i++)
         {
             int parent = Parents[i];
@@ -162,18 +175,37 @@ internal sealed class SmplVrmSkinTransfer
                 globalRotations[parent] * (RestJoint(i) - RestJoint(parent));
         }
 
-        // WHY: humanoidPose() transfers the full source skin matrix, including
-        // translations for the VRM's consolidated chest, heel and hand bones.
+    }
+
+    private Matrix4x4 BoneMatrix(int index)
+    {
+        int source = contract.sourceBySkinIndex[index + contractBoneOffset];
+        Matrix4x4 sourceSkin = source < 0 ? Matrix4x4.identity : Matrix4x4.TRS(
+            jointPositions[source] - globalRotations[source] * RestJoint(source),
+            globalRotations[source], Vector3.one);
+        return fromSmpl * sourceSkin * toSmpl * restMeshBones[index];
+    }
+
+    // Evaluate the accepted calibration pose without moving the live avatar.
+    // Coach and game use the same skin transfer, so their height baseline agrees.
+    internal bool TryMeasureHeight(Animator target, Quaternion[] local, out float height)
+    {
+        height = 0f;
+        var requested = new[] { HumanBodyBones.Hips, HumanBodyBones.LeftFoot,
+            HumanBodyBones.RightFoot, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg };
+        var positions = new Vector3[requested.Length];
+        CalculatePose(local);
         Matrix4x4 meshToWorld = renderer.transform.localToWorldMatrix;
-        foreach (int i in hierarchyOrder)
+        for (int i = 0; i < requested.Length; i++)
         {
-            int source = contract.sourceBySkinIndex[i + contractBoneOffset];
-            Matrix4x4 sourceSkin = source < 0 ? Matrix4x4.identity : Matrix4x4.TRS(
-                jointPositions[source] - globalRotations[source] * RestJoint(source),
-                globalRotations[source], Vector3.one);
-            Matrix4x4 target = meshToWorld * fromSmpl * sourceSkin * toSmpl * restMeshBones[i];
-            skinBones[i].SetPositionAndRotation(target.GetColumn(3), target.rotation);
+            int index = Array.IndexOf(skinBones, target.GetBoneTransform(requested[i]));
+            if (index < 0) return false;
+            positions[i] = (meshToWorld * BoneMatrix(index)).MultiplyPoint3x4(Vector3.zero);
         }
+        float length = Vector3.Distance(positions[3], positions[4]) + Vector3.Distance(positions[4], positions[1]);
+        if (length < .01f) return false;
+        height = (positions[0].y - (positions[1].y + positions[2].y) * .5f) / length;
+        return !float.IsNaN(height) && !float.IsInfinity(height);
     }
 
     /// <summary>Read a reflected SMPL rest joint from the browser contract.</summary>

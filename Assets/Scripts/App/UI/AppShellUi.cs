@@ -38,9 +38,11 @@ namespace SpineRecovery.App
         {
             public readonly string Id = System.Guid.NewGuid().ToString("N");
             public string SessionId;
-            public int Item, Intensity, Pain;
+            public int Item;
         }
         private CalibrationAttempt calibrationAttempt;
+        public bool IsActionCalibrationPending => calibrationAttempt?.SessionId != null;
+        public string ActionCalibrationMessage { get; private set; }
         private float nextTrackerStatusRefresh;
         private Button adminImuCommitButton;
         private RectTransform adminImuBindingContent;
@@ -145,7 +147,7 @@ namespace SpineRecovery.App
             GameObject historyPanel = CreateHistoryPanel(safeContent);
             postActionScreen = new PostActionScreen();
             GameObject postTrainingPanel = postActionScreen.Build(safeContent, HandlePostActionBack,
-                HandlePostActionSubmitted, CalibrateBeforeNextAction);
+                HandlePostActionSubmitted, HandleSkipActionSubmitted);
             GameObject postTrainingStopPanel = CreatePostTrainingStopPanel(safeContent);
             GameObject routinePanel = CreateServerRoutinePanel(safeContent);
 
@@ -279,6 +281,7 @@ namespace SpineRecovery.App
                 nativeBusy = false;
                 loginGeneration++;
                 NativeMobileService.Call("logout");
+                if (loginMessage != null) loginMessage.text = NativeMobileService.SessionMessage ?? "";
             }
         }
 
@@ -793,8 +796,8 @@ namespace SpineRecovery.App
             postActionNumber = (bootstrap?.Training.FeedbackActionIndex ?? 0) + 1;
             if (postActionScreen != null) postActionScreen.Show(postActionNumber, postActionCount,
                 bootstrap?.Training.FeedbackActionName ?? DisplayActionName(plan),
-                bootstrap?.Training.CurrentResult?.completed == true || bootstrap?.Training.CanContinueAfterFeedback == true,
-                bootstrap?.Training.CanContinueAfterFeedback == true);
+                true, bootstrap?.Training.CanContinueAfterFeedback == true,
+                bootstrap?.Training.IsSkipFeedback == true, bootstrap?.Training.HasMoreActionFeedback == true);
             if (bootstrap != null && bootstrap.Router != null)
                 bootstrap.Router.Navigate(AppRoute.PostTrainingSurvey);
         }
@@ -818,12 +821,21 @@ namespace SpineRecovery.App
             bootstrap.Router.Navigate(AppRoute.History);
         }
 
-        private void CalibrateBeforeNextAction(int intensity, int pain)
+        private void HandleSkipActionSubmitted(string reason)
+        {
+            if (bootstrap.Training.SubmitSkipFeedback(reason)) return;
+            if (bootstrap.Training.HasPendingFeedback) { ShowPostTrainingSurvey(); return; }
+            RefreshHistorySummary();
+            bootstrap.Router.Navigate(AppRoute.History);
+        }
+
+        public void CalibrateBeforeNextAction()
         {
             var training = bootstrap.Training;
-            if (!training.HasPendingFeedback || !training.CanContinueAfterFeedback) return;
+            if (!training.CanCalibrateBeforeNextAction || calibrationAttempt != null) return;
+            ActionCalibrationMessage = null;
             StartSupineCalibration(new CalibrationAttempt { SessionId = training.CurrentPlan.sessionId,
-                Item = training.CurrentPrescriptionItemNumber, Intensity = intensity, Pain = pain });
+                Item = training.CurrentPrescriptionItemNumber });
         }
 
         private void FinishAfterPainStop()
@@ -846,6 +858,7 @@ namespace SpineRecovery.App
 
         private void HandleRegisterClicked()
         {
+            if (nativeBusy) return;
             if (registerAccountInput == null || registerPasswordInput == null || registerConfirmInput == null) return;
             if (string.IsNullOrWhiteSpace(registerAccountInput.text) || string.IsNullOrWhiteSpace(registerPasswordInput.text))
             {
@@ -859,6 +872,20 @@ namespace SpineRecovery.App
                 bootstrap.Router.Navigate(AppRoute.Login);
                 return;
             }
+            if (NativeMobileService.Available)
+            {
+                nativeBusy = true;
+                int generation = ++loginGeneration;
+                NativeMobileService.Instance.Request("register", new NativeRequest
+                { accountId = registerAccountInput.text, password = registerPasswordInput.text }, reply =>
+                {
+                    nativeBusy = false;
+                    if (generation != loginGeneration) return;
+                    if (!reply.ok) { loginMessage.text = reply.error; bootstrap.Router.Navigate(AppRoute.Login); return; }
+                    CompleteRegistration(JsonUtility.FromJson<UserSession>(reply.dataJson));
+                });
+                return;
+            }
             AccountRegistrationResult result = bootstrap.Users.TryRegister(registerAccountInput.text, registerPasswordInput.text, out UserSession session);
             if (result != AccountRegistrationResult.Success)
             {
@@ -867,6 +894,11 @@ namespace SpineRecovery.App
                 bootstrap.Router.Navigate(AppRoute.Login);
                 return;
             }
+            CompleteRegistration(session);
+        }
+
+        private void CompleteRegistration(UserSession session)
+        {
             bootstrap.State.SetSession(session);
             bootstrap.Training.RestoreForCurrentUser();
             activationCodeInput.text = "";
@@ -994,7 +1026,7 @@ namespace SpineRecovery.App
             int height = bootstrap.State.Session?.profile?.heightCm ?? 0;
             if (!EmbeddedSlimeVrBridge.TryOpenSupineCalibration(attempt.Id, height, out string error))
             {
-                if (attempt.SessionId != null) postActionScreen.ShowCalibrationMessage(error);
+                if (attempt.SessionId != null) ActionCalibrationMessage = error;
                 else
                 {
                     trackingStatusTitle.text = "无法启动卧姿校准";
@@ -1015,15 +1047,15 @@ namespace SpineRecovery.App
             if (attempt.SessionId != null)
             {
                 var training = bootstrap.Training;
-                if (bootstrap.State.Route != AppRoute.PostTrainingSurvey ||
-                    training.CurrentPlan?.sessionId != attempt.SessionId || training.CurrentPrescriptionItemNumber != attempt.Item ||
-                    !training.HasPendingFeedback || !training.CanContinueAfterFeedback) return;
+                if (training.CurrentPlan?.sessionId != attempt.SessionId || training.CurrentPrescriptionItemNumber != attempt.Item ||
+                    !training.CanCalibrateBeforeNextAction) return;
                 if (confirmed)
                 {
                     RecordTrackingCalibration();
-                    HandlePostActionSubmitted(attempt.Intensity, attempt.Pain);
+                    ActionCalibrationMessage = null;
+                    training.ContinuePrescription();
                 }
-                else postActionScreen.ShowCalibrationMessage("已保留答案，可重新校准或直接继续");
+                else ActionCalibrationMessage = "校准已取消，可重新校准或直接继续下一动作";
             }
             else if (bootstrap.State.Route == AppRoute.TrackingCalibration)
             {
@@ -1107,6 +1139,11 @@ namespace SpineRecovery.App
 
         private void HandleAuthenticated(UserSession session)
         {
+            if (NativeMobileService.Available && !session.profile.activationBound)
+            {
+                CompleteRegistration(session);
+                return;
+            }
             bootstrap.State.SetSession(session);
             RefreshHomeSummary();
             if (session.IsReturningUser)

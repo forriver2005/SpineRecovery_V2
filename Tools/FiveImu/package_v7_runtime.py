@@ -3,6 +3,7 @@ import argparse
 from io import BytesIO
 from pathlib import Path
 import tarfile
+from update_packaged_runtime import update
 
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("base", type=Path)
@@ -36,5 +37,6 @@ try:
         entry.size = len(flags)
         target.addfile(entry, BytesIO(flags))
     temporary.replace(a.output)
+    update(a.output)
 finally:
     temporary.unlink(missing_ok=True)

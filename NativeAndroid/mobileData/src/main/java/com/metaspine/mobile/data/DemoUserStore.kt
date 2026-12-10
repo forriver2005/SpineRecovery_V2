@@ -87,6 +87,8 @@ data class TrainingHistoryRecord(
     val replaySessionId: String = "",
     val feedbackActionIndex: Int = 0,
     val actionFeedbacks: List<ActionTrainingFeedback> = emptyList(),
+    val skipFeedbackPending: Boolean = false,
+    val deferActionFeedback: Boolean = false,
 )
 
 data class RememberedLogin(
@@ -245,6 +247,15 @@ class DemoUserStore(
         preferences.edit()
             .putString(userKey(user.accountId), SecureLocalData.seal(userKey(user.accountId), json))
             .apply()
+    }
+
+    fun serverSnapshot(accountId: String): JSONObject = loadUser(accountId).toJson()
+
+    fun restoreServerUser(accountId: String, snapshot: JSONObject?) {
+        val restored = snapshot?.let { parseUser(it.toString()) } ?: defaultNewUser(accountId)
+        require(restored.accountId == accountId) { "服务器账号数据不一致" }
+        preferences.edit().remove("deleted_$accountId").remove("deletion_pending_$accountId").commit()
+        saveUser(restored)
     }
 
     fun close() {
@@ -558,6 +569,8 @@ class DemoUserStore(
                             .put("replaySessionId", record.replaySessionId)
                             .put("feedbackActionIndex", record.feedbackActionIndex)
                             .put("actionFeedbacks", record.actionFeedbacks.toFeedbackJson())
+                            .put("skipFeedbackPending", record.skipFeedbackPending)
+                            .put("deferActionFeedback", record.deferActionFeedback)
                             .put("feedback", record.feedback?.let { feedback ->
                                 JSONObject()
                                     .put("feeling", feedback.feeling)
@@ -623,6 +636,8 @@ class DemoUserStore(
                     replaySessionId = item.optString("replaySessionId"),
                     feedbackActionIndex = item.optInt("feedbackActionIndex"),
                     actionFeedbacks = ActionTrainingFeedback.fromJson(item.optJSONArray("actionFeedbacks")),
+                    skipFeedbackPending = item.optBoolean("skipFeedbackPending"),
+                    deferActionFeedback = item.optBoolean("deferActionFeedback"),
                     feedback = item.optJSONObject("feedback")?.let { feedback ->
                         PostTrainingFeedback(
                             feeling = feedback.optString("feeling"),

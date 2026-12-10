@@ -75,9 +75,10 @@ data class ResultItem(
     val status: ResultSessionStatus,
     val modeResults: List<ResultModeResult>
 ) {
-    /** 与服务器一致：两种模式都完成才完成，都未开始才未开始，否则中断。 */
+    /** 游戏跳过时条目标记跳过；仅跳过教练仍可正常完成游戏。 */
     val derivedStatus: ResultSessionStatus
         get() = when {
+            modeResults.any { it.mode == ResultMode.Game && it.status == ResultSessionStatus.SKIPPED } -> ResultSessionStatus.SKIPPED
             modeResults.all { it.status.isFinished } -> ResultSessionStatus.COMPLETED
             modeResults.all { it.status == ResultSessionStatus.NOT_STARTED } -> ResultSessionStatus.NOT_STARTED
             else -> ResultSessionStatus.INTERRUPTED
@@ -387,8 +388,6 @@ data class PrescriptionResultV2(
                 ?.let(ResultModeSource::fromWire)
                 ?: throw invalid("${mode.wireValue} 模式数据来源不合法")
 
-            if (status == ResultSessionStatus.SKIPPED && mode != ResultMode.Coach)
-                throw invalid("只有教练模式可以跳过")
             if (status == ResultSessionStatus.NOT_STARTED) {
                 if (source != ResultModeSource.NotStarted ||
                     completedReps != 0L || durationSeconds != 0L || score != null

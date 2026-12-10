@@ -8,7 +8,7 @@ using UnityEngine;
 
 // The FBX export loses rotations on intermediate OpenSim wrist/ankle bones.
 // Import the accompanying original HumanPose recording directly instead.
-[ScriptedImporter(2, "coachrecording")]
+[ScriptedImporter(3, "coachrecording")]
 public sealed class RecordedCoachMotionImporter : ScriptedImporter
 {
     public override void OnImportAsset(AssetImportContext context)
@@ -82,15 +82,22 @@ public sealed class RecordedCoachMotionImporter : ScriptedImporter
         for (int f = first; f <= last; f++)
         {
             int index = f - first;
-            for (int m = 0; m < HumanTrait.MuscleCount; m++) values[m][index] = frames[f].muscles[sourceMuscles[m]];
-            Vector3 position = heading * frames[f].bodyPosition;
-            Quaternion rotation = heading * frames[f].bodyRotation;
+            for (int m = 0; m < HumanTrait.MuscleCount; m++)
+            {
+                string muscle=HumanTrait.MuscleName[m];
+                bool axial=mirrorSides&&!muscle.StartsWith("Left")&&!muscle.StartsWith("Right")&&muscle.Contains("Left-Right");
+                values[m][index] = frames[f].muscles[sourceMuscles[m]]*(axial?-1:1);
+            }
+            Vector3 position = frames[f].bodyPosition;
+            Quaternion rotation = frames[f].bodyRotation;
             if (mirrorSides)
             {
                 // Reflect the humanoid body frame for the opposite support side
                 // while limb channel swapping supplies the anatomical exchange.
-                rotation = new Quaternion(rotation.x, -rotation.y, rotation.z, -rotation.w);
+                position.x=-position.x;
+                rotation = new Quaternion(rotation.x, -rotation.y, -rotation.z, rotation.w);
             }
+            position=heading*position;rotation=heading*rotation;
             if (index > 0 && Quaternion.Dot(previous, rotation) < 0) rotation = new Quaternion(-rotation.x, -rotation.y, -rotation.z, -rotation.w);
             previous = rotation;
             float[] root = { position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w };

@@ -14,6 +14,7 @@ namespace SpineRecovery.App
         public string sceneName;
         public string motionPackageUri;
         public int holdSeconds = -1;
+        public int restSeconds = 30;
         public long prescriptionItemId;
         public int prescriptionPosition;
     }

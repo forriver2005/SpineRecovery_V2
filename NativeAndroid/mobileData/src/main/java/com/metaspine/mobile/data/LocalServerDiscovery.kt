@@ -5,7 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
-import com.metaspine.mobile.unified.BuildConfig
+import org.json.JSONObject
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -31,24 +31,58 @@ import javax.net.ssl.X509TrustManager
  */
 object LocalServerDiscovery {
     @Volatile private var resolver: Resolver? = null
-    val isEnabled: Boolean get() = BuildConfig.LOCAL_DISCOVERY_CERT_SHA256.isNotBlank()
+    @Volatile var binding: WorkstationBinding? = null
+        private set
+    val isEnabled: Boolean get() = true
 
-    private fun configuredResolver(): Resolver? = if (!isEnabled) null else
-        checkNotNull(resolver) { "本地服务器连接尚未初始化，请重启应用" }
+    private fun configuredResolver(): Resolver = checkNotNull(resolver) { "请先扫码绑定医生端" }
 
     @Synchronized fun initialize(context: Context) {
-        if (resolver != null || BuildConfig.LOCAL_DISCOVERY_CERT_SHA256.isBlank()) return
-        resolver = Resolver(context.applicationContext, LocalServerTrust(
-            BuildConfig.LOCAL_DISCOVERY_CERT_SHA256,
-            BuildConfig.LOCAL_DISCOVERY_SERVICE_ID,
-            BuildConfig.LOCAL_DISCOVERY_HOSPITAL_KEY))
+        resolver?.close()
+        binding = WorkstationBinding.read(context)
+        resolver = binding?.let { Resolver(context.applicationContext, it.trust, it.origin) }
     }
 
     fun openConnection(url: URL): HttpURLConnection =
-        configuredResolver()?.open(url) ?: (url.openConnection() as HttpURLConnection)
+        configuredResolver().open(url)
+
+    fun redeem(context: Context, code: PairingCode, installationId: String): WorkstationBinding {
+        val candidate = Resolver(context.applicationContext, code.binding.trust, code.binding.origin)
+        val connection = candidate.open(URL(code.binding.origin + "/api/patient/workstation-pair"))
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(JSONObject().put("token", code.token)
+                .put("installationId", installationId).toString().toByteArray()) }
+            val status = connection.responseCode
+            val stream = if (status == 200) connection.inputStream else connection.errorStream
+            val bytes = stream?.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(1024)
+                while (out.size() <= 8192) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    out.write(buffer, 0, count)
+                }
+                out.toByteArray()
+            } ?: byteArrayOf()
+            require(bytes.size <= 8192) { "医生端响应过长" }
+            val json = JSONObject(String(bytes, Charsets.UTF_8))
+            check(status == 200 && json.optInt("code", -1) == 0) { json.optString("message", "绑定失败，请重新扫码") }
+            val result = WorkstationBinding.parse(json.getJSONObject("data"))
+            check(result == code.binding) { "医生端身份与二维码不一致" }
+            return result
+        } finally { connection.disconnect(); candidate.close() }
+    }
 
     fun validateConnection(connection: HttpURLConnection) { resolver?.validate(connection) }
     fun invalidateConnection(connection: HttpURLConnection) { resolver?.invalidate(connection) }
+
+    internal fun connectionKey(connection: HttpURLConnection): Any =
+        resolver?.connectionKey(connection) ?: connection.url.toExternalForm()
 
     private data class WifiSnapshot(val network: Network, val host: String, val prefix: Int) {
         val key: String get() = "${network.networkHandle}|$host/$prefix"
@@ -56,7 +90,12 @@ object LocalServerDiscovery {
     private data class Endpoint(val candidate: LocalServerCandidate, val wifi: WifiSnapshot,
                                 val epoch: Long, val checkedAt: Long)
 
-    private class Resolver(context: Context, private val trust: LocalServerTrust) {
+    private class Resolver(context: Context, private val trust: LocalServerTrust, private val origin: String) {
+        @Volatile private var closed = false
+        fun close() {
+            closed = true
+            synchronized(connections) { connections.keys.toList().forEach { it.disconnect() }; connections.clear() }
+        }
         private val connectivity = context.getSystemService(ConnectivityManager::class.java)
         private val connections = Collections.synchronizedMap(WeakHashMap<HttpURLConnection, Endpoint>())
         private val lock = Any()
@@ -176,8 +215,8 @@ object LocalServerDiscovery {
             throw IOException("未在当前 Wi-Fi 找到已配置的服务器，请确认电脑服务已启动且两端连接同一网络")
         }
 
-        private fun resolve(origin: String): Endpoint = synchronized(discoveryLock) {
-            check(origin == BuildConfig.SERVER_BASE_URL) { "当前账号未授权连接此医院" }
+        private fun resolve(requestOrigin: String): Endpoint = synchronized(discoveryLock) {
+            check(!closed && requestOrigin == origin) { "当前账号未授权连接此医院，请重新登录" }
             val current = observe() ?: throw IOException("请先连接服务器所在的 Wi-Fi")
             val old = synchronized(lock) { endpoint }?.takeIf { it.wifi.key == current.key }
             if (old != null && SystemClock.elapsedRealtime() - old.checkedAt < 15_000)
@@ -201,11 +240,14 @@ object LocalServerDiscovery {
         fun validate(connection: HttpURLConnection) {
             val captured = connections[connection] ?: return
             val current = observe()
-            if (current?.key != captured.wifi.key || synchronized(lock) { epoch != captured.epoch }) {
+            if (closed || current?.key != captured.wifi.key || synchronized(lock) { epoch != captured.epoch }) {
                 connection.disconnect()
                 throw IOException("网络连接已变化，请重试；本地数据已保留")
             }
         }
+
+        fun connectionKey(connection: HttpURLConnection): Any? =
+            connections[connection]?.let { this to it.epoch }
 
         fun invalidate(connection: HttpURLConnection) {
             val captured = connections.remove(connection) ?: return

@@ -2,8 +2,8 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-// Mirror the presentation pose after the original coach and any preview samplers have run.
-[DefaultExecutionOrder(10000)]
+// Mirror after the original coach, preview samplers and practice display rotation.
+[DefaultExecutionOrder(21000)]
 internal sealed class CoachAvatarVisual : MonoBehaviour
 {
     private static readonly HumanBodyBones[] SupportBones =
@@ -22,6 +22,8 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
     private SkinnedMeshRenderer[] sourceMeshes;
     private Transform[] sourceSupport;
     private Transform[] visualSupport;
+    private Transform sourceTorso;
+    private Transform visualTorso;
     private HumanPoseHandler sourcePose;
     private HumanPoseHandler visualPose;
     private HumanPose pose;
@@ -40,6 +42,7 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
         sourceMeshes = source.GetComponentsInChildren<SkinnedMeshRenderer>(true)
             .Where(mesh => !mesh.forceRenderingOff).ToArray();
         sourceSupport = SupportBones.Select(source.GetBoneTransform).ToArray();
+        sourceTorso = source.GetBoneTransform(HumanBodyBones.UpperChest) ?? sourceSupport[2];
     }
 
     internal void SetModel(GameObject prefab)
@@ -75,6 +78,7 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
         model.transform.localScale = transform.localScale;
         scaleRatio = LegLength(source) / LegLength(visual);
         visualSupport = SupportBones.Select(visual.GetBoneTransform).ToArray();
+        visualTorso = visual.GetBoneTransform(HumanBodyBones.UpperChest) ?? visualSupport[2];
         sourcePose ??= new HumanPoseHandler(source.avatar, transform);
         visualPose = new HumanPoseHandler(visual.avatar, visual.transform);
         LateUpdate();
@@ -122,6 +126,11 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
 
     private void LateUpdate()
     {
+        SyncPose();
+    }
+
+    internal void SyncPose()
+    {
         if (visual == null) return;
         bool visible = source.gameObject.activeInHierarchy &&
             System.Array.Exists(sourceMeshes, mesh => mesh.enabled && mesh.gameObject.activeInHierarchy);
@@ -141,6 +150,18 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
         visualPose.SetHumanPose(ref pose);
 
         Vector3 up = transform.up;
+        // Humanoid retargeting can skew the horizontal trunk axis on a different
+        // rig. Preserve the source heading before anchoring hips and floor.
+        Vector3 sourceHeadward = sourceTorso.position - sourceSupport[0].position;
+        Vector3 visualHeadward = visualTorso.position - visualSupport[0].position;
+        Vector3 sourceHeading = Vector3.ProjectOnPlane(sourceHeadward, up);
+        Vector3 visualHeading = Vector3.ProjectOnPlane(visualHeadward, up);
+        if (sourceHeading.sqrMagnitude > sourceHeadward.sqrMagnitude * .4f &&
+            visualHeading.sqrMagnitude > visualHeadward.sqrMagnitude * .4f)
+        {
+            root.rotation = Quaternion.AngleAxis(
+                Vector3.SignedAngle(visualHeading, sourceHeading, up), up) * root.rotation;
+        }
         Vector3 hipOffset = sourceSupport[0].position - visualSupport[0].position;
         root.position += Vector3.ProjectOnPlane(hipOffset, up) +
             up * (LowestPoint(sourceSupport, up) - LowestPoint(visualSupport, up));

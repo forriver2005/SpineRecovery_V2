@@ -456,33 +456,10 @@ public sealed class CoachingActionLibrary : MonoBehaviour
 
     private void FrameCoachFromCurrentPose()
     {
+        if (!TryGetPreferredViewDirection(coachAnimator, entries[selectedIndex].viewAngle,
+                Vector3.up, out Vector3 viewDirection)) return;
         Transform hips = coachAnimator.GetBoneTransform(HumanBodyBones.Hips);
         Transform head = coachAnimator.GetBoneTransform(HumanBodyBones.Head);
-        Transform leftShoulder = coachAnimator.GetBoneTransform(HumanBodyBones.LeftShoulder) ??
-            coachAnimator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
-        Transform rightShoulder = coachAnimator.GetBoneTransform(HumanBodyBones.RightShoulder) ??
-            coachAnimator.GetBoneTransform(HumanBodyBones.RightUpperArm);
-        if (hips == null || head == null || leftShoulder == null || rightShoulder == null)
-        {
-            return;
-        }
-
-        Vector3 bodyUp = (head.position - hips.position).normalized;
-        Vector3 bodyRight = (rightShoulder.position - leftShoulder.position).normalized;
-        Vector3 front = Vector3.Cross(bodyRight, bodyUp).normalized;
-        if (front.sqrMagnitude < 0.5f || bodyUp.sqrMagnitude < 0.5f)
-        {
-            return;
-        }
-
-        // Keep world up on screen so recorded lying poses stay horizontal.
-        // Prone poses need a side view instead of a view through the floor.
-        bool prone = front.y < -0.6f;
-        float angle = prone && Mathf.Approximately(entries[selectedIndex].viewAngle, 0f)
-            ? 90f : entries[selectedIndex].viewAngle;
-        float radians = angle * Mathf.Deg2Rad;
-        Vector3 viewDirection = (front * Mathf.Cos(radians) +
-            bodyRight * Mathf.Sin(radians) + Vector3.up * (prone ? 0.45f : 0.12f)).normalized;
         Vector3 screenUp = Vector3.ProjectOnPlane(Vector3.up, viewDirection).normalized;
         if (screenUp.sqrMagnitude < 0.5f)
         {
@@ -527,6 +504,50 @@ public sealed class CoachingActionLibrary : MonoBehaviour
         previewPitch = 0f;
         previewCamera.transform.SetPositionAndRotation(
             target + viewDirection * previewDistance, rotation);
+    }
+
+    internal static bool TryGetPracticeViewDirection(Animator animator, string scene,
+        Vector3 up, out Vector3 direction)
+    {
+        direction = Vector3.zero;
+        string action = TrainingActionCatalog.ForCoach(scene)?.Key;
+        if (action == "side_bridge_right") action = "side_bridge";
+        var catalog = JsonUtility.FromJson<Catalog>(Resources.Load<TextAsset>("ActionLibrary/catalog").text);
+        var entry = Array.Find(catalog.items, item => item.id == action);
+        return entry != null && TryGetPreferredViewDirection(animator, entry.viewAngle, up, out direction);
+    }
+
+    private static bool TryGetPreferredViewDirection(Animator coachAnimator, float viewAngle,
+        Vector3 up, out Vector3 viewDirection)
+    {
+        viewDirection = Vector3.zero;
+        Transform hips = coachAnimator.GetBoneTransform(HumanBodyBones.Hips);
+        Transform head = coachAnimator.GetBoneTransform(HumanBodyBones.Head);
+        Transform leftShoulder = coachAnimator.GetBoneTransform(HumanBodyBones.LeftShoulder) ??
+            coachAnimator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+        Transform rightShoulder = coachAnimator.GetBoneTransform(HumanBodyBones.RightShoulder) ??
+            coachAnimator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        if (hips == null || head == null || leftShoulder == null || rightShoulder == null)
+        {
+            return false;
+        }
+
+        Vector3 bodyUp = (head.position - hips.position).normalized;
+        Vector3 bodyRight = (rightShoulder.position - leftShoulder.position).normalized;
+        Vector3 front = Vector3.Cross(bodyRight, bodyUp).normalized;
+        if (front.sqrMagnitude < 0.5f || bodyUp.sqrMagnitude < 0.5f)
+        {
+            return false;
+        }
+
+        // Keep world up on screen so recorded lying poses stay horizontal.
+        // Prone poses need a side view instead of a view through the floor.
+        bool prone = Vector3.Dot(front, up) < -0.6f;
+        float angle = prone && Mathf.Approximately(viewAngle, 0f) ? 90f : viewAngle;
+        float radians = angle * Mathf.Deg2Rad;
+        viewDirection = (front * Mathf.Cos(radians) +
+            bodyRight * Mathf.Sin(radians) + up * (prone ? 0.45f : 0.12f)).normalized;
+        return true;
     }
 
     internal void OrbitPreview(Vector2 delta)

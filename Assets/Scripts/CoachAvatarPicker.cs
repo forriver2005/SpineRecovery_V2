@@ -13,6 +13,7 @@ internal sealed class CoachAvatarPicker : MonoBehaviour
         { "Coach06_Rain", "Coach07_Snow", "Coach09_FemaleAthlete", "Coach10_Boxer" };
     private static readonly string[] Labels = { "Rain", "Snow", "Female Athlete", "Boxer", "原版" };
     private static int Selection => Mathf.Clamp(PlayerPrefs.GetInt(PreferenceKey, 0), 0, ModelFiles.Length);
+    internal static bool UsesReplacement => Selection < ModelFiles.Length;
     private static event Action SelectionChanged;
 
     private Button button;

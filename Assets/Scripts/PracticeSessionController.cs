@@ -112,6 +112,9 @@ public class PracticeSessionController : MonoBehaviour
     private DisplayYawRestore displayYawRestore;
     private DisplayYawRestore userDisplayYawRestore;
     private float coachDisplayYaw;
+    private float initialCoachDisplayYaw;
+    private bool initialCoachViewPending;
+    private Animator initialViewCoach;
     private float preparationCoachScale = 1f;
     private float userDisplayYaw;
     private bool aligningInitialUserYaw;
@@ -364,6 +367,13 @@ public class PracticeSessionController : MonoBehaviour
         // Sample the source pose, never the display correction from a previous call.
         displayYawRestore.Restore();
         userDisplayYawRestore.Restore();
+        if (avatarDirectionReference == null)
+            avatarDirectionReference = FindSharedDisplayReference(user.transform, coach.transform);
+        // Use the presentation floor, independent of the camera's tilt.
+        Vector3 up = avatarDirectionReference != null ? avatarDirectionReference.up : ResolveWorldUp();
+        if (aligningInitialUserYaw && initialViewCoach != CoachAvatarVisual.VisibleAnimator(coach))
+            initialCoachViewPending = true;
+        if (initialCoachViewPending && !InitializeCoachView(coach, up)) return;
         bool allowPreparationZoom = !trainingPlaybackStarted && deltaTime > 0f;
         bool showCorrection = flowPresentation != null && flowPresentation.ShouldMagnifyPreparationCorrection;
         preparationCoachScale = allowPreparationZoom
@@ -371,15 +381,13 @@ public class PracticeSessionController : MonoBehaviour
             : 1f;
         if (preparationCoachScale > 1f)
         {
-            displayYawRestore.ApplyScale(coach.transform, preparationCoachScale);
+            if (userDisplayYaw != 0f)
+                userDisplayYawRestore.Apply(user.transform, up, userDisplayYaw);
+            displayYawRestore.ApplyScale(coach.transform, preparationCoachScale, up, coachDisplayYaw);
             return;
         }
         if (orientationMode == CoachOrientationMode.FollowUser)
         {
-            if (avatarDirectionReference == null)
-                avatarDirectionReference = FindSharedDisplayReference(user.transform, coach.transform);
-            // A camera tilt must not change what counts as lying or upright.
-            Vector3 up = avatarDirectionReference != null ? avatarDirectionReference.up : ResolveWorldUp();
             if (deltaTime > 0f)
             {
                 bool fresh = aligningInitialUserYaw
@@ -390,7 +398,7 @@ public class PracticeSessionController : MonoBehaviour
                     TryCalculateYawAlignmentDegrees(coachDirection, userDirection, up, out float targetYaw))
                 {
                     if (aligningInitialUserYaw)
-                        AlignInitialUserYaw(-targetYaw, deltaTime);
+                        AlignInitialUserYaw(initialCoachDisplayYaw - targetYaw, deltaTime);
                     else
                         UpdateFollowYaw(axis, Mathf.DeltaAngle(0f, targetYaw + userDisplayYaw), deltaTime);
                 }
@@ -410,6 +418,26 @@ public class PracticeSessionController : MonoBehaviour
         if (!TryCalculateYawAlignmentDegrees(coachHeading, userHeading,
                 avatarDirectionReference.up, out float coachToUser)) return;
         displayYawRestore.Apply(user.transform, avatarDirectionReference.up, -coachToUser);
+    }
+
+    private bool InitializeCoachView(Animator coach, Vector3 up)
+    {
+        // Capture once from the exercise pose, before a tracker heading can move it.
+        coach.GetComponent<CoachAvatarVisual>()?.SyncPose();
+        Animator visibleCoach = CoachAvatarVisual.VisibleAnimator(coach);
+        if (CoachAvatarPicker.UsesReplacement && visibleCoach == coach) return false;
+        if (Camera.main == null || !TryGetFollowTorsoDirection(coach, out Vector3 torso) ||
+            SelectFollowHeadingAxis(torso, torso, up, FollowHeadingAxis.None) != FollowHeadingAxis.Headward ||
+            !CoachingActionLibrary.TryGetPracticeViewDirection(visibleCoach, gameObject.scene.name, up,
+                out Vector3 viewDirection)) return false;
+        Vector3 toCamera = Camera.main.transform.position -
+            coach.GetBoneTransform(HumanBodyBones.Hips).position;
+        if (!TryCalculateYawAlignmentDegrees(viewDirection, toCamera, up, out initialCoachDisplayYaw))
+            return false;
+        coachDisplayYaw = initialCoachDisplayYaw;
+        initialViewCoach = visibleCoach;
+        initialCoachViewPending = false;
+        return true;
     }
 
     private void CaptureAuthoredCoachRotation()
@@ -661,6 +689,7 @@ public class PracticeSessionController : MonoBehaviour
             "PracticeSessionController: starting coach-mode introduction.",
             this);
         ResetUserDirectionLock();
+        initialCoachViewPending = orientationMode == CoachOrientationMode.FollowUser;
         aligningInitialUserYaw = orientationMode == CoachOrientationMode.FollowUser &&
             FiveImuVmcSession.UsesModel(gameObject.scene);
         if (!FiveImuVmcSession.IsReady(gameObject.scene))
@@ -2488,6 +2517,9 @@ public class PracticeSessionController : MonoBehaviour
         displayYawRestore?.Restore();
         userDisplayYawRestore?.Restore();
         coachDisplayYaw = 0f;
+        initialCoachDisplayYaw = 0f;
+        initialCoachViewPending = false;
+        initialViewCoach = null;
         userDisplayYaw = 0f;
         aligningInitialUserYaw = false;
         followHeadingAxis = FollowHeadingAxis.None;
@@ -2726,13 +2758,14 @@ public class DisplayYawRestore : MonoBehaviour
         root.rotation = Quaternion.AngleAxis(yaw, up) * root.rotation;
     }
 
-    public void ApplyScale(Transform target, float scale)
+    public void ApplyScale(Transform target, float scale, Vector3 up, float yaw)
     {
         Restore();
         root = target;
         rawLocalRotation = root.localRotation;
         rawLocalScale = root.localScale;
         scaleOverridden = true;
+        root.rotation = Quaternion.AngleAxis(yaw, up) * root.rotation;
         root.localScale = rawLocalScale * scale;
     }
 

@@ -114,7 +114,28 @@ TEMPLATES = {
     ("hipthrust", "supine"): _SUPINE_ARMS_AT_SIDES,
     ("crunch", "supine"): _SUPINE_HANDS_BEHIND_HEAD,
     ("deadbug", "tabletop"): _TABLETOP,
+    # Dead-bug preparation: knees bent, feet flat, arms along the body -- the hip-thrust start pose.
+    ("deadbug", "supine"): _SUPINE_ARMS_AT_SIDES,
 }
+
+# Waist (SMPL pelvis global: x body-left, y spine toward the head, z chest/front) in each start pose,
+# same body frame as the limb templates (+z = head direction made horizontal, +y up).  Used only by
+# the unconditional start-pose reset; the checked fit above never corrects the waist.
+_WAIST_QUADRUPED = _frame((1, 0, 0), (0, 0, 1), (0, -1, 0))      # trunk level, chest down
+_WAIST_SUPINE = _frame((-1, 0, 0), (0, 0, 1), (0, 1, 0))         # on the back, chest up
+_WAIST_SIDE_LEFT_DOWN = _frame((0, -1, 0), (0, 0, 1), (-1, 0, 0))
+_WAIST_SIDE_RIGHT_DOWN = _frame((0, 1, 0), (0, 0, 1), (1, 0, 0))
+WAIST_TEMPLATES = {
+    ("sidebridge_left", "side_rest"): _WAIST_SIDE_LEFT_DOWN,
+    ("sidebridge_right", "side_rest"): _WAIST_SIDE_RIGHT_DOWN,
+    ("birddog", "quadruped"): _WAIST_QUADRUPED,
+    ("lyingcat", "quadruped"): _WAIST_QUADRUPED,
+    ("hipthrust", "supine"): _WAIST_SUPINE,
+    ("crunch", "supine"): _WAIST_SUPINE,
+    ("deadbug", "tabletop"): _WAIST_SUPINE,
+    ("deadbug", "supine"): _WAIST_SUPINE,
+}
+WAIST_AXIS = np.array([0.0, 1.0, 0.0])     # spine
 # Mounting residual after the heading: its swing moves where the bone points (live mounting errors
 # 2-21 deg); its twist is mostly the palm's orientation (live hip thrust: right palm ~45 deg off "down").
 # Crunch: arms at the sides instead of hands behind the head shows up as a 150-177 deg twist (palm down vs up).
@@ -138,7 +159,7 @@ MAX_ELEVATION_DEG = 25.0    # bone elevation is heading-free: the user is not in
 
 def elevation_error(label: str, bone: np.ndarray, measured: np.ndarray) -> float:
     """|elevation(measured bone axis) - elevation(template bone axis)| in degrees (yaw-invariant)."""
-    axis = BONE_AXES[label]
+    axis = BONE_AXES.get(label, WAIST_AXIS)
     el = lambda v: np.degrees(np.arcsin(np.clip(v[1], -1.0, 1.0)))
     return float(abs(el(measured @ axis) - el(bone @ axis)))
 
@@ -238,16 +259,52 @@ def fit_calibrator(calibrator, samples, action: str, start_pose: str):
     return True, f"start pose fit ({action}/{start_pose}): {report}"
 
 
+RESET_MESSAGE = "start pose fit ({action}/{start_pose}): 无条件重置为起始姿势（{frames}帧平均）"
+
+
+def reset_calibrator(calibrator, samples, action: str, start_pose: str):
+    """Unconditional start-pose reset: declare the mean of `samples` to BE the start pose.
+
+    Every sensor, the waist included, gets the heading/mounting correction that maps its mean raw
+    orientation exactly onto the template; no stillness, elevation, swing or twist check.  From then
+    on each corrected sensor is the template rotated by that sensor's motion since the reset, so a
+    user who did not move keeps producing the start pose whatever they actually did at the reset.
+    Returns (True, message); (False, message) only when there is no template or no samples."""
+    key = (action, start_pose)
+    if key not in TEMPLATES or key not in WAIST_TEMPLATES:
+        return False, f"start pose fit ({action}/{start_pose}): 没有起始姿势模板，无法无条件重置"
+    labels = calibrator.labels
+    samples = np.asarray(samples)
+    if "waist" not in labels or samples.ndim != 4 or len(samples) == 0:
+        return False, f"start pose fit ({action}/{start_pose}): 没有传感器数据，无法重置"
+    holds = {label: Rotation.from_matrix(samples[:, i]).mean().as_matrix() for i, label in enumerate(labels)}
+    template = {**TEMPLATES[key], "waist": WAIST_TEMPLATES[key]}
+    fitted, _rejected = fit(template, holds, holds["waist"], FREE_TWIST.get(key, frozenset()),
+                            None, enforce_limits=False)
+    for label, (heading, mount, *_rest) in fitted.items():
+        i = labels.index(label)
+        calibrator.headings[i], calibrator.corrections[i] = heading, mount
+    return True, RESET_MESSAGE.format(action=action, start_pose=start_pose, frames=len(samples))
+
+
 def head_yaw(waist: np.ndarray) -> np.ndarray:
     """Yaw rotation taking the template +z (head direction) to the measured trunk's head direction."""
     spine = waist @ np.array([0.0, 1.0, 0.0])
+    if np.hypot(spine[0], spine[2]) < 0.5:
+        # WHY: an upright trunk (e.g. sitting during an unconditional reset) has no level spine;
+        # its chest direction is the stable horizontal heading.
+        spine = waist @ np.array([0.0, 0.0, 1.0])
     return _yaw(float(np.arctan2(spine[0], spine[2])))
+
+
+def _bone_axis(label: str) -> np.ndarray:
+    return BONE_AXES.get(label, WAIST_AXIS)
 
 
 def swing_twist_deg(label: str, mount: np.ndarray):
     """Split a sensor-frame correction into the swing of the bone axis (changes where the bone points)
     and the twist about it (palm orientation only)."""
-    axis = BONE_AXES[label]
+    axis = _bone_axis(label)
     swing = _rotation_between(axis, mount @ axis)
     return _angle_deg(swing), _angle_deg(swing.T @ mount)
 
@@ -271,7 +328,7 @@ def fit(template: dict, holds: dict, waist: np.ndarray, free_twist=frozenset(), 
             continue
         target = facing @ bone
         measured = holds[label]
-        axis = BONE_AXES[label]
+        axis = _bone_axis(label)
         want, have = target @ axis, measured @ axis
         if label in free_twist:
             heading = np.eye(3)

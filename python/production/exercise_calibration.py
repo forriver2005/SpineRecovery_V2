@@ -9,9 +9,11 @@ import math
 from collections import deque
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 from production.bridge_contact import (TRUNK_BIAS_MAX_SPREAD_DEG, WAIST_FLAT_MAX_DEG, trunk_bias,
                                        waist_flat_fit)
 from production.start_pose_fit import TEMPLATES as START_POSE_TEMPLATES, fit_calibrator as fit_start_pose
+from production.start_pose_fit import reset_calibrator as reset_start_pose
 from production.hold_floor import CONTACT_REGIONS
 from production.pose_calibration import (
     BONE_AXES, _angle_deg, _azimuth,
@@ -39,7 +41,6 @@ EXERCISES = {
     # second records the network's trunk output while lying flat (bridge models only, bridge_contact.py).
     "hipthrust": {"label": "臀桥", "default_start_pose": "supine", "start_poses": {
         "supine": step("supine_check", "臀桥起始姿势：仰卧屈膝、双脚踩地，背部和臀部贴垫；双臂伸直贴身体两侧，手指朝脚、掌心向下，保持不动。"),
-        "raised": step("bridge_check", "臀桥抬臀起始姿势：保持双脚和肩背支撑，抬髋后保持不动。"),
     }, "steps": [
         step("supine_straight_flat", "仰卧，背部、臀部和头都平贴垫子；双腿伸直、平行放在垫上；双臂伸直贴身体两侧，"
                                       "手指朝脚、掌心向下。保持不动。", 10),
@@ -48,21 +49,18 @@ EXERCISES = {
         step("supine_check", "缓慢落臀回到准备姿势，双臂仍贴体侧，保持不动。", 6)]},
     "sidebridge_left": {"label": "侧桥（左侧支撑）", "default_start_pose": "side_rest", "start_poses": {
         "side_rest": step("side_left", "左侧桥起始姿势（未撑起）：左侧卧，左肘撑在肩下、前臂平放朝前、掌心向下；大腿与身体成一条直线，双膝弯曲约90度、小腿向后折叠放在垫上；右臂伸直沿身体、手放在大腿外侧。先不抬髋，保持不动。", 10),
-        "side_raised": step("side_left_check", "左侧桥抬髋起始姿势：左肘支撑并抬髋，保持不动。"),
     }, "steps": [STRAIGHT,
         step("side_left", "左侧卧，左肘在肩下、左前臂水平朝胸前；右臂伸直沿身体指向脚端。先不抬髋，保持不动。", 10),
         step("side_left_check", "维持左肘支撑，缓慢抬髋；左前臂朝胸前、右臂沿体侧，保持不动。"),
         step("side_legs_check", "落髋后保持侧卧，双腿伸直、双小腿沿身体指向脚端且平行，保持不动。")]},
     "sidebridge_right": {"label": "侧桥（右侧支撑）", "default_start_pose": "side_rest", "start_poses": {
         "side_rest": step("side_right", "右侧桥起始姿势（未撑起）：右侧卧，右肘撑在肩下、前臂平放朝前、掌心向下；大腿与身体成一条直线，双膝弯曲约90度、小腿向后折叠放在垫上；左臂伸直沿身体、手放在大腿外侧。先不抬髋，保持不动。", 10),
-        "side_raised": step("side_right_check", "右侧桥抬髋起始姿势：右肘支撑并抬髋，保持不动。"),
     }, "steps": [STRAIGHT,
         step("side_right", "右侧卧，右肘在肩下、右前臂水平朝胸前；左臂伸直沿身体指向脚端。先不抬髋，保持不动。", 10),
         step("side_right_check", "维持右肘支撑，缓慢抬髋；右前臂朝胸前、左臂沿体侧，保持不动。"),
         step("side_legs_check", "落髋后保持侧卧，双腿伸直、双小腿沿身体指向脚端且平行，保持不动。")]},
     "crunch": {"label": "卷腹", "default_start_pose": "supine", "start_poses": {
         "supine": step("supine_check", "卷腹起始姿势：仰卧屈膝、双脚踩地，背部平贴垫子；双手抱在头后、手肘向两侧打开，保持不动。"),
-        "raised": step("crunch_check", "卷腹抬肩起始姿势：小幅抬起肩胛，双臂沿大腿伸出，保持不动。"),
     }, "steps": [STRAIGHT,
         step("supine_check", "屈膝、脚踩地，双臂伸直平放体侧，先放松躺好，保持不动。"),
         step("crunch_check", "小幅卷腹抬起肩胛，双臂伸直沿大腿朝脚端伸出、尽量平行地面；不拉头，保持不动。"),
@@ -261,6 +259,22 @@ class ExerciseCalibration:
         cal = self.calibrator
         samples = np.asarray(cal._history)[-int(seconds * 60):]
         old = (cal.headings.copy(), cal.corrections.copy(), cal.bridge_waist, cal.bridge_trunk)
+        if (self.simple_start_only and (self.action, self.start_pose) in START_POSE_TEMPLATES
+                and pose == EXERCISES[self.action]["start_poses"][self.start_pose]["pose"]):
+            # WHY: The start pose is a RESET, not a test: whatever the user is doing at the end of the
+            # hold is declared to be the start pose (all five sensors, waist included), and later
+            # output is that pose plus each sensor's motion since the reset.  No posture check.
+            passed, message = reset_start_pose(cal, samples, self.action, self.start_pose)
+            if passed and self.action == "hipthrust":
+                # The lie-flat waist correction of the bridge models; after the reset the waist
+                # already lies flat, so this is ~identity and never rejects.
+                index = cal.labels.index("waist")
+                mean = Rotation.from_matrix(np.asarray(samples)[:, index]).mean().as_matrix()
+                correction, _tilt = waist_flat_fit(cal.headings[index] @ mean @ cal.corrections[index])
+                cal.bridge_waist = correction
+            if not passed:
+                cal.headings[:], cal.corrections[:], cal.bridge_waist, cal.bridge_trunk = old
+            return passed, f"exercise calibration ({pose}): {message}"
         report, passed = [], True
         waist_hold = cal._latest_hold(samples, "waist", level=False)
         if waist_hold is None:
@@ -273,22 +287,6 @@ class ExerciseCalibration:
             hint = ("请侧卧，胸口朝正前方，不要向前或向后翻" if pose.startswith("side_")
                     else "请按提示仰卧或四点跪姿")
             return False, f"exercise calibration ({pose}): 躯干姿势不符，{hint}"
-        if (self.simple_start_only and (self.action, self.start_pose) in START_POSE_TEMPLATES
-                and pose == EXERCISES[self.action]["start_poses"][self.start_pose]["pose"]):
-            # Full start-pose template (start_pose_fit.py): world heading + mounting of every limb sensor.
-            passed, message = fit_start_pose(cal, samples, self.action, self.start_pose)
-            if passed and self.action == "hipthrust":
-                # The hip-thrust start lies flat on the back: it also gives the lie-flat waist correction
-                # (bridge models, bridge_contact.py).  The trunk output bias follows at the model rebase,
-                # once the network sees the corrected input (pose_context.estimate_trunk_bias).
-                correction, tilt = waist_flat_fit(waist)
-                if correction is None or tilt > WAIST_FLAT_MAX_DEG:
-                    cal.headings[:], cal.corrections[:], cal.bridge_waist, cal.bridge_trunk = old
-                    return False, (f"exercise calibration ({pose}): {message}；平躺校准失败（腰部倾斜{tilt:.0f}°），"
-                                   "请背部和臀部平贴垫子")
-                cal.bridge_waist = correction
-                message += f"；腰部平躺已校准（{tilt:.0f}°）"
-            return passed, f"exercise calibration ({pose}): {message}"
         # As with bird-dog, use the neutral trunk for reach headings: the lumbar
         # sensor may yaw while an arm reaches, even if the shoulders stay square.
         reference = self.reference_waist if pose in ("cat_left", "cat_right") else None

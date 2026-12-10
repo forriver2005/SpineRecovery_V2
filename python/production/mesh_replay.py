@@ -46,13 +46,14 @@ def recorded_unity_quaternions(rows, n_frames, field="unityLocalQuaternions"):
 def recorded_root_translations(rows, n_frames):
     """Forward-fill the recorded Unity-world root translation for the processed pane."""
     roots = np.zeros((n_frames, 3), dtype=np.float32)
-    for row in rows:
-        values = np.asarray(row.get("rootTranslation", []), dtype=np.float32)
-        if values.size == 3:
-            roots[_recorded_frame_index(row, n_frames)] = values
     filled = np.zeros(n_frames, dtype=bool)
     for row in rows:
-        if np.asarray(row.get("rootTranslation", [])).size == 3:
+        values = np.asarray(row.get("rootTranslation", []), dtype=np.float32)
+        legacy = np.asarray((row.get("diagnostics") or {}).get("rootTranslation", []), dtype=np.float32)
+        if legacy.size == 3 and (values.size != 3 or not np.any(values)):
+            values = legacy
+        if values.size == 3:
+            roots[_recorded_frame_index(row, n_frames)] = values
             filled[_recorded_frame_index(row, n_frames)] = True
     for index in range(1, n_frames):
         if not filled[index]:
@@ -79,11 +80,35 @@ def recorded_labels(rows, n_frames):
     for row in rows:
         if row.get("type") == "prediction":
             index = int(min(max(round(float(row.get("t", 0.0)) * 60), 0), n_frames - 1))
-            labels[index] = _leg_label(row.get("diagnostics"))
+            contact = row.get("currentBirdDogContact")
+            labels[index] = bird_dog_label(contact) if contact is not None else _leg_label(row.get("diagnostics"))
     for i in range(1, n_frames):
         if not labels[i]:
             labels[i] = labels[i - 1]
     return labels
+
+
+def bird_dog_label(contact):
+    """Show actual anchor state; a floor collision does not mean a locked support."""
+    reasons = {
+        "missing/stale IMU": "传感器数据不足",
+        "knee not bent": "屈膝形态未恢复",
+        "support IMU reference missing": "缺少支撑姿态参考",
+        "IMU not back at support pose": "小腿尚未回到标定支撑姿态",
+        "return not observed": "尚未确认返回动作",
+        "IMU moving": "小腿仍在运动",
+        "knee still returning": "膝盖仍在回收移动",
+        "confirming return": "等待连续稳定",
+        "return and stillness confirmed": "等待支撑形态确认",
+    }
+    parts = []
+    for side, joint, name in (("left", 4, "左膝"), ("right", 5, "右膝")):
+        locked = contact.get("contactLocked", {})
+        is_locked = locked.get(joint, locked.get(str(joint), False))
+        evidence = contact.get("kneeSupportEvidence", {}).get(side, {})
+        text = "已锁定" if is_locked else "待确认 · " + reasons.get(evidence.get("reason"), "未锁定")
+        parts.append(f"{name}：{text}")
+    return "<br>".join(parts) + "<br><span>贴地画面不等于支撑确认；待确认时不固定接触点。</span>"
 
 
 def deadbug_fixed_quaternions(recording, rows, frames, leg_mode="auto", model_id=None,
@@ -113,6 +138,98 @@ def deadbug_fixed_quaternions(recording, rows, frames, leg_mode="auto", model_id
     return quats[:frames], labels[:frames]
 
 
+def current_birddog_rows(rows):
+    """Replay recorded raw predictions through today's bird-dog contact solver."""
+    from production.birddog_floor import BirdDogFloor, grounded_root_translation
+    from production.rotmat import unity_quaternions_to_smpl
+    from production.rotmat import batch_smpl_matrix_to_unity_quat_xyzw
+
+    floor = BirdDogFloor()
+    hold = []
+    result = []
+    for row in rows:
+        if row.get("type") == "tick":
+            samples = row.get("samples", {})
+            labels = list(samples)
+            for _ in range(int(row.get("ticks", 1))):
+                floor.knee_evidence.observe_samples(labels, samples, labels)
+        if row.get("type") == "event":
+            name = row.get("name")
+            if name == "exerciseCalibrationStart":
+                floor.reset(name)
+                hold.clear()
+            if (name == "actionLifecycle" and row.get("phase") == "startPoseActivate"
+                    and row.get("startPose") == "quadruped"):
+                if not hold:
+                    raise ValueError("Bird-dog replay needs recorded hold predictions to establish the floor")
+                floor.calibrate_quadruped_start_pose(hold)
+        if row.get("type") != "prediction" or not row.get("rawLocalQuaternions"):
+            result.append(row)
+            continue
+        raw = unity_quaternions_to_smpl(row["rawLocalQuaternions"])[0]
+        diag = row.get("diagnostics", {})
+        if ((diag.get("exerciseCalibration") or {}).get("active")
+                and not (diag.get("exerciseCalibration") or {}).get("preparing")):
+            hold.append(raw)
+        pose, contact = floor.apply(raw, int(diag.get("inferEvery", 2)) / 60.0)
+        updated = dict(row)
+        updated["unityLocalQuaternions"] = batch_smpl_matrix_to_unity_quat_xyzw(pose).tolist()
+        updated["rootTranslation"] = grounded_root_translation(None, contact).tolist()
+        updated["currentBirdDogContact"] = contact
+        result.append(updated)
+    return result
+
+
+def current_lyingcat_rows(rows):
+    """Reapply the live chain to saved predictions and calibrated sensor history."""
+    import torch
+    from production.calibration import bone_orientation
+    from production.frame_chain import LegChain, postprocess_output
+    from production.pose_calibration import PoseCalibrator
+    from production.model_backends import model_lag_frames
+    from production.rotmat import unity_quaternions_to_smpl, batch_smpl_matrix_to_unity_quat_xyzw
+
+    labels = rows[0]["labels"]
+    calibrator = PoseCalibrator(labels)
+    legs = LegChain(labels)
+    hold, result = [], []
+    for row in rows:
+        state = row.get("calibration") or {}
+        if "headings" in state:
+            calibrator.headings = np.asarray(state["headings"])
+            calibrator.corrections = np.asarray(state["corrections"])
+            calibrator.calibration_enabled = state["calibrationEnabled"]
+            calibrator.anchor_enabled = state["anchorEnabled"]
+        if row.get("type") == "tick":
+            ori = bone_orientation(np.asarray([row["samples"][label]["quat_xyzw"] for label in labels]), labels)
+            for _ in range(int(row.get("ticks", 1))):
+                calibrator.correct(ori)
+        if (row.get("name") == "actionLifecycle" and row.get("phase") == "startPoseActivate"):
+            legs.reset("recorded start-pose rebase")
+            calibrator.refresh_corrected_history()
+            legs.activate_start_pose("lyingcat", "quadruped", hold)
+        if row.get("type") != "prediction":
+            result.append(row)
+            continue
+        diag = row.get("diagnostics", {})
+        raw = unity_quaternions_to_smpl(row["rawLocalQuaternions"])[0]
+        pose, _, contact = postprocess_output(
+            torch.from_numpy(raw), calibrator, model_lag_frames(diag["model"]), labels,
+            False, diag["model"], legs, dt=int(diag.get("inferEvery", 2)) / 60.0, action_id="lyingcat")
+        local = pose.numpy()
+        if (diag.get("exerciseCalibration") or {}).get("active"):
+            hold.append(local.copy())
+        root = legs.lyingcat.stabilize_root_translation(
+            diag.get("rootTranslation"), local, legs.hold_floor)
+        updated = dict(row)
+        updated["unityLocalQuaternions"] = batch_smpl_matrix_to_unity_quat_xyzw(local).reshape(-1).tolist()
+        updated["rootTranslation"] = root.tolist()
+        updated["diagnostics"] = dict(diag, rootTranslation=root.tolist())
+        updated["currentLyingCatContact"] = contact.get("lyingcat", {})
+        result.append(updated)
+    return result
+
+
 def write_mesh_replay(recording: Path, output: Path, deadbug_fix: bool = False, baseline: bool = False,
                       pure_model: bool = False,
                       model_id: str | None = None, precomputed=None, title_suffix: str | None = None,
@@ -127,6 +244,14 @@ def write_mesh_replay(recording: Path, output: Path, deadbug_fix: bool = False, 
         # Backend replay recordings contain inferenceFrame / solarxrUpdate rows.
         frames = max((int(r.get("sourceUpdate", 0)) for r in rows
                       if r.get("type") == "inferenceFrame"), default=0)
+    current_birddog = (not (deadbug_fix or baseline or pure_model) and precomputed is None
+                       and (rows[0].get("actionState") or {}).get("action") == "birddog")
+    if current_birddog:
+        rows = current_birddog_rows(rows)
+    current_lyingcat = (not (deadbug_fix or baseline or pure_model) and precomputed is None
+                       and (rows[0].get("actionState") or {}).get("action") == "lyingcat")
+    if current_lyingcat:
+        rows = current_lyingcat_rows(rows)
     if precomputed is not None:
         q, labels = precomputed
     elif deadbug_fix or baseline or pure_model:
@@ -149,6 +274,10 @@ def write_mesh_replay(recording: Path, output: Path, deadbug_fix: bool = False, 
     # Keep a manageable page while retaining the original 60 Hz timeline.
     title = recording.name + (" · 离线重放：未约束基线（网络腿部）" if baseline else
                               " · 当前处理链离线重放（死虫腿部运动证据估计）" if deadbug_fix else " · 实时输出")
+    if current_birddog:
+        title = recording.name + " | Current bird-dog postprocessing (recorded raw input)"
+    if current_lyingcat:
+        title = recording.name + " | Current lying-cat postprocessing (recorded raw input)"
     if title_suffix:
         title = recording.name + " · " + title_suffix
     data = {"title": title, "fps": 60, "model": model,

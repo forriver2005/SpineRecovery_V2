@@ -60,6 +60,7 @@ MAX_TRACKER_STALENESS_SECONDS = 0.15
 DEFAULT_RUNTIME_MODEL = DEFAULT_MODEL
 SOURCE_SWITCH_WARMUP_FRAMES = 12
 START_POSE_SEARCH_FRAMES = 8 * 60  # Unity's bird-dog start hold is 8 s
+PREP_RESET_FRAMES = 30             # end-of-preparation reset: mean of the last 0.5 s
 CODE_CHECK_SECONDS = 5.0
 
 
@@ -637,7 +638,9 @@ async def main_async(args: argparse.Namespace) -> None:
     shadow_session = None
     shadow_leg_chain = None
     shadow_model_id = None
-    from production.exercise_calibration import EXERCISES, PREPARE_SECONDS, ExerciseCalibration
+    from production.exercise_calibration import (EXERCISES, PREPARE_SECONDS, START_HOLD_SECONDS,
+                                                 ExerciseCalibration)
+    from production.start_pose_fit import reset_calibrator as reset_start_pose
     from production.exercise_countdown import PendingExerciseCalibration
     exercise_calibration = ExerciseCalibration(calibrator, simple_start_only=True)
     from production.reach_heading import ReachHeading
@@ -645,6 +648,7 @@ async def main_async(args: argparse.Namespace) -> None:
     # Forearm heading from held reaches (bird dog), after the start-pose fit (start_pose_fit.py).
     reach_heading = ReachHeading(resolved.labels)
     pending_start_pose_fit = None    # (action, start pose): fit at the end of this update, then rebase
+    pending_prep_reset = None        # (action, start pose): rebase after the end-of-preparation reset
     # Replay headers contain the action used when the raw IMU was captured.  Restore it
     # before the first inference so action-conditioned small models do not emit identity T-pose.
     runtime_action = startup_replay.runtime_action if startup_replay is not None else None
@@ -791,7 +795,14 @@ async def main_async(args: argparse.Namespace) -> None:
         # choosing the opposite ID keeps the web packet at exactly two models.
         shadow_model_id = (V7SMALL_2P7M_MODEL if selected_model == V7SMALL_MODEL
                            else V7SMALL_MODEL)
-        loaded = await asyncio.to_thread(resolve_waist_model, shadow_model_id, waist_root)
+        try:
+            loaded = await asyncio.to_thread(resolve_waist_model, shadow_model_id, waist_root)
+        except FileNotFoundError as exc:
+            # The shadow model only feeds the browser comparison; a missing
+            # checkpoint must not stop the Unity stream.
+            print(f"Web comparison model unavailable, showing selected model only: {exc}", file=sys.stderr)
+            shadow_session = shadow_leg_chain = shadow_model_id = None
+            return
         shadow_session = await asyncio.to_thread(
             make_waist_session, shadow_model_id, resolved, heading, waist_root, loaded)
         _configure_session_action(shadow_session, runtime_action)
@@ -1050,7 +1061,7 @@ async def main_async(args: argparse.Namespace) -> None:
             recent_observations.clear()
             session = await asyncio.to_thread(rebuild_session, recording.upright)
             await rebuild_shadow(recording.upright)
-            if runtime_action and recorded_pose:
+            if runtime_action and recorded_pose and shadow_leg_chain is not None:
                 shadow_leg_chain.activate_start_pose(runtime_action, recorded_pose)
             warmup_frames = SOURCE_SWITCH_WARMUP_FRAMES
             session_fresh = False
@@ -1309,9 +1320,17 @@ async def main_async(args: argparse.Namespace) -> None:
                 await reset_action_state("exerciseCalibrationStart", action)
                 prior_before_start = arm_prior_enabled
                 reach_heading.activate(None)
+                # The end of the preparation is the first, unconditional reset: whatever the user is
+                # doing now becomes the start pose.  Its samples are taken before start() clears them.
+                preparation_samples = np.asarray(calibrator._history)[-PREP_RESET_FRAMES:]
                 exercise_calibration.start(action, requested_pose)
                 # The pending phase already consumed the preparation countdown.
                 exercise_calibration.elapsed = int(PREPARE_SECONDS * MODEL_FPS)
+                prep_passed, prep_message = reset_start_pose(
+                    calibrator, preparation_samples, action, exercise_calibration.start_pose)
+                if prep_passed:
+                    pending_prep_reset = (action, exercise_calibration.start_pose)
+                print(prep_message, file=sys.stderr)
                 if exercise_arm_prior_backup is None:
                     exercise_arm_prior_backup = prior_before_start
                 arm_prior_enabled = not args.no_arm_prior and not action.startswith("sidebridge")
@@ -1394,7 +1413,15 @@ async def main_async(args: argparse.Namespace) -> None:
                     await rebuild_shadow()
                     recent_observations[:] = context
                     leg_chain.reset("replayed start pose")
-                    leg_chain.activate_start_pose(replay_action, replay_pose)
+                    replay_hold = None
+                    if event.get("birdDogHoldQuaternions"):
+                        from production.rotmat import unity_quaternions_to_smpl
+                        replay_hold = unity_quaternions_to_smpl(event["birdDogHoldQuaternions"])
+                    leg_chain.activate_start_pose(replay_action, replay_pose, hold_outputs=replay_hold)
+                    if shadow_leg_chain is not None:
+                        shadow_leg_chain.reset("replayed start pose")
+                        shadow_leg_chain.activate_start_pose(replay_action, replay_pose,
+                                                            hold_outputs=replay_hold)
                     active_start_pose = replay_pose
                     reach_heading.activate(replay_action)
                     warmup_frames = 0
@@ -1405,6 +1432,10 @@ async def main_async(args: argparse.Namespace) -> None:
         calibration_message = calibrator.advance(frame_steps)
         exercise_event = exercise_calibration.advance(frame_steps)
         rebase = None     # (action, start pose): activate the calibrated start pose
+        if pending_prep_reset is not None:
+            # WHY: The model restarts from the start pose right after the preparation; the hold's
+            # end gives the second (final) reset and rebase below.
+            rebase, pending_prep_reset = pending_prep_reset, None
         preserve_start_context = False  # retained for replay event compatibility; live calibration always rebases
         if exercise_event is not None:
             calibration_message = exercise_event["message"]
@@ -1458,8 +1489,10 @@ async def main_async(args: argparse.Namespace) -> None:
             fit_action, fit_pose = pending_start_pose_fit
             pending_start_pose_fit = None
             preserve_start_context = False
-            passed, calibration_message = fit_start_pose(
-                calibrator, np.asarray(calibrator._history)[-START_POSE_SEARCH_FRAMES:], fit_action, fit_pose)
+            # WHY: A start pose is an unconditional reset (start_pose_fit.reset_calibrator), not a check.
+            passed, calibration_message = reset_start_pose(
+                calibrator, np.asarray(calibrator._history)[-int(START_HOLD_SECONDS * MODEL_FPS):],
+                fit_action, fit_pose)
             if input_recorder is not None:
                 input_recorder.write_event("startPoseFit", action=fit_action, startPose=fit_pose, passed=passed,
                                            message=calibration_message)
@@ -1501,7 +1534,9 @@ async def main_async(args: argparse.Namespace) -> None:
                     rebase_action, leg_chain.hold_floor.reference_y,
                     leg_chain.hold_floor.world_reference_y)
             active_start_pose = rebase_pose if rebase_action == runtime_action else None
-            reach_heading.activate(rebase_action)
+            # WHY: After a reset every sensor is a pure delta from it; the automatic reach-heading
+            # correction would silently re-rotate the forearms.
+            reach_heading.activate(None)
             warmup_frames = 0
             since_inference = 0
             session_fresh = True
@@ -1611,14 +1646,17 @@ async def main_async(args: argparse.Namespace) -> None:
         if output_action in CONTACT_REGIONS and output_action != "deadbug" and not args.v7_raw:
             # WHY: Align the accepted hold to world zero without changing the
             # action-specific horizontal contact policy.
-            root_translation = leg_chain.hold_floor.grounded_root(root_translation)
+            root_translation = leg_chain.hold_floor.grounded_root(
+                root_translation, None if np.allclose(raw_output_for_hold, np.eye(3)[None], atol=1e-5)
+                else output.detach().numpy())
         if output_action == "hipthrust" and leg_chain is not None and not args.v7_raw:
             # WHY: Anchor the final rendered shoulder skin, not the drifting mean of shoulder and foot joints.
             root_translation = leg_chain.hold_floor.grounded_bridge_root(root_translation, output.detach().numpy())
         if output_action == "lyingcat" and leg_chain is not None and not args.v7_raw:
             # WHY: Its four limb anchors are root-relative; a later support
             # centroid shift must not move planted contacts in world space.
-            root_translation = leg_chain.lyingcat.stabilize_root_translation(root_translation)
+            root_translation = leg_chain.lyingcat.stabilize_root_translation(
+                root_translation, output.detach().numpy(), leg_chain.hold_floor)
         if output_action == "birddog" and not args.v7_raw:
             # WHY: The accepted four-point hold fixes both the world floor and
             # a one-time arm-reach allowance; later frames cannot sink the body.
@@ -1661,7 +1699,9 @@ async def main_async(args: argparse.Namespace) -> None:
                     shadow_root = grounded_root_translation(
                         shadow_root, shadow_deadbug.get("deadbugFloor", {}))
                 if output_action in CONTACT_REGIONS and output_action != "deadbug" and not args.v7_raw:
-                    shadow_root = shadow_leg_chain.hold_floor.grounded_root(shadow_root)
+                    shadow_root = shadow_leg_chain.hold_floor.grounded_root(
+                        shadow_root, None if np.allclose(shadow_raw_pose.numpy(), np.eye(3)[None], atol=1e-5)
+                        else shadow_output.detach().numpy())
                 if output_action == "hipthrust" and shadow_leg_chain is not None and not args.v7_raw:
                     # WHY: Browser comparison follows the same final shoulder contact as the phone pose.
                     shadow_root = shadow_leg_chain.hold_floor.grounded_bridge_root(
@@ -1669,7 +1709,8 @@ async def main_async(args: argparse.Namespace) -> None:
                 if output_action == "lyingcat" and shadow_leg_chain is not None and not args.v7_raw:
                     # WHY: The comparison model has its own contact anchors and
                     # needs the same world-root policy as the selected model.
-                    shadow_root = shadow_leg_chain.lyingcat.stabilize_root_translation(shadow_root)
+                    shadow_root = shadow_leg_chain.lyingcat.stabilize_root_translation(
+                        shadow_root, shadow_output.detach().numpy(), shadow_leg_chain.hold_floor)
                 if output_action == "birddog" and not args.v7_raw:
                     shadow_root = grounded_birddog_root_translation(
                         shadow_root, shadow_deadbug.get("birddog", {}))
@@ -1727,7 +1768,8 @@ async def main_async(args: argparse.Namespace) -> None:
             "rootTranslation": root_translation.tolist() if root_translation is not None else [0.0, 0.0, 0.0],
         }
         if input_recorder is not None:
-            input_recorder.write_prediction(raw_output_quats, quats_out, diagnostics, calibration_snapshot())
+            input_recorder.write_prediction(raw_output_quats, quats_out, diagnostics, calibration_snapshot(),
+                                            root_translation=root_translation)
         if recorder is not None:
             local = output.detach().numpy()
             global_rot = np.empty_like(local)

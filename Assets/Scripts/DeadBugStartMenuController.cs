@@ -949,6 +949,12 @@ public class DeadBugStartMenuController : MonoBehaviour
             return false;
         }
 
+        if (SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null)
+        {
+            SpineRecovery.App.TrainingPauseMenu.ShowCoach(this, GetComponentInChildren<TMP_Text>(true)?.font);
+            return true;
+        }
+
         ResolvePracticeActionMenu();
         if (practiceActionMenu == null)
         {

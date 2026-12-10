@@ -6,6 +6,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LanTrainingSyncTest {
+    @Test fun deferredSkipReasonsWaitForRegularAnswersThenUploadInPrescriptionOrder() {
+        val a = ActionTrainingFeedback(0, "deadbug", "A", 11, "2026-12-08T09:02:00Z", "疼痛 1", "强度 2")
+        val b = a.copy(actionIndex = 1, actionName = "B", prescriptionItemId = 12,
+            recordedAt = "2026-12-08T09:01:00Z", feeling = "跳过原因：不想做", difficulty = "")
+        val c = a.copy(actionIndex = 2, actionName = "C", prescriptionItemId = 13)
+        val duringTraining = saved.copy(endReason = "", feedbackPending = false, deferActionFeedback = true,
+            actionFeedbacks = listOf(b))
+        assertNull(buildPendingDiff(user(duringTraining), PatientSyncClient.SyncSnapshot(), patient).syncBody?.optJSONArray("postTrainingFeedbacks"))
+        val pending = duringTraining.copy(endReason = "SKIPPED_ACTIONS", feedbackPending = true, actionFeedbacks = listOf(b, a))
+        assertNull(buildPendingDiff(user(pending), PatientSyncClient.SyncSnapshot(), patient).syncBody?.optJSONArray("postTrainingFeedbacks"))
+        val finished = pending.copy(feedbackPending = false, actionFeedbacks = listOf(b, c, a))
+        val diff = buildPendingDiff(user(finished), PatientSyncClient.SyncSnapshot(), patient)
+        val answers = diff.syncBody!!.getJSONArray("postTrainingFeedbacks")
+        assertEquals(listOf(0, 1, 2), (0 until answers.length()).map { answers.getJSONObject(it).getInt("actionIndex") })
+        assertEquals("跳过原因：不想做", answers.getJSONObject(1).getString("feeling"))
+        assertEquals("", answers.getJSONObject(1).getString("difficulty"))
+        assertEquals(12L, answers.getJSONObject(1).getLong("prescriptionItemId"))
+        val receipt = PatientSyncClient.SyncSnapshot(questionnaireHashes = diff.newQuestionnaireHashes)
+        assertNull(buildPendingDiff(user(finished), receipt, patient).syncBody?.optJSONArray("postTrainingFeedbacks"))
+    }
+
+    @Test fun allSkippedOrInterruptedQueuesUploadWithoutInventingRegularAnswers() {
+        for (reason in listOf("SKIPPED_ACTIONS", "USER_EXIT", "PROCESS_RESTART")) {
+            val feedback = ActionTrainingFeedback(1, "birddog", "B", 12, "2026-12-08T09:01:00Z", "跳过原因：其他", "")
+            val record = saved.copy(endReason = reason, feedbackPending = false, deferActionFeedback = true,
+                actionFeedbacks = listOf(feedback))
+            val array = buildPendingDiff(user(record), PatientSyncClient.SyncSnapshot(), patient).syncBody!!.getJSONArray("postTrainingFeedbacks")
+            assertEquals(1, array.length())
+            assertEquals(1, array.getJSONObject(0).getInt("actionIndex"))
+        }
+    }
     private val patient = "patient1"
     private val saved = TrainingHistoryRecord("session1", "2026-11-18T12:00:00.000Z",
         """{"userId":"patient1","sessionId":"session1"}""", null,

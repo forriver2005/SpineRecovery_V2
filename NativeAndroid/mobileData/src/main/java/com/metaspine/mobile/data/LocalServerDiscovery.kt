@@ -81,6 +81,9 @@ object LocalServerDiscovery {
     fun validateConnection(connection: HttpURLConnection) { resolver?.validate(connection) }
     fun invalidateConnection(connection: HttpURLConnection) { resolver?.invalidate(connection) }
 
+    internal fun connectionKey(connection: HttpURLConnection): Any =
+        resolver?.connectionKey(connection) ?: connection.url.toExternalForm()
+
     private data class WifiSnapshot(val network: Network, val host: String, val prefix: Int) {
         val key: String get() = "${network.networkHandle}|$host/$prefix"
     }
@@ -242,6 +245,9 @@ object LocalServerDiscovery {
                 throw IOException("网络连接已变化，请重试；本地数据已保留")
             }
         }
+
+        fun connectionKey(connection: HttpURLConnection): Any? =
+            connections[connection]?.let { this to it.epoch }
 
         fun invalidate(connection: HttpURLConnection) {
             val captured = connections.remove(connection) ?: return

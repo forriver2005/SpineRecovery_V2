@@ -277,6 +277,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
     private CoachEndReason coachEndReason = CoachEndReason.TechnicalError;
     private bool coachOutcomeSet;
     private bool prescriptionCoachSkipped;
+    private bool prescriptionGameSkipped;
     private bool gameTiming;
     private FinalTrainingScore finalGameSource;
     private string finalGameAction,finalGameAttempt;
@@ -652,10 +653,18 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         return true;
     }
 
-    public static string CaptureUnifiedResult()
+    public static string CaptureUnifiedResult(string endReason = null)
     {
-        return instance != null && instance.unifiedSession && instance.HasValidStartPayload()
+        string json = instance != null && instance.unifiedSession && instance.HasValidStartPayload()
             ? instance.BuildResultJson() : null;
+        if (json == null || endReason == null) return json;
+        var result = JsonUtility.FromJson<ResultPayload>(json);
+        if (!result.completed && result.endReason != "SKIPPED_ACTIONS")
+        {
+            result.endReason = endReason;
+            result.status = "INTERRUPTED";
+        }
+        return JsonUtility.ToJson(result);
     }
 
     public static bool CurrentPrescriptionCoachCompleted => instance != null && instance.coachOutcomeSet &&
@@ -690,6 +699,22 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
     }
 
     public static bool CurrentPrescriptionGameCompleted => instance != null && instance.prescriptionGameCompleted;
+
+    public static void SkipCurrentPrescriptionStep()
+    {
+        if (instance == null || !instance.unifiedSession) return;
+        if (ResolveMode(instance.unifiedActions[instance.unifiedActionOffset]) == "coach")
+        {
+            instance.prescriptionCoachSkipped = !CurrentPrescriptionCoachCompleted;
+            instance.coachMeasurement ??= CreateUnavailableMeasurement("coach");
+        }
+        else
+        {
+            instance.prescriptionGameSkipped = !instance.prescriptionGameCompleted;
+            instance.gameMeasurement ??= CreateUnavailableMeasurement("game");
+        }
+        instance.SaveUnifiedCheckpoint();
+    }
 
     public static int PlannedPrescriptionGameHoldSeconds =>
         SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true
@@ -945,6 +970,23 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         if(instance==null||source!=instance.finalGameSource)return;
         if(!source.Finished){instance.gameMeasurement=null;LastGameResult=null;instance.gameTiming=false;}
         instance.DetachFinalGame();
+    }
+
+    public static void CapturePartialGameTraining()
+    {
+        var session = instance;
+        if (session?.finalGameSource == null || session.finalGamePreview) return;
+        var snapshot = new FinalTrainingResult(session.finalGameSource, session.finalGameAction, session.finalGameAttempt);
+        session.gameMeasurement = new ModeMeasurement {
+            playedGameId = session.finalGameAction, finalResult = snapshot,
+            averageScore = snapshot.Score ?? 0, rawAverageScore = snapshot.Score ?? 0,
+            bestScore = snapshot.Score ?? 0, rawBestScore = snapshot.Score ?? 0,
+            scoreSampleCount = snapshot.Samples, completedRepetitions = snapshot.Completed,
+            durationSeconds = snapshot.DurationSeconds, level = session.pendingGameLevel
+        };
+        // Detach before StopTraining clears the runtime score and its unfinished measurement.
+        session.DetachFinalGame();
+        session.gameTiming = false;
     }
     private void DetachFinalGame()
     {
@@ -1343,7 +1385,9 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             actions.Add(BuildActionResult(current, mode, measurement ?? CreateUnavailableMeasurement(mode)));
         if (mode == "game" && gameMeasurement != null)
             games.Add(BuildGameResult(current, gameMeasurement));
-        bool completed = prescriptionGameCompleted && unifiedActionOffset + 1 == unifiedActions.Length;
+        bool finished = (prescriptionGameCompleted || prescriptionGameSkipped) && unifiedActionOffset + 1 == unifiedActions.Length;
+        bool skipped = actions.Exists(action => action.trainingMode == "game" && action.prescriptionModeSkipped);
+        bool completed = finished && !skipped;
         int duration = 0, score = 0, raw = 0, measured = 0;
         foreach (var action in actions)
         {
@@ -1360,7 +1404,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             prescriptionOrderId = SpineRecovery.App.AppBootstrap.Instance.Training.CurrentPlan.prescriptionOrderId,
             createdAt = SpineRecovery.App.AppBootstrap.Instance.Training.CurrentPlan.startedAt,
             status = completed ? "COMPLETED" : "INTERRUPTED",
-            endReason = completed ? "NORMAL_COMPLETION" : "INCOMPLETE_PRESCRIPTION",
+            endReason = completed ? "NORMAL_COMPLETION" : finished && skipped ? "SKIPPED_ACTIONS" : "INCOMPLETE_PRESCRIPTION",
             completed = completed,
             durationSeconds = duration,
             overallScore = measured == 0 ? 0 : Mathf.RoundToInt((float)score / measured),
@@ -1505,7 +1549,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             prescriptionModeCompleted = mode == "coach" ? coachOutcomeSet &&
                 coachTimelineStatus == CoachTimelineStatus.Completed : unifiedSession ? prescriptionGameCompleted :
                     measurement.finalResult != null && measurement.finalResult.Finished && !measurement.finalResult.Preview,
-            prescriptionModeSkipped = mode == "coach" && prescriptionCoachSkipped,
+            prescriptionModeSkipped = mode == "coach" ? prescriptionCoachSkipped : prescriptionGameSkipped,
             plannedRepetitions = SafeRepetitionProduct(action.sets, action.reps),
             completedRepetitions = mode == "game" && prescriptionGameCompleted && action.prescriptionItemId > 0
                 ? SafeRepetitionProduct(action.sets, action.reps) : measurement.completedRepetitions,
@@ -1838,6 +1882,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         coachMeasurement = null;
         coachOutcomeSet = false;
         prescriptionCoachSkipped = false;
+        prescriptionGameSkipped = false;
         gameMeasurement = null;
         coachTiming = false;
         gameTiming = false;

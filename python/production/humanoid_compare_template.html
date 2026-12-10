@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SMPL → Humanoid Retarget 对照</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101318;color:#e9edf2;font:14px system-ui,sans-serif}
+header{height:48px;padding:0 16px;display:flex;align-items:center;gap:18px;border-bottom:1px solid #303743}header b{font-size:15px}#status{color:#9fc7b2}
+main{position:relative;height:calc(100% - 48px)}canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}canvas.drag{cursor:grabbing}
+.labels{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;pointer-events:none}.labels div{padding:12px 16px;font-weight:700;text-shadow:0 1px 3px #000}.labels div+div{border-left:1px solid #596678}
+.controls{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#202631e8;padding:9px 12px;border:1px solid #3a4553;border-radius:5px;display:flex;align-items:center;gap:9px}.controls input{width:min(42vw,520px)}
+button{background:#315d82;color:white;border:1px solid #70b7ff;border-radius:3px;padding:5px 10px}.metrics{position:absolute;right:12px;top:12px;background:#101318d9;border:1px solid #3a4553;padding:8px 10px;font:12px ui-monospace,monospace;white-space:pre;line-height:1.45}
+.recordings{position:absolute;bottom:62px;left:50%;transform:translateX(-50%)}.recordings select{max-width:min(88vw,520px);background:#202631;color:#e9edf2;border:1px solid #596678;border-radius:3px;padding:6px}
+</style>
+</head>
+<body>
+<header><b>录制对照：runtime 最终 SMPL → mesh_edit1.vrm</b><span id="status">正在初始化本地网格…</span><span>拖动旋转 · 滚轮缩放</span></header>
+<main>
+<canvas id="view"></canvas>
+<div class="labels"><div>左：runtime 后处理 SMPL 网格</div><div>右：Humanoid 蒙皮 retarget 网格</div></div>
+<div id="metrics" class="metrics"></div>
+<div class="recordings"><select id="recording" aria-label="选择回放录制"></select></div>
+<div class="controls"><button id="play">重新回放</button><button id="stop">停止</button><span id="frame"></span></div>
+</main>
+<script>
+const D=__DATA__;
+const canvas=document.getElementById('view');
+const recordingSelect=document.getElementById('recording');
+const gl=canvas.getContext('webgl',{antialias:true});
+const parents=D.smpl.parents;
+if(!gl)throw new Error('浏览器不支持 WebGL');
+let pose=null,frame=0,replayGeneration=0,poseSocket=null,activeReplayFile=D.recording.title,yaw=-.42,pitch=.12,zoom=1,drag=null;
+
+/** Multiply xyzw quaternions. */
+function quatMultiply(a,b){return[a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]]}
+/** Return the inverse of a unit xyzw quaternion. */
+function quatInverse(q){return[-q[0],-q[1],-q[2],q[3]]}
+/** Rotate a three-vector by an xyzw quaternion. */
+function quatRotate(q,v){const r=quatMultiply(quatMultiply(q,[v[0],v[1],v[2],0]),quatInverse(q));return r.slice(0,3)}
+/** Add two three-vectors. */
+function vectorAdd(a,b){return[a[0]+b[0],a[1]+b[1],a[2]+b[2]]}
+/** Build a column-major rigid transform matrix. */
+function matrixFromPose(q,t){const x=q[0],y=q[1],z=q[2],w=q[3],X=x+x,Y=y+y,Z=z+z,xx=x*X,xy=x*Y,xz=x*Z,yy=y*Y,yz=y*Z,zz=z*Z,wx=w*X,wy=w*Y,wz=w*Z;return[1-yy-zz,xy+wz,xz-wy,0,xy-wz,1-xx-zz,yz+wx,0,xz+wy,yz-wx,1-xx-yy,0,t[0],t[1],t[2],1]}
+/** Multiply two column-major 4x4 matrices. */
+function matrixMultiply(a,b){const out=new Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)out[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return out}
+/** Compile a WebGL shader and expose compile failures. */
+function compileShader(type,source){const shader=gl.createShader(type);gl.shaderSource(shader,source);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));return shader}
+
+// WHY: mesh_edit1 has 25 skin slots; its last hand must not alias slot 23.
+const boneCount=Math.max(24,D.vrm.skinJoints.length);
+const boneCases=Array.from({length:boneCount-1},function(_,i){return 'if(i<'+(i+.5)+')return uBones['+i+'];'}).join('');
+const program=gl.createProgram();
+gl.attachShader(program,compileShader(gl.VERTEX_SHADER,'attribute vec3 aPosition,aNormal;attribute vec4 aJoint,aWeight;uniform mat4 uBones['+boneCount+'],uView;varying float vLight;mat4 bone(float i){'+boneCases+'return uBones['+(boneCount-1)+'];}void main(){mat4 skin=aWeight.x*bone(aJoint.x)+aWeight.y*bone(aJoint.y)+aWeight.z*bone(aJoint.z)+aWeight.w*bone(aJoint.w);vec3 normal=normalize(mat3(skin)*aNormal);vLight=.45+.55*abs(dot(normal,normalize(vec3(-.3,.8,.5))));gl_Position=uView*skin*vec4(aPosition,1.);}'));
+gl.attachShader(program,compileShader(gl.FRAGMENT_SHADER,'precision mediump float;uniform vec3 uColor;varying float vLight;void main(){gl_FragColor=vec4(uColor*vLight,1.);}'));
+gl.linkProgram(program);
+if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);
+// WHY: The same y=0 world grid in both panes exposes contact differences directly.
+const gridProgram=gl.createProgram();
+gl.attachShader(gridProgram,compileShader(gl.VERTEX_SHADER,'attribute vec3 aPosition;uniform mat4 uView;void main(){gl_Position=uView*vec4(aPosition,1.);}'));
+gl.attachShader(gridProgram,compileShader(gl.FRAGMENT_SHADER,'precision mediump float;void main(){gl_FragColor=vec4(.34,.55,.44,1.);}'));
+gl.linkProgram(gridProgram);
+if(!gl.getProgramParameter(gridProgram,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(gridProgram));
+const gridVertices=[];
+for(let line=-5;line<=5;line++){const value=line*.25;gridVertices.push(value,0,-1.25,value,0,1.25,-1.25,0,value,1.25,0,value)}
+const gridBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,gridBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(gridVertices),gl.STATIC_DRAW);
+
+/** Upload one skinned mesh into reusable WebGL buffers. */
+function createMesh(model,jointType,indexType){
+  /** Upload one vertex attribute while retaining its shader contract. */
+  function createBuffer(data,size,name,type){const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return{buffer:buffer,size:size,name:name,type:type}}
+  const joints=jointType===gl.UNSIGNED_BYTE?new Uint8Array(model.boneIds):new Uint16Array(model.boneIds);
+  const attributes=[createBuffer(new Float32Array(model.vertices),3,'aPosition',gl.FLOAT),createBuffer(new Float32Array(model.normals),3,'aNormal',gl.FLOAT),createBuffer(joints,4,'aJoint',jointType),createBuffer(new Float32Array(model.weights),4,'aWeight',gl.FLOAT)];
+  const index=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indexType===gl.UNSIGNED_SHORT?new Uint16Array(model.faces):new Uint32Array(model.faces),gl.STATIC_DRAW);
+  return{attributes:attributes,index:index,count:model.faces.length,indexType:indexType};
+}
+const smplMesh=createMesh(D.smpl,gl.UNSIGNED_BYTE,gl.UNSIGNED_SHORT);
+// WHY: This VRM has 6,890 vertices, so 16-bit indices avoid an optional WebGL extension.
+const humanoidMesh=createMesh(D.vrm,gl.UNSIGNED_SHORT,gl.UNSIGNED_SHORT);
+
+/** Bind a mesh's buffers before its draw call. */
+function bindMesh(mesh){for(const attribute of mesh.attributes){gl.bindBuffer(gl.ARRAY_BUFFER,attribute.buffer);const location=gl.getAttribLocation(program,attribute.name);gl.enableVertexAttribArray(location);gl.vertexAttribPointer(location,attribute.size,attribute.type,false,0,0)}gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,mesh.index)}
+
+/** Compute SMPL FK and skin matrices from the recorded local rotations. */
+function smplPose(local,root){
+  const globalRotations=[],positions=[],skin=new Float32Array(384);
+  for(let jointIndex=0;jointIndex<24;jointIndex++){
+    const parent=parents[jointIndex],joint=D.smpl.joints.slice(jointIndex*3,jointIndex*3+3);
+    if(parent<0){globalRotations[jointIndex]=local[jointIndex];positions[jointIndex]=root.slice()}
+    else{globalRotations[jointIndex]=quatMultiply(globalRotations[parent],local[jointIndex]);const base=D.smpl.joints.slice(parent*3,parent*3+3);positions[jointIndex]=vectorAdd(positions[parent],quatRotate(globalRotations[parent],joint.map(function(value,k){return value-base[k]})))}
+    const rotatedRest=quatRotate(globalRotations[jointIndex],joint),translation=positions[jointIndex].map(function(value,k){return value-rotatedRest[k]});
+    skin.set(matrixFromPose(globalRotations[jointIndex],translation),jointIndex*16);
+  }
+  return{skin:skin,positions:positions,globalRotations:globalRotations};
+}
+
+/** Compute VRM global bind joint positions for diagnostic comparisons. */
+function computeVrmBind(){
+  const rotations=[],positions=[];
+  // WHY: glTF node order need not put parents first. Inverse binds already
+  // express each joint in the rendered mesh basis, independent of node order.
+  for(let index=0;index<D.vrm.skinJoints.length;index++){
+    const m=D.vrm.inverseBind.slice(index*16,index*16+16);
+    positions[D.vrm.skinJoints[index]]=[
+      -(m[0]*m[12]+m[1]*m[13]+m[2]*m[14]),
+      -(m[4]*m[12]+m[5]*m[13]+m[6]*m[14]),
+      -(m[8]*m[12]+m[9]*m[13]+m[10]*m[14])];
+  }
+  return{rotations:rotations,positions:positions};
+}
+const vrmBind=computeVrmBind();
+
+/** Transform a point with a column-major affine matrix. */
+function matrixPoint(m,p){return[m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]]}
+/** Transfer the final SMPL skin deformation onto the matching VRM skin bones. */
+function humanoidPose(smpl){
+  const skin=new Float32Array(D.vrm.skinJoints.length*16),positions=[];
+  const toSmpl=vrmToSmplMatrix(),offset=D.vrm.smplAlignment;
+  const inverseScale=1/(D.vrm.smplScale||1);
+  const fromSmpl=[-inverseScale,0,0,0,0,inverseScale,0,0,0,0,inverseScale,0,offset[0]*inverseScale,-offset[1]*inverseScale,-offset[2]*inverseScale,1];
+  for(let jointIndex=0;jointIndex<D.vrm.skinJoints.length;jointIndex++){
+    const nodeIndex=D.vrm.skinJoints[jointIndex],sourceIndex=D.vrm.skinToSmpl[jointIndex];
+    // WHY: VRM thorax and palms consolidate multiple SMPL joints. Their actual
+    // vertex-weight correspondence is more accurate than global role rotations.
+    // WHY: The unweighted helper root has no SMPL source and retains identity.
+    const source=sourceIndex<0?[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]:smpl.skin.slice(sourceIndex*16,sourceIndex*16+16);
+    const transferred=matrixMultiply(matrixMultiply(fromSmpl,source),toSmpl);
+    skin.set(transferred,jointIndex*16);
+    positions[nodeIndex]=matrixPoint(transferred,vrmBind.positions[nodeIndex]);
+  }
+  return{skin:skin,positions:positions};
+}
+
+/** Build the shared orthographic orbit view for one half of the canvas. */
+function viewMatrix(half){const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),scale=1.04*zoom,xScale=scale*canvas.height/Math.max(half,1);return new Float32Array([cy*xScale,sp*sy*scale,-.24*cp*sy,0,0,cp*scale,.24*sp,0,sy*xScale,-sp*cy*scale,.24*cp*cy,0,0,.08,0,1])}
+/** Draw the common world ground plane in the active viewport. */
+function drawGround(view){gl.useProgram(gridProgram);gl.bindBuffer(gl.ARRAY_BUFFER,gridBuffer);const position=gl.getAttribLocation(gridProgram,'aPosition');gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);gl.uniformMatrix4fv(gl.getUniformLocation(gridProgram,'uView'),false,view);gl.drawArrays(gl.LINES,0,gridVertices.length/3);gl.useProgram(program)}
+/** Reflect the VRM X axis and align its rest mesh with the corresponding SMPL vertices. */
+function vrmToSmplMatrix(){const offset=D.vrm.smplAlignment,scale=D.vrm.smplScale||1;return[-scale,0,0,0,0,scale,0,0,0,0,scale,0,offset[0],offset[1],offset[2],1]}
+
+/** Render both meshes and update joint-height diagnostics for the current frame. */
+function draw(){
+  const ratio=devicePixelRatio||1,width=canvas.clientWidth,height=canvas.clientHeight;
+  canvas.width=Math.max(2,Math.round(width*ratio));canvas.height=Math.max(2,Math.round(height*ratio));
+  gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.06,.075,.095,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
+  if(!pose){document.getElementById('metrics').textContent='';document.getElementById('frame').textContent='';return}
+  const local=pose.local,root=pose.root,smpl=smplPose(local,root),humanoid=humanoidPose(smpl),half=Math.floor(canvas.width/2),view=viewMatrix(half);
+  const bonesLocation=gl.getUniformLocation(program,'uBones[0]'),viewLocation=gl.getUniformLocation(program,'uView'),colorLocation=gl.getUniformLocation(program,'uColor');
+  bindMesh(smplMesh);gl.viewport(0,0,half,canvas.height);gl.uniformMatrix4fv(bonesLocation,false,smpl.skin);gl.uniformMatrix4fv(viewLocation,false,view);gl.uniform3f(colorLocation,.30,.61,.82);gl.drawElements(gl.TRIANGLES,smplMesh.count,smplMesh.indexType,0);drawGround(view);
+  bindMesh(humanoidMesh);gl.viewport(half,0,canvas.width-half,canvas.height);gl.uniformMatrix4fv(bonesLocation,false,humanoid.skin);gl.uniformMatrix4fv(viewLocation,false,new Float32Array(matrixMultiply(view,vrmToSmplMatrix())));gl.uniform3f(colorLocation,.85,.53,.30);gl.drawElements(gl.TRIANGLES,humanoidMesh.count,humanoidMesh.indexType,0);drawGround(view);
+  const rows=[[20,'左腕'],[21,'右腕'],[4,'左膝'],[5,'右膝'],[7,'左踝'],[8,'右踝']];
+  document.getElementById('metrics').textContent='关节高度 y (m)\n       SMPL   Humanoid  Δ\n'+rows.map(function(row){const joint=row[0],name=row[1],node=D.vrm.smplToNode[joint],left=smpl.positions[joint][1],right=node<0?NaN:humanoid.positions[node][1]*(D.vrm.smplScale||1)+D.vrm.smplAlignment[1];return name+' '+left.toFixed(3).padStart(7)+' '+right.toFixed(3).padStart(9)+' '+(right-left).toFixed(3).padStart(7)}).join('\n');
+  document.getElementById('frame').textContent='当前推理第 '+frame+' 帧';
+}
+
+/** Connect after a new inference process starts; reject packets from an earlier playback. */
+function connectReplay(port,generation,attempt){
+  if(generation!==replayGeneration)return;
+  if(attempt>=120){document.getElementById('status').textContent='推理服务启动超时';return}
+  const socket=new WebSocket('ws://127.0.0.1:'+port);poseSocket=socket;let received=false;
+  socket.onmessage=function(event){
+    if(generation!==replayGeneration)return;
+    const message=JSON.parse(event.data);
+    if(message.inputSource!=='replay'||message.replayFile!==activeReplayFile||!Array.isArray(message.joints)||message.joints.length!==96)return;
+    received=true;frame++;
+    pose={local:Array.from({length:24},(_,index)=>message.joints.slice(index*4,index*4+4)),root:message.rootTranslation||[0,0,0]};
+    document.getElementById('status').textContent='当前代码实时重推理 · '+D.recording.title;
+    draw();
+    document.getElementById('status').textContent='当前代码实时重推理 · '+activeReplayFile;
+  };
+  socket.onclose=function(){if(generation!==replayGeneration)return;if(!received)setTimeout(()=>connectReplay(port,generation,attempt+1),500);else document.getElementById('status').textContent='推理流已中断，请重新回放'};
+  socket.onerror=function(){socket.close()};
+}
+
+/** Start every playback from raw IMU input with the current runtime source code. */
+async function startReplay(){
+  const generation=++replayGeneration;if(poseSocket)poseSocket.close();poseSocket=null;pose=null;frame=0;draw();
+  activeReplayFile=recordingSelect.value;
+  document.getElementById('status').textContent='正在启动当前代码的推理…';
+  try{
+    const response=await fetch('/api/replay',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({recording:activeReplayFile})});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const result=await response.json();if(generation===replayGeneration)connectReplay(result.wsPort,generation,0);
+  }catch(error){if(generation===replayGeneration)document.getElementById('status').textContent='启动失败：'+error.message}
+}
+
+/** Stop the local inference child and clear its last displayed pose. */
+async function stopReplay(){
+  ++replayGeneration;if(poseSocket)poseSocket.close();poseSocket=null;pose=null;frame=0;draw();
+  try{await fetch('/api/replay/stop',{method:'POST',cache:'no-store'});document.getElementById('status').textContent='已停止'}
+  catch(error){document.getElementById('status').textContent='停止失败：'+error.message}
+}
+document.getElementById('play').onclick=startReplay;
+document.getElementById('stop').onclick=stopReplay;
+/** Populate the picker from raw-input recordings accepted by the replay loader. */
+async function loadRecordings(){
+  const response=await fetch('/api/recordings',{cache:'no-store'});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const result=await response.json();
+  for(const name of result.recordings){const option=document.createElement('option');option.value=name;option.textContent=name;recordingSelect.appendChild(option)}
+  recordingSelect.value=D.recording.title;
+  if(!recordingSelect.value&&recordingSelect.options.length)recordingSelect.selectedIndex=0;
+}
+recordingSelect.onchange=stopReplay;
+canvas.onpointerdown=function(event){drag=[event.clientX,event.clientY,yaw,pitch];canvas.setPointerCapture(event.pointerId);canvas.classList.add('drag')};
+canvas.onpointermove=function(event){if(!drag)return;yaw=drag[2]+(event.clientX-drag[0])*.01;pitch=Math.max(-1.2,Math.min(1.2,drag[3]+(event.clientY-drag[1])*.01));draw()};
+canvas.onpointerup=canvas.onpointercancel=function(){drag=null;canvas.classList.remove('drag')};
+canvas.onwheel=function(event){event.preventDefault();zoom=Math.max(.5,Math.min(2.5,zoom*Math.exp(-event.deltaY*.001)));draw()};
+window.onresize=draw;
+draw();
+loadRecordings().then(startReplay).catch(error=>{document.getElementById('status').textContent='录制列表加载失败：'+error.message});
+</script>
+</body>
+</html>

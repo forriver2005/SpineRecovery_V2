@@ -16,6 +16,8 @@ internal enum class BuiltInExercise(val key: String, val legacyNumber: String, v
     HIP_THRUST_HOLD("hip_thrust_hold30", "hip_thrust_hold30", "HipThrustPractice", "HipThrust_RingBridge_Hold30", "臀桥 · 保持30秒"),
     SIDE_BRIDGE_HOLD("side_bridge_hold30", "side_bridge_hold30", "SideBridgePractice", "SideBridge_RingBridge_Hold30", "左侧桥 · 保持30秒"),
     SIDE_BRIDGE_RIGHT_HOLD("side_bridge_right_hold30", "side_bridge_right_hold30", "SideBridgeOppositePractice", "SideBridgeRight_RingBridge_Hold30", "右侧桥 · 保持30秒"),
+    DEAD_BUG_STAR_HOLD("dead_bug_star_hold", "dead_bug_star_hold", "DeadBugPractice", "DeadBug_RingStar_Hold", "死虫 · 星轨保持"),
+    BIRD_DOG_STAR_HOLD("bird_dog_star_hold", "bird_dog_star_hold", "BirdDogPractice", "BirdDog_RingStar_Hold", "鸟狗 · 星轨保持"),
     DEAD_BUG_HOLD("dead_bug_hold30", "dead_bug_hold30", "DeadBugPractice", "DeadBug_RingBridge_Hold30", "死虫 · 保持"),
     BIRD_DOG_HOLD("bird_dog_hold30", "bird_dog_hold30", "BirdDogPractice", "BirdDog_RingBridge_Hold30", "鸟狗 · 保持"),
     CURL_UP_HOLD("curl_up_hold30", "curl_up_hold30", "CurlUpPractice", "Crunch_RingBridge_Hold30", "卷腹 · 保持"),
@@ -52,7 +54,9 @@ data class AdmissionPrescriptionItemV2(
     val holdSeconds: Int,
     val legacyId: String? = null,
     val asset: AdmissionPrescriptionAsset? = null,
-    val level: String? = null
+    val level: String? = null,
+    val gameVariant: String? = null,
+    val restSeconds: Int? = null
 )
 
 data class AdmissionPrescriptionV2(
@@ -70,10 +74,13 @@ data class AdmissionPrescriptionV2(
     fun computeManifestSha256(): String {
         val rows = JSONArray(items.map { item ->
             val a = item.asset
-            if (a == null) JSONArray(listOf(item.itemId, item.position, item.action, item.sets, item.reps, item.holdSeconds)).apply { item.level?.let { put(it) } }
+            val row = if (a == null) JSONArray(listOf(item.itemId, item.position, item.action, item.sets, item.reps, item.holdSeconds)).apply { item.level?.let { put(it) } }
             else JSONArray(listOf(item.itemId, item.position, item.legacyId ?: item.action, a.actionVersionId, a.variantKey,
                 a.formatVersion, a.runtimeContractVersion, a.doseProfile, JSONArray(a.supportedModes), a.fileSize,
                 a.sha256, item.sets, item.reps, item.holdSeconds)).apply { item.level?.let { put(it) } }
+            if (item.gameVariant != null || item.restSeconds != null)
+                row.put(JSONArray(listOf(item.gameVariant, item.restSeconds)))
+            row
         })
         val manifest = JSONArray(listOf(CONTRACT_VERSION, orderId, rows))
         return ResultDigest.sha256Hex(CanonicalJson.canonicalize(manifest))
@@ -92,7 +99,9 @@ data class AdmissionPrescriptionV2(
             val parsed = (0 until items.length()).map { parseItem(items.getJSONObject(it), itemIdKey) }
             require(parsed.map { it.position } == parsed.indices.toList() &&
                 parsed.all { it.itemId > 0 && it.sets in 1..20 && it.reps in 1..100 && it.holdSeconds in 0..600 &&
-                    (it.level == null || it.level in listOf("simple", "standard", "hard")) } &&
+                    (it.level == null || it.level in listOf("simple", "standard", "hard")) &&
+                    (it.restSeconds == null || it.restSeconds in 0..600) &&
+                    (it.gameVariant == null || it.gameVariant in listOf("normal", "star") && it.action in listOf("dead_bug", "bird_dog") && it.holdSeconds > 0) } &&
                 parsed.distinctBy { it.itemId }.size == parsed.size &&
                 parsed.all { (it.asset == null) == (parsed.first().asset == null) }) { "处方条目或剂量异常" }
             return AdmissionPrescriptionV2(json.getLong("orderId"), version, json.getString("resourceManifestSha256"), parsed)
@@ -117,7 +126,9 @@ private fun parseItem(json: JSONObject, itemIdKey: String): AdmissionPrescriptio
     } else null
     return AdmissionPrescriptionItemV2(json.getLong(itemIdKey), json.getInt("position"), key, name.ifBlank { key },
         json.getInt("sets"), json.getInt("reps"), json.getInt("holdSeconds"), id, asset,
-        if (json.has("level")) json.getString("level").also { require(it in listOf("simple", "standard", "hard")) { "处方动作难度无效" } } else null)
+        if (json.has("level")) json.getString("level").also { require(it in listOf("simple", "standard", "hard")) { "处方动作难度无效" } } else null,
+        if (json.has("gameVariant")) json.getString("gameVariant") else null,
+        if (json.has("restSeconds")) json.getInt("restSeconds") else null)
 }
 
 private fun AdmissionPrescriptionItemV2.toJson(): JSONObject = JSONObject()
@@ -125,6 +136,8 @@ private fun AdmissionPrescriptionItemV2.toJson(): JSONObject = JSONObject()
     .put("sets", sets).put("reps", reps).put("holdSeconds", holdSeconds)
     .apply {
         level?.let { put("level", it) }
+        gameVariant?.let { put("gameVariant", it) }
+        restSeconds?.let { put("restSeconds", it) }
         if (legacyId == null) put("action", action) else put("actionId", legacyId)
         if (asset != null) {
             put("asset", JSONObject().put("actionVersionId", asset.actionVersionId).put("variantKey", asset.variantKey)

@@ -41,11 +41,12 @@ internal class LiveImuPublisher(private val context: Context, private val scope:
             tap.invoke(null, Consumer<String> { buffer.offer(it) })
             job = scope.launch {
                 var sequence = 0L
+                val encoding = LiveImuEncoding()
                 while (isActive && activeAccount() == account) {
                     delay(50)
                     val state = progress ?: continue
                     val token = PatientCredentials.patientToken(context, account) ?: break
-                    fun body(): String {
+                    fun body(): JSONObject {
                         val sentAt = System.nanoTime()
                         val frames = buffer.drain(sentAt)
                         return JSONObject().put("version", 1).put("streamId", streamId)
@@ -56,11 +57,14 @@ internal class LiveImuPublisher(private val context: Context, private val scope:
                         .put("state", state.getString("state")).put("sequence", ++sequence)
                         .put("modelCalibration", calibration.forProgress(state) ?: JSONObject.NULL)
                         .put("sentAtNs", sentAt.toString()).put("droppedFrames", buffer.dropped)
-                        .put("frames", JSONArray(frames)).toString()
+                        .put("frames", JSONArray(frames))
                     }
                     try {
-                        PatientHttpTransport.shared.request("/api/training/live-imu", "POST", token,
-                            connectTimeoutMs = 1000, readTimeoutMs = 1000, liveBody = ::body).requireSuccess("实时 IMU 发送失败")
+                        val response = PatientHttpTransport.shared.request("/api/training/live-imu", "POST", token,
+                            connectTimeoutMs = 1000, readTimeoutMs = 1000,
+                            liveImuEncoding = encoding, liveImuBody = ::body)
+                        // Cache recovery uses the next fresh batch, without the socket-failure backoff.
+                        if (!response.liveImuSnapshotRequired) response.requireSuccess("实时 IMU 发送失败")
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (error: Exception) {
                         if (error is ApiHttpException && error.httpStatus in setOf(401, 403, 404, 410)) break

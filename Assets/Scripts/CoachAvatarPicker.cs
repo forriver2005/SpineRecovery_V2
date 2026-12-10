@@ -112,7 +112,8 @@ internal sealed class CoachAvatarPicker : MonoBehaviour
 
         foreach (var game in FindObjectsOfType<GameWorkoutScene>(true))
         {
-            if (game.gameObject.scene != scene || game.GetComponent<GameTestMenu>() != null) continue;
+            if (game.gameObject.scene != scene || game.GetComponent<GameTestMenu>() != null ||
+                SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null) continue;
             var canvas = TutorialUI.Canvas("CoachAppearanceGamePause", 2450, new Vector2(1920f, 1080f));
             canvas.transform.SetParent(host.transform, false);
             picker.game = game;

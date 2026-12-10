@@ -7,7 +7,7 @@ using UnityEngine;
 [DefaultExecutionOrder(900)]
 public sealed class PrescriptionGameSets : MonoBehaviour
 {
-    public const float RestSeconds = 30f;
+    public float RestSeconds { get; private set; }
     public GameWorkoutScene Game { get; private set; }
     public int Sets { get; private set; }
     public int Reps { get; private set; }
@@ -29,6 +29,7 @@ public sealed class PrescriptionGameSets : MonoBehaviour
         var volume = SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1);
         var adapter = game.gameObject.AddComponent<PrescriptionGameSets>();
         adapter.Game = game; adapter.Sets = volume.sets; adapter.Reps = volume.repetitionsPerSet;
+        adapter.RestSeconds = AppBootstrap.Instance.Training.CurrentPrescriptionRestSeconds;
         adapter.lastTick = Time.realtimeSinceStartupAsDouble;
         game.PrescriptionSets = adapter;
     }
@@ -90,7 +91,7 @@ public sealed class PrescriptionGameSets : MonoBehaviour
         CompletedSets++;
         running = completionSeen = false;
         TotalScore.Combine(settled, null);
-        RestRemaining = RestSeconds;
+        RestRemaining = !Finished || AppBootstrap.Instance.Training.RestAfterCurrentPrescriptionStep ? RestSeconds : 0;
         lastTick = now;
         if (Finished)
         {
@@ -98,6 +99,7 @@ public sealed class PrescriptionGameSets : MonoBehaviour
             TotalScore.Finish();
             SpineFlowTrainingSession.MarkPrescriptionGameCompleted(Sets * Reps);
         }
+        if (RestRemaining <= 0 && !Finished) EndRest();
     }
     public void SkipRest()
     {

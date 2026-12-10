@@ -16,9 +16,10 @@ public static class PrescriptionGameSetsVerification
 {
     const string Flag="PrescriptionGameSetsVerification", Folder="output/game-prescription-sets/";
     const BindingFlags F=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
+    static bool Star => SessionState.GetBool(Flag+"Star",false);
     static bool Limb => SessionState.GetBool(Flag+"Limb",false);
     static bool SkipRests => SessionState.GetBool(Flag+"Skip",false);
-    static string Report => Folder+(Limb?"limb-runtime.txt":SkipRests?"skip-runtime.txt":"runtime.txt");
+    static string Report => Folder+(Star?"star-runtime.txt":Limb?"limb-runtime.txt":SkipRests?"skip-runtime.txt":"runtime.txt");
     static readonly Type Model=typeof(GameWorkoutScene).Assembly.GetType("FiveImuVmcSession");
     static GameWorkoutScene game; static object model,frame;
     static GameObject host; static TrainingSessionService service;
@@ -37,6 +38,7 @@ public static class PrescriptionGameSetsVerification
     static void Subscribe(){EditorApplication.update-=Tick;EditorApplication.update+=Tick;Application.logMessageReceived+=Observe;}
     static void Observe(string s,string stack,LogType type){if(type==LogType.Exception&&error==null)error=s+"\n"+stack;}
     public static void Run()=>Start(false,false);
+    public static void RunStar() { SessionState.SetBool(Flag+"Star",true); Start(false,false); }
     public static void RunLimb()=>Start(true,false);
     public static void RunSkipping()=>Start(false,true);
     static void Start(bool limb,bool skip)
@@ -46,7 +48,7 @@ public static class PrescriptionGameSetsVerification
         Directory.CreateDirectory(Folder);
         string save=JsonFileStore.PathFor("unified-training-session.json");
         SessionState.SetBool(Flag+"HadSave",File.Exists(save));if(File.Exists(save))File.Copy(save,Folder+"session.backup",true);
-        File.WriteAllText(Report,"Integrated app + game-only changes. Synthetic model acceptance, real UDP. Natural gameplay at 4x, REAL 30s rests and REAL 10s auto-start. Survey submitted at service boundary; no live doctor server.\n");
+        File.WriteAllText(Report,"Integrated app and games. Synthetic model acceptance, real UDP. Natural gameplay at 4x, prescribed real-time rests and real 10s auto-start. Survey submitted at service boundary; no live doctor server.\n");
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
         SessionState.SetBool(Flag,true);Subscribe();EditorApplication.isPlaying=true;
     }
@@ -104,7 +106,7 @@ public static class PrescriptionGameSetsVerification
                 var bootstrap=host.AddComponent<AppBootstrap>();service=host.AddComponent<TrainingSessionService>();SetAuto(bootstrap,"Training",service);
                 typeof(AppBootstrap).GetField("<Instance>k__BackingField",F).SetValue(null,bootstrap);
                 var live=host.AddComponent<SpineFlowTrainingSession>();typeof(SpineFlowTrainingSession).GetField("instance",F).SetValue(null,live);
-                var plan=JsonUtility.FromJson<TrainingPlan>(File.ReadAllText(Folder+(Limb?"limb-plan.json":"doctor-plan.json")));
+                var plan=Plan();
                 Check(TrainingSessionService.PreparePrescriptionPlan(plan),"Doctor plan rejected");SetAuto(service,"CurrentPlan",plan);
                 Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan),"Cannot initialize prescribed session");
                 SpineFlowTrainingSession.GameResultReady+=Result;Time.timeScale=4;
@@ -151,7 +153,8 @@ public static class PrescriptionGameSetsVerification
             if(adapter.CompletedSets!=previousSet)
             {
                 if(previousSet>=0){sets++;restAt=EditorApplication.timeSinceStartup;restObserved=true;restClicked=restSkipped=false;
-                    Check(adapter.RestRemaining>29,"No 30-second rest after natural completion");
+                    Check(Math.Abs(adapter.RestRemaining - ((!adapter.Finished || service.RestAfterCurrentPrescriptionStep) ? adapter.RestSeconds : 0)) < 1, "Wrong prescribed rest");
+                    restObserved = adapter.RestRemaining > 0;
                     Check(adapter.Finished==SpineFlowTrainingSession.CurrentPrescriptionGameCompleted,"App completed partial sets");
                     Log("REST after set="+sets+" completed="+adapter.CompletedSets+"/"+adapter.Sets);
                 }
@@ -179,7 +182,7 @@ public static class PrescriptionGameSetsVerification
             }
             if(restObserved)
             {
-                Check(restSkipped || EditorApplication.timeSinceStartup-restAt>=29.7,"Rest shorter than 30 real seconds without explicit skip");
+                Check(restSkipped || EditorApplication.timeSinceStartup-restAt>=game.PrescriptionSets.RestSeconds-0.3,"Rest shorter than prescribed without explicit skip");
                 Log((restSkipped?"PASS user-skipped rest=":"PASS real rest=")+(EditorApplication.timeSinceStartup-restAt).ToString("F3"));restObserved=false;
                 readyAt=EditorApplication.timeSinceStartup;
             }
@@ -195,22 +198,47 @@ public static class PrescriptionGameSetsVerification
                 else {Check(service.AdvanceWithinPrescriptionItem()==next.sceneName,"Wrong next coach");SceneManager.LoadScene(service.SkipRemainingPrescriptionCoaches());}
                 return;
             }
-            Check((bool)Call(service,"PrepareActionFeedback"),"Questionnaire unavailable");
-            File.WriteAllText(Folder+(Limb?"limb-result-step-":SkipRests?"skip-result-step-":"result-step-")+steps+".json",SpineFlowTrainingSession.CaptureUnifiedResult());
-            string nextScene=(string)Call(service,"RecordFeedback","synthetic feeling","synthetic difficulty");
-            Log("SURVEY completed; next="+(nextScene??"end"));
+            string finalResult=SpineFlowTrainingSession.CaptureUnifiedResult();
+            Check(PostActionFeedbackVerification.Complete(service,out string nextScene),"Completed item cannot advance");
+            File.WriteAllText(Folder+(Limb?"limb-result-step-":SkipRests?"skip-result-step-":"result-step-")+steps+".json",finalResult);
+            if(nextScene==null) while(service.HasPendingFeedback) service.SubmitFeedback("synthetic feeling","synthetic difficulty");
+            else Check(!service.HasPendingFeedback,"Intermediate item opened questionnaire");
+            Log("ITEM completed; next="+(nextScene??"end"));
             if(nextScene==null)
             {
-                Check(starts==(Limb?4:9)&&sets==(Limb?4:9)&&publishes==(Limb?3:7),"Unexpected total sets/results: "+starts+"/"+sets+"/"+publishes);
-                Log(Limb?"PASS limb prescription: bird-dog, dead-bug, lying-cat; 4 natural sets, explicit rest skip, real rests, single results and feedback":"PASS full prescription: 4 items, 9 sets, 7 phone game steps, rest gates (explicit skip="+SkipRests+"), 10s auto starts, exact hold targets, one result per step, feedback and next-action calibration");Finish(0);return;
+                Check(starts==(Star?5:Limb?4:9)&&sets==(Star?5:Limb?4:9)&&publishes==(Star?3:Limb?3:7),"Unexpected total sets/results: "+starts+"/"+sets+"/"+publishes);
+                Log(Star?"PASS star prescription: bird-dog, dead-bug, repeated bird-dog; 3 items, 5 sets, zero/two-second rests and no final rest, 3 surveys":Limb?"PASS limb prescription: bird-dog, dead-bug, lying-cat; 4 natural sets, explicit rest skip, real rests, single results and feedback":"PASS full prescription: 4 items, 9 sets, 7 phone game steps, rest gates (explicit skip="+SkipRests+"), 10s auto starts, exact hold targets, one result per step, feedback and next-action calibration");Finish(0);return;
             }
             SceneManager.LoadScene(service.SkipRemainingPrescriptionCoaches());
         }
         catch(Exception ex){Log("FAIL "+ex);Finish(1);}
     }
+    static TrainingPlan Plan()
+    {
+        var actions = new List<TrainingAction>(); int position = 0;
+        void Item(string key, int sets, int hold, int rest, bool bilateral = false)
+        {
+            foreach (string side in bilateral ? new[] { key, "side_bridge_right_hold30" } : new[] { key })
+            {
+                var entry = TrainingActionCatalog.Find(side);
+                actions.Add(new TrainingAction { actionId = side+"_coach", actionName = bilateral ? "侧桥" : side,
+                    arTaskType = "coach_training", sceneName = entry.Coach, sets = 1, reps = bilateral ? 2 : 4,
+                    holdSeconds = 0, restSeconds = rest, prescriptionItemId = 100+position, prescriptionPosition = position });
+                for (int i=0; i<(bilateral?sets:1); i++) actions.Add(new TrainingAction {
+                    actionId=side+"_game", actionName=bilateral?"侧桥":side, arTaskType="game_training", sceneName=entry.Game,
+                    sets=bilateral?1:sets,reps=1,holdSeconds=hold,restSeconds=rest,prescriptionItemId=100+position,prescriptionPosition=position });
+            }
+            position++;
+        }
+        if (Star) { Item("bird_dog_star_hold",2,5,0); Item("dead_bug_star_hold",2,7,2); Item("bird_dog_star_hold",1,3,600); }
+        else if (Limb) { Item("bird_dog",2,0,7); Item("dead_bug",1,0,17); Item("cat_camel",1,0,600); }
+        else { Item("hip_thrust_hold30",2,20,0); Item("side_bridge_hold30",2,45,2,true); Item("curl_up",2,0,7); Item("hip_thrust_curve",1,0,600); }
+        return new TrainingPlan { accountId="audit-synthetic",patientId="audit-synthetic",sessionId="sets-verification",
+            startedAt="2026-12-08T00:00:00.000Z",prescriptionOrderId=9001,prescriptionContractVersion=2,gender="female",actions=actions.ToArray() };
+    }
     static void Finish(int code)
     {
-        SessionState.SetBool(Flag,false);EditorApplication.update-=Tick;Application.logMessageReceived-=Observe;
+        SessionState.SetBool(Flag,false);SessionState.SetBool(Flag+"Star",false);EditorApplication.update-=Tick;Application.logMessageReceived-=Observe;
         SpineFlowTrainingSession.GameResultReady-=Result;Time.timeScale=1;
         string save=JsonFileStore.PathFor("unified-training-session.json");
         if(SessionState.GetBool(Flag+"HadSave",false))File.Copy(Folder+"session.backup",save,true);else if(File.Exists(save))File.Delete(save);

@@ -101,7 +101,7 @@ public static class BilateralGameRuntimeVerification
             typeof(HipThrustTaikoController).GetMethod("RenderTimeline", Private).Invoke(game.taiko, null);
             typeof(HipThrustTaikoController).GetMethod("LateUpdate", Private).Invoke(game.taiko, null);
             Check(SpineFlowTrainingSession.CurrentPrescriptionGameCompleted, "Actual completion callback settles right game");
-            Check((bool)typeof(TrainingSessionService).GetMethod("PrepareActionFeedback", Private).Invoke(service, null) &&
+            Check(PostActionFeedbackVerification.Complete(service, out _) &&
                 service.FeedbackActionCount == 1, "Completed left/right games produce one questionnaire");
             File.AppendAllText(Folder + "verification.txt", "PASS " + game.gameObject.scene.name + ": button, countdown, three repetitions, completion and one survey.\n");
             service.ClearCurrentPlan();

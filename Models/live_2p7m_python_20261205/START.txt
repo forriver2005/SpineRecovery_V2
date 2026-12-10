@@ -1,0 +1,19 @@
+2.7M Android live Python service: local SlimeVR -> inference/calibration/rules -> Unity.
+Use the APK's existing CPython 3.11 / PyTorch 2.1.2 CPU environment.
+Also required: numpy, scipy, flatbuffers, websockets, PyYAML.
+Run from runtime/python:
+python -m production.run --v7-2p7m --host 127.0.0.1 --port 21202 --torch-threads 4 --feed-interval-ms 16 --infer-every 2 --no-auto-compare
+SolarXR input: 127.0.0.1:21110, five IMUs, approximately 60 Hz.
+Internal model adapter resamples 60 Hz ticks to approximately 93 Hz.
+Calibration start schedules 4 seconds of preparation; reset occurs at countdown completion, before the 4-second hold.
+The first post-reset sample pads the 64-frame window; successful calibration preserves this model session/reference.
+Network inference continues during and after the 4-second sensor fit: template @ predicted delta.
+If the fit fails, the network keeps streaming and action postprocessing is bypassed until the next calibration start.
+For deadbug, calibrated tabletop seeds the unmeasured thighs; only confirmed lowered-leg motion gradually corrects the network pose.
+For deadbug, the supine back surface anchors rootTranslation.y to the world floor after limb contact processing.
+For birddog, only supporting arms and hands change model joints; rootTranslation.y uses the accepted stationary hold as its fixed floor reference.
+For other grounded exercises, the accepted four-second still hold and action-specific contact surfaces set one fixed world floor; their existing contact solvers remain action-specific.
+Unity pose/control socket: ws://127.0.0.1:21202 (30 poses/s at infer-every 2).
+The Unity side still sends its existing action and calibration control commands.
+No web, replay, recording, 6M model or automatic comparison is started.
+Do not install the root repository's desktop requirements.txt on Android.

@@ -83,7 +83,6 @@ public sealed class GameTestMenu : MonoBehaviour
         MakeButton("返回开始界面", card, new Vector2(297, -380), new Vector2(560, 80), ReturnToMenu);
         addresses = LocalAddresses();
         panel.SetActive(false);
-        Screen.sleepTimeout = SleepTimeout.NeverSleep;
     }
     void Update()
     {

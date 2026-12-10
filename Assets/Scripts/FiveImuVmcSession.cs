@@ -69,7 +69,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     private int prescriptionItemNumber;
     private Frame pending, calibrationFrame;
     private int calibrationRevision;
-    private float? calibratedHeight;
     private int newestFrame;
     private float pendingAt;
 
@@ -126,8 +125,20 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     internal static bool TryGetCalibratedHeight(Scene scene, out int revision, out float height)
     {
         revision = CalibrationRevision;
-        height = instance?.calibratedHeight ?? 0f;
-        return UsesModel(scene) && IsReady(scene) && instance.calibratedHeight.HasValue;
+        height = 0f;
+        return UsesModel(scene) && IsReady(scene) && instance.calibrationFrame != null &&
+            instance.skinTransfer != null && instance.TryMeasureCalibrationHeight(out height);
+    }
+
+    private bool TryMeasureCalibrationHeight(out float height)
+    {
+        for (int i = 0; i < JointCount; i++)
+        {
+            int offset = i * 4;
+            localRotations[i] = new Quaternion(calibrationFrame.joints[offset], calibrationFrame.joints[offset + 1],
+                calibrationFrame.joints[offset + 2], calibrationFrame.joints[offset + 3]);
+        }
+        return skinTransfer.TryMeasureHeight(animator, localRotations, out height);
     }
 
     internal static int CalibrationRevision => instance != null ? instance.calibrationRevision : 0;
@@ -180,7 +191,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         motionSource = null;
         animator = null;
         skinTransfer = null;
-        calibratedHeight = null;
         pending = null;
         if (required != null)
         {
@@ -253,10 +263,10 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         action = firstFrame.actionState.action;
         startPose = firstFrame.actionState.startPose;
         calibrationSessionId = firstFrame.actionState.calibrationSessionId;
+        calibrationFrame = firstFrame;
         calibrationRevision++;
         newestFrame = -1;
         Accept(firstFrame);
-        calibrationFrame = pending;
         lifetime = new CancellationTokenSource();
         _ = ReceivePoses(address, connection, lifetime.Token);
     }
@@ -348,19 +358,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         pending = null;
         float time = Time.realtimeSinceStartup;
         if (time - pendingAt > FreshSeconds) return;
-        // Measure on the currently bound avatar, then apply the live pose before publishing it.
-        if (!calibratedHeight.HasValue && calibrationFrame != null)
-        {
-            ApplyPose(calibrationFrame);
-            if (BridgeWave.BridgeWaveHeightInput.TryHeight(animator, out float height))
-                calibratedHeight = height;
-        }
-        ApplyPose(frame);
-        receiver.ReportDirectModelFrame(time, mappedBones);
-    }
-
-    private void ApplyPose(Frame frame)
-    {
         for (int i = 0; i < JointCount; i++)
         {
             int offset = i * 4;
@@ -369,6 +366,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         }
         skinTransfer.Apply(localRotations, new Vector3(frame.rootTranslation[0],
             frame.rootTranslation[1], frame.rootTranslation[2]));
+        receiver.ReportDirectModelFrame(time, mappedBones);
     }
 
     private void BeginPoseApplication()
@@ -400,7 +398,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         modelSocket = null;
         pending = null;
         calibrationFrame = null;
-        calibratedHeight = null;
         ReleasePoseTarget();
         action = null;
         startPose = null;

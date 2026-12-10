@@ -50,32 +50,27 @@ public static class ClinicalPrescriptionVerification
                 for (int side = 0; side < 2; side++)
                 {
                     var entry = TrainingActionCatalog.Find(side == 0 ? left : right);
-                    var otherSide = TrainingActionCatalog.Find(side == 0 ? right : left);
-                    Check(service.AllowsPrescriptionCoach(entry.Coach) && service.CurrentPrescriptionGameScene == entry.Game,
-                        "Coach and planned game are on the correct side");
-                    Check(service.AdvancePrescriptionCoach() == null, "Unfinished coach cannot advance on either side");
-                    Check(SpineFlowTrainingSession.GetPlannedTrainingVolume("coach", 9, 9).TotalRepetitions == 2, "Each side coach has exactly two repetitions");
-                    // Exercise both successful coach completion and explicit skipping.
-                    if (sets == 1) SpineFlowTrainingSession.EndCoachTraining(null, 0, 0, 2, CoachTimelineStatus.Completed, CoachEndReason.NormalCompletion);
-                    else practice.SkipToPrescriptionGame();
-                    Check(service.AdvancePrescriptionCoach() == entry.Game, "Each coach opens its own side's game");
-                    for (int group = 0; group < sets; group++)
+                    Check(service.AllowsPrescriptionCoach(entry.Coach), "Both coaches precede games");
+                    Check(SpineFlowTrainingSession.GetPlannedTrainingVolume("coach", 9, 9).TotalRepetitions == 2, "Each coach has two repetitions");
+                    SpineFlowTrainingSession.EndCoachTraining(null, 0, 0, 2, CoachTimelineStatus.Completed, CoachEndReason.NormalCompletion);
+                    Check(service.AdvancePrescriptionCoach() == (side == 0 ? TrainingActionCatalog.Find(right).Coach : TrainingActionCatalog.Find(left).Game), "Coaches then alternating games");
+                }
+                for (int group = 0; group < sets; group++)
+                for (int side = 0; side < 2; side++)
+                {
+                    var entry = TrainingActionCatalog.Find(side == 0 ? left : right);
+                    Check(service.AllowsPrescriptionGame(entry.Game), "Alternates left/right each round");
+                    Check(service.RestAfterCurrentPrescriptionStep == (side == 1 && group + 1 < sets), "Rest only between bilateral rounds");
+                    SpineFlowTrainingSession.MarkPrescriptionGameCompleted(2);
+                    Check(!SpineFlowTrainingSession.CurrentPrescriptionGameCompleted, "Partial set cannot advance");
+                    SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
+                    if (side == 0 || group + 1 < sets)
                     {
-                        Check(service.AllowsPrescriptionGame(entry.Game) && !service.AllowsPrescriptionGame(otherSide.Game),
-                            "Only the current side's game is startable");
-                        Check(SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 9, 9).TotalRepetitions == 3, "Each game runs one prescribed set");
-                        SpineFlowTrainingSession.MarkPrescriptionGameCompleted(2);
-                        Check(!SpineFlowTrainingSession.CurrentPrescriptionGameCompleted, "Partial set cannot advance");
-                        SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
-                        if (group + 1 < sets || side == 0)
-                        {
-                            Check(!(bool)Call(service, "PrepareActionFeedback"), "No questionnaire between sides or sets");
-                            Check(service.AdvanceWithinPrescriptionItem() == (group + 1 < sets ? entry.Game : otherSide.Coach),
-                                "Complete all sets on this side before changing sides");
-                        }
+                        Check(!PostActionFeedbackVerification.Complete(service, out _), "No questionnaire between sides or sets");
+                        Check(service.AdvanceWithinPrescriptionItem() == TrainingActionCatalog.Find(side == 0 ? right : left).Game, "Next alternating game");
                     }
                 }
-                Check(service.AdvanceWithinPrescriptionItem() == null && (bool)Call(service, "PrepareActionFeedback"), "Only final right set opens questionnaire");
+                Check(service.AdvanceWithinPrescriptionItem() == null && PostActionFeedbackVerification.Complete(service, out _), "Only final right set opens questionnaire");
                 var result = service.CurrentResult;
                 Check(result.completed, "All stages complete the prescription");
                 Check((string)Call(service, "RecordFeedback", "test feeling", "test difficulty") == null && service.CurrentPlan == null &&
@@ -113,17 +108,16 @@ public static class ClinicalPrescriptionVerification
         {
             Check(service.SkipRemainingPrescriptionCoaches() == "SideBridge_RingBridge_Dynamic", "Skipping left coach opens left game");
             SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
-            Check(service.AdvanceWithinPrescriptionItem() == plan.actions[item * 4 + 2].sceneName, "Left game advances to right coach");
-            Check(service.SkipRemainingPrescriptionCoaches() == "SideBridgeRight_RingBridge_Dynamic", "Skipping right coach opens right game");
+            Check(service.AdvanceWithinPrescriptionItem() == "SideBridgeRight_RingBridge_Dynamic", "Left game advances to right game");
             SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
-            Check((bool)Call(service, "PrepareActionFeedback"), "Repeated item's final side opens survey");
-            var result = service.CurrentResult;
-            string next = (string)Call(service, "RecordFeedback", "item " + item, "difficulty");
-            Check(result.actionFeedbacks.Length == item + 1 && result.actionFeedbacks[item].prescriptionItemId == 70 + item,
-                "Repeated side bridges preserve separate item answers");
-            Check(item == 0 ? next == plan.actions[4].sceneName : next == null && service.CurrentPlan == null,
-                "Survey advances only after the complete bilateral item");
+            Check(PostActionFeedbackVerification.Complete(service, out string next), "Repeated item continues after final side");
+            Check(item == 0 ? next == plan.actions[4].sceneName && !service.HasPendingFeedback : next == null && service.HasPendingFeedback,
+                "Repeated items defer questions until all training ends");
         }
+        var result = service.CurrentResult;
+        service.SubmitFeedback("item 0", "difficulty"); service.SubmitFeedback("item 1", "difficulty");
+        Check(result.actionFeedbacks.Length == 2 && result.actionFeedbacks[0].prescriptionItemId == 70 &&
+            result.actionFeedbacks[1].prescriptionItemId == 71, "Repeated bilateral answers preserve original identities");
     }
 
     private static void VerifyAllGamesAndRepeats(TrainingSessionService service, PracticeSessionController practice)
@@ -175,16 +169,17 @@ public static class ClinicalPrescriptionVerification
                     VerifyFrozenPrescriptionScore(entry.Key);
                     SpineFlowTrainingSession.MarkPrescriptionGameCompleted(6);
                 }
-                Check(SpineFlowTrainingSession.CurrentPrescriptionGameCompleted && (bool)Call(service, "PrepareActionFeedback"), "Game opens its action questionnaire: " + keys[index]);
-                var result = service.CurrentResult;
-                string next = (string)Call(service, "RecordFeedback", "feeling " + index, "difficulty " + index);
-                Check(result.actionFeedbacks.Length == index + 1 && result.actionFeedbacks[index].prescriptionItemId == 100 + index,
-                    "Each occurrence owns its answer, including repeated games");
-                Check(index == keys.Length - 1 ? next == null : next == TrainingActionCatalog.Find(keys[index + 1]).Coach,
-                    "Questionnaire advances to the correct next coach");
+                Check(SpineFlowTrainingSession.CurrentPrescriptionGameCompleted, "Game completed: " + keys[index]);
+                Check(PostActionFeedbackVerification.Complete(service, out string next), "Completed game advances: " + keys[index]);
+                Check(index == keys.Length - 1 ? next == null && service.HasPendingFeedback : next == TrainingActionCatalog.Find(keys[index + 1]).Coach && !service.HasPendingFeedback,
+                    "Advance directly and defer questionnaires until last game");
             }
             finally { EditorSceneManager.CloseScene(scene, true); }
         }
+        var result = service.CurrentResult;
+        for (int i = 0; i < keys.Length; i++) service.SubmitFeedback("feeling " + i, "difficulty " + i);
+        Check(result.actionFeedbacks.Length == keys.Length && result.actionFeedbacks.Select(a => a.prescriptionItemId).SequenceEqual(Enumerable.Range(0, keys.Length).Select(i => (long)(100+i))),
+            "All games retain prescription order in terminal questionnaires");
     }
 
     [Serializable] private sealed class ScoreExport { public ScoreRow[] actionResults; public GameRow[] gameResults; }

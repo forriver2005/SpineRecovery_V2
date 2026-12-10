@@ -1,9 +1,0 @@
-# Automatic game start from preparation
-
-The visible start button in every packaged game now starts automatically after 10 continuous seconds of readiness. The preparation screen shows the remaining seconds. Manual start immediately uses the original start flow; the existing in-game countdown remains unchanged.
-
-The timer requires a completed calibration, fresh pose data, the game's existing admission checks, an interactable visible start button, and the preparation screen. Losing readiness, opening navigation/workout/dialog UI, leaving the screen, or backgrounding the app resets the timer. Returning to preparation starts a new 10-second interval. Running workouts retain their existing set/rest automation; this timer does not compete with that executor.
-
-Implementation: GamePreparationAutoStart attaches to the actual ring/hold, Taiko, or BridgeWave start button. It uses unscaled monotonic time and invokes the same button event as a manual click. GameFiveImuControls uses its existing status line to display the countdown. GameWorkoutScene and TaikoNightSelection expose the preparation/overlay conditions.
-
-Validation: Unity batch mode, FiveImuGameCalibrationVerification.RunAutoStart. The verifier uses synthetic accepted model poses through the real retarget/UDP receiver, then advances timer timestamps to check 9.99/10-second boundaries. It invokes actual manual and automatic start button handlers in all 18 game scenes and checks single start events, readiness cancellation, navigation/workout overlays, background reset, and returning to preparation. It also retains the earlier five-IMU admission, disconnect/reconnect, recalibration and coach-to-game handoff regressions. A real 10-second wait also exercises production LateUpdate and the original button handler. All 18 scenes, the live clock, and coach-to-game reuse passed; see verification.txt for results. This is software validation, not a wearable-device test.

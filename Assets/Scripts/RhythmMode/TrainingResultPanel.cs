@@ -15,6 +15,7 @@ public sealed class TrainingResultPanel : MonoBehaviour
     public TMP_Text ScoreLabel => score;
     public Button ReturnButton { get; private set; }
     public Button SkipRestButton { get; private set; }
+    public Button CalibrationButton { get; private set; }
 
     public static TrainingResultPanel Create(TMP_FontAsset font,Action onReturn)
     {
@@ -50,6 +51,12 @@ public sealed class TrainingResultPanel : MonoBehaviour
             else GameWorkoutSession.Instance.SkipRest();
         });
         skip.gameObject.SetActive(false);
+        var calibration=Box("Calibrate before next action",new Vector2(-520,-390),new Vector2(460,68),new Color(.25f,.32f,.45f));
+        CalibrationButton=calibration.gameObject.AddComponent<Button>();CalibrationButton.targetGraphic=calibration.GetComponent<Image>();
+        var calibrationLabel=Label("校准后继续下一动作",new Vector2(-520,-390),new Vector2(450,65),28);
+        calibrationLabel.transform.SetParent(calibration,false);calibrationLabel.rectTransform.anchoredPosition=Vector2.zero;
+        CalibrationButton.onClick.AddListener(()=>SpineRecovery.App.AppBootstrap.Instance?.GetComponent<SpineRecovery.App.AppShellUi>()?.CalibrateBeforeNextAction());
+        calibration.gameObject.SetActive(false);
     }
     public void Show(string actionName,FinalTrainingScore s,bool preview=false)
     {
@@ -99,17 +106,24 @@ public sealed class TrainingResultPanel : MonoBehaviour
     void LateUpdate()
     {
         prescription ??= FindObjectOfType<PrescriptionGameSets>();
+        var app=SpineRecovery.App.AppBootstrap.Instance;
+        var shell=app?.GetComponent<SpineRecovery.App.AppShellUi>();
+        bool calibrating=shell?.IsActionCalibrationPending==true;
+        CalibrationButton.gameObject.SetActive(app?.Training.CanCalibrateBeforeNextAction==true);
+        CalibrationButton.interactable=!calibrating && (prescription==null || prescription.CanContinue);
         SkipRestButton.gameObject.SetActive(prescription != null
             ? prescription.RestRemaining > 0 : GameWorkoutSession.Instance.RestSecondsRemaining > 0);
         if(prescription != null)
         {
             if(prescription.Finished) Refresh(shownAction,prescription.TotalScore);
-            ReturnButton.interactable=prescription.CanContinue;
+            ReturnButton.interactable=prescription.CanContinue && !calibrating;
             int seconds=Mathf.CeilToInt(prescription.RestRemaining);
             workoutStatus.text=seconds>0?$"已完成 {prescription.CompletedSets} / {prescription.Sets} 组 · 休息 {seconds} 秒":
                 prescription.Finished?"本项训练完成":"正在准备下一组";
             if(!prescription.Finished) returnLabel.text="休息后进入下一组";
             else if(seconds>0) returnLabel.text=$"休息 {seconds} 秒后继续";
+            if(CalibrationButton.gameObject.activeSelf && !string.IsNullOrEmpty(shell?.ActionCalibrationMessage))
+                workoutStatus.text=shell.ActionCalibrationMessage;
             return;
         }
         var session=GameWorkoutSession.Instance;

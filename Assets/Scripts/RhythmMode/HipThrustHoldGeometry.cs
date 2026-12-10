@@ -171,8 +171,9 @@ public sealed class HipThrustHoldGeometry
         var rightShoulder=animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
         if(leftShoulder==null||rightShoulder==null)return false;
         Vector3 torso=chest.position-hips.position;
-        pose.torsoVertical=Mathf.Abs(Vector3.Dot(torso.normalized,Vector3.up));
-        pose.bodyFrontUp=Vector3.Dot(Vector3.Cross(rightShoulder.position-leftShoulder.position,torso).normalized,Vector3.up);
+        Vector3 poseUp=animator.transform.parent!=null?animator.transform.parent.up:Vector3.up;
+        pose.torsoVertical=Mathf.Abs(Vector3.Dot(torso.normalized,poseUp));
+        pose.bodyFrontUp=Vector3.Dot(Vector3.Cross(rightShoulder.position-leftShoulder.position,torso).normalized,poseUp);
         pose.rightHipAngle = Vector3.Angle(chest.position - hips.position,
             rightKnee.position - hips.position);
         pose.leftKneeAngle = Vector3.Angle(hips.position - leftKnee.position,

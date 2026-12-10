@@ -94,9 +94,10 @@ public sealed class SupineGameCalibration : MonoBehaviour
         Transform thigh = avatar.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
         if (leftKnee == null || rightKnee == null || thigh == null) return false;
         float legLength = Vector3.Distance(thigh.position, leftKnee.position);
-        float kneeHeight = (leftKnee.position.y + rightKnee.position.y) * 0.5f - hips.position.y;
+        Vector3 poseUp = avatar.transform.parent != null ? avatar.transform.parent.up : Vector3.up;
+        float kneeHeight = Vector3.Dot((leftKnee.position + rightKnee.position) * .5f - hips.position, poseUp);
         // Bent knees above the hips distinguish the requested supine pose from four-point kneeling.
-        return torso.sqrMagnitude > 0.001f && Mathf.Abs(Vector3.Dot(torso.normalized, Vector3.up)) < 0.45f
+        return torso.sqrMagnitude > 0.001f && Mathf.Abs(Vector3.Dot(torso.normalized, poseUp)) < 0.45f
             && legLength > 0.001f && kneeHeight > legLength * 0.15f;
     }
 

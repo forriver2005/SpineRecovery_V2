@@ -16,7 +16,7 @@ public static class FinalSpecialGameVerification
     static FinalSpecialGameVerification(){if(SessionState.GetBool(Flag,false))EditorApplication.update+=Tick;}
     public static void Run()
     {
-        Directory.CreateDirectory(Output);File.WriteAllText(Output+"special-games.txt","Taiko settlement v2 replay; source action scorers are unchanged.\n");
+        Directory.CreateDirectory(Output);File.WriteAllText(Output+"special-games.txt","Taiko HIT-ratio replay using source action callbacks.\n");
         index=0;start=EditorApplication.timeSinceStartup;EditorSceneManager.OpenScene("Assets/Scenes/"+Scenes[0]+".unity");
         SessionState.SetBool(Flag,true);EditorApplication.update+=Tick;EditorApplication.isPlaying=true;
     }
@@ -35,8 +35,8 @@ public static class FinalSpecialGameVerification
             runtime.enabled=false;
             var full=Replay(runtime,30,false,false);var half=Replay(runtime,30,true,false);var fps60=Replay(runtime,60,false,false);
             Log($"{Scenes[index]}: all repetitions={full:0.00}; one of two={half:0.00}; 60fps={fps60:0.00}");
-            Check(full>20,"Recording/scorer fixture produced no useful target evidence");
-            Check(half<full*.7,"Last good repetition replaced whole-session dose");
+            Check(full==100&&half==75,"Dynamic HIT ratio must map full/half to 100/75");
+            Check(half<full*.8,"Last good repetition replaced whole-session dose");
             Check(Mathf.Abs(full-fps60)<5,"Special settlement depends excessively on frame rate");
             Replay(runtime,30,false,true);Check(!runtime.FinalScore.CanPublish,"Special result fabricated data");
             Replay(runtime,30,false,false);Call(runtime,"ShowFinalResult");
@@ -57,7 +57,7 @@ public static class FinalSpecialGameVerification
         var seconds=(Vector3)Get(runtime,"phaseSeconds");var source=runtime.recorder.CoachAnimator;var patient=runtime.recorder.UserAnimator;
         AvatarMotionSource input=null;foreach(var m in UnityEngine.Object.FindObjectsOfType<AvatarMotionSource>())if(m.Model==patient.gameObject){input=m;break;}
         Check(input!=null,"No patient motion source");
-        runtime.SetWorkoutDifficulty("standard");Check(runtime.SetRepetitionDose(2,out string error),error);Call(runtime,"BeginFinalScore");scorer.BeginContinuousSession();
+        runtime.SetWorkoutDifficulty("standard");Check(runtime.SetRepetitionDose(2,out string error),error);Call(runtime,"BeginFinalScore");scorer.BeginContinuousSession();Set(runtime,"running",true);
         using(var from=new HumanPoseHandler(source.avatar,source.transform))using(var to=new HumanPoseHandler(patient.avatar,patient.transform))
         {
             motion.ReturnIdle();var rest=new HumanPose();from.GetHumanPose(ref rest);
@@ -84,7 +84,7 @@ public static class FinalSpecialGameVerification
                 Call(runtime,"FinishFinalRepetition");
             }
         }
-        runtime.FinalScore.Finish();
+        runtime.FinalScore.Finish();Set(runtime,"running",false);
         Log($"DETAIL {Scenes[index]} {fps}fps missingFirst={missFirst} missing={missing}: target={runtime.FinalScore.TargetQuality:0.0}, process={runtime.FinalScore.ProcessQuality:0.0}, return={runtime.FinalScore.ReturnQuality:0.0}, coverage={runtime.FinalScore.Coverage:0.000}, complete={runtime.FinalScore.Complete}/2");
         if(!missing)Check(runtime.FinalScore.CanPublish,"Full special replay lost data coverage");
         return runtime.FinalScore.ExactScore;

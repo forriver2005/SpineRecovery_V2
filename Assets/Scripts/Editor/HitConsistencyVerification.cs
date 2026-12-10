@@ -52,14 +52,14 @@ public static class HitConsistencyVerification
             Check(!missing.CanPublish,"No telemetry published a result");
             var miss=new FinalTrainingScore();miss.Reset(FinalTrainingScore.Mode.Repetition,new[]{new FinalTrainingScore.Plan(4,2,1,1)});
             miss.ExpectHits(hits);miss.ObserveCoverage(0,4,true);for(int i=0;i<hits;i++)miss.RecordHit(i!=0);miss.Finish();
-            Check(!miss.AllJudgementsHit&&miss.Score<90,"A MISS got the all-HIT bonus");
+            Check(!miss.AllJudgementsHit&&miss.Score==Mathf.RoundToInt(FinalTrainingScore.MapRatio((hits-1d)/hits)),"A MISS got the all-HIT bonus");
         }
-        FinalScoringV2Verification.PureOnly();
+        GameRatioScoringVerification.Pure();
         Debug.Log("HIT_CONSISTENCY_PURE_PASS");
     }
     public static void Run()
     {
-        Directory.CreateDirectory(Folder);File.WriteAllText(Folder+"runtime.txt","Actual recorded skeletons and motor HTTP on loopback; no wearable hardware.\n");
+        Directory.CreateDirectory(Folder);Directory.CreateDirectory("output/ring-star-holds");File.WriteAllText(Folder+"runtime.txt","Actual recorded skeletons and motor HTTP on loopback; no wearable hardware.\n");
         Pure();EditorSceneManager.OpenScene(RingStarHoldGamesBuilder.Scene(0));
         SessionState.SetBool(Flag,true);EditorApplication.update+=Tick;EditorApplication.isPlaying=true;
     }

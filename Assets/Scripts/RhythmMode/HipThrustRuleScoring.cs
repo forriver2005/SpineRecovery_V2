@@ -10,6 +10,11 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
     public SideBridgePoseScoring sideBridge;
     public RecordedActionHoldScoring recordedAction;
     public readonly HipThrustHoldRule Rule = new HipThrustHoldRule();
+    public event System.Action HoldHitEntered;
+    bool previousHoldHit;
+    public bool IsTimedHold => transport!=null&&transport.Hold30Timeline!=null&&!transport.Hold30Timeline.UsesRecordedTiming;
+    public bool HoldAccepted => recordedAction!=null?recordedAction.Accepted:
+        sideBridge!=null?MatchesSideBridgeCoach():MatchesHipCoach();
     public float Progress { get; private set; }
     public float Quality { get; private set; }
     public bool TargetsReady { get; private set; }
@@ -64,7 +69,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
         if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name.StartsWith("SideBridgeOpposite"))
             supportSide = SideBridgePoseGeometry.SupportSide.Right;
         if (sideBridge != null) sideBridge.SetSupportSide(supportSide);
-        Rule.Reset(difficulty); Progress=Quality=MatchedDelay=0; InputFresh=false;coachHistory.Clear();
+        previousHoldHit=false; Rule.Reset(difficulty); Progress=Quality=MatchedDelay=0; InputFresh=false;coachHistory.Clear();
         minimumTrackingQuality=GameDifficultyPolicy.FollowingThreshold(difficulty);
         progressTolerance=GameDifficultyPolicy.BridgeProgressTolerance(difficulty);
         if(sideBridge!=null) sideBridge.Begin(difficulty);
@@ -124,7 +129,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
         {
             recordedAction.Tick(deltaTime,valid);HasMeasurement=recordedAction.Measured;
             Progress=recordedAction.Progress;Quality=TrackingQuality=recordedAction.Quality;
-            return;
+            ObserveHoldHit();return;
         }
         if(sideBridge!=null&&TargetsReady)sideBridge.UpdateReference();
         Progress=Quality=TrackingQuality=CoachProgress=0;HasMeasurement=false;
@@ -184,9 +189,20 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
                 ?Mathf.Min(Quality,TrackingQuality):0;
             Rule.Step(Progress,holdQuality,deltaTime,valid,eligible);
         }
+        ObserveHoldHit();
+    }
+    void ObserveHoldHit()
+    {
+        bool hit=false;
+        if(IsTimedHold && (recordedAction==null||!recordedAction.IsLimbAction))
+            foreach(var rep in transport.AssessmentRepetitions())
+                if(transport.Elapsed>=rep.top&&transport.Elapsed<rep.lower){hit=HoldAccepted;break;}
+        if(hit&&!previousHoldHit)HoldHitEntered?.Invoke();
+        previousHoldHit=hit;
     }
     public void BreakContinuity()
     {
+        previousHoldHit=false;
         recordedAction?.BreakContinuity();
         Rule.BreakContinuity();
         if (sideBridge != null) sideBridge.Rule.BreakContinuity();

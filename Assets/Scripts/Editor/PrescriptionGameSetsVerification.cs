@@ -61,7 +61,7 @@ public static class PrescriptionGameSetsVerification
         Set(frame,"joints",joints);Set(frame,"rootTranslation",new float[3]);Set(frame,"actionState",state);
         Set(model,"action",action);Set(model,"startPose","synthetic-accepted");Set(model,"calibrationSessionId",1);Set(model,"newestFrame",-1);
         Set(model,"calibrationFrame",frame);Set(model,"calibrationRevision",(int)Get(model,"calibrationRevision")+1);
-        Set(model,"lifetime",new CancellationTokenSource());frames=0;
+        Set(model,"lifetime",new CancellationTokenSource());Model.GetMethod("BeginPoseApplication",F)?.Invoke(model,null);frames=0;
     }
     static void Feed(){Set(frame,"frame",++frames);Call(model,"Accept",frame);}
     static void Result(FinalTrainingResult result)

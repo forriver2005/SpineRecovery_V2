@@ -5,7 +5,7 @@ using UnityEngine;
 /// <summary>Settlement only. Consumes existing action scores/validity, never controls a scorer, HIT or a coach.</summary>
 public sealed class FinalTrainingScore
 {
-    public const string Version = "hit-consistent_hold-ratio_v3";
+    public const string Version = "hit-or-hold_ratio_v4";
     public const float MinimumCoverage = .95f;
     public enum Mode { Repetition, TimedHold }
     public enum Part { Target, Lift, Lower, Return }
@@ -70,24 +70,26 @@ public sealed class FinalTrainingScore
     public double TargetHold => Sum(a=>a.plan.target);
     public double Longest => Max(a=>a.longest);
     public float Coverage => Expected>0?Mathf.Clamp01((float)(Tracked/Expected)):0;
-    public bool CanPublish => Finished&&Planned>0&&Coverage+1e-5>=MinimumCoverage&&KeyWindowsObserved;
-    bool KeyWindowsObserved
-    {
-        get
-        {
-            if(Kind==Mode.TimedHold||AllJudgementsHit)return true;
-            foreach(var a in Attempts)
-                foreach(int i in new[]{0,3})
-                    if(a.parts[i].expected<=0||a.parts[i].tracked+1e-5<a.parts[i].expected*.8)return false;
-            return true;
-        }
-    }
+    // Missing samples earn no credit; they do not discard the measured portion of a session.
+    public bool CanPublish => Finished&&Planned>0&&MeasuredSamples>0&&
+        (Kind==Mode.TimedHold?TargetHold>0:ExpectedHits>0);
     public float TargetQuality => Mean(a=>a.HasMovement?a.Target:0);
     public float ProcessQuality => Mean(a=>a.HasMovement?a.Process:0);
     public float ReturnQuality => Mean(a=>a.HasMovement?a.Return:0);
-    public float ExactScore => Kind==Mode.TimedHold ? TargetHold>0?Mathf.Clamp((float)(100*ValidHold/TargetHold),0,100):0 : AllJudgementsHit ? Mathf.Max(95f,Mean(a=>a.Score)) : Mean(a=>a.Score);
+    public double CompletionRatio => Kind==Mode.TimedHold
+        ? TargetHold>0?ValidHold/TargetHold:0
+        : ExpectedHits>0?(double)SuccessfulHits/ExpectedHits:0;
+    public static float MapRatio(double ratio)
+    {
+        if(double.IsNaN(ratio)||double.IsInfinity(ratio))return 0;
+        double r=Math.Max(0,Math.Min(1,ratio));
+        return r<=0?40f:(float)Math.Max(60,50+50*r);
+    }
+    public float ExactScore => MapRatio(CompletionRatio);
     public int Score => Mathf.RoundToInt(ExactScore);
-    public float UpperBound => Kind==Mode.TimedHold&&TargetHold>0?Mathf.Clamp((float)(100*(ValidHold+Math.Max(0,Expected-Tracked))/TargetHold),0,100):100;
+    public float UpperBound => Kind==Mode.TimedHold&&TargetHold>0
+        ? MapRatio((ValidHold+Math.Max(0,Expected-Tracked))/TargetHold)
+        : ExpectedHits>0?MapRatio((double)(SuccessfulHits+ExpectedHits-JudgedHits)/ExpectedHits):0;
     public void Reset(Mode mode,Plan[] plans)
     {
         Kind=mode;Finished=false;MeasuredSamples=0;ExpectHits(0);Attempts=new Attempt[plans.Length];

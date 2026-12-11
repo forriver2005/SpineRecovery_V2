@@ -44,6 +44,7 @@ class LegChain:
         self.sidebridge = {side: SideBridgeContact(side) for side in ("left", "right")}
         self.start_pose = StartPoseConstraint(self.labels)
         self._reported = {}
+        self.last_valid_output = None
 
     def enabled_for(self, model_id: str, action_id: str | None = None) -> bool:
         """Return whether leg evidence should correct the selected exercise.
@@ -71,12 +72,17 @@ class LegChain:
             rule.reset(reason)
         self.start_pose.clear()
         self._reported = {}
+        self.last_valid_output = None
 
     def activate_start_pose(self, action: str, start_pose: str, hold_outputs=None,
                             hold_roots=None) -> None:
         """Activate action start constraints and seed any matching contact calibration."""
         # 1. Enable the shared constraint for the accepted action and pose.
         self.start_pose.activate(action, start_pose)
+        if hold_outputs is not None and len(hold_outputs):
+            self.last_valid_output = np.asarray(hold_outputs[-1], dtype=np.float64).copy()
+        if action == "lyingcat" and hold_outputs is not None and len(hold_outputs):
+            self.lyingcat.last_pose = np.asarray(hold_outputs[-1], dtype=np.float64).copy()
         # 2. Seed the action-specific contact reference when its hold was accepted.
         if action == "birddog" and start_pose == "quadruped":
             # WHY: the accepted hold, not a later movement frame, establishes all four supports.
@@ -110,7 +116,8 @@ class LegChain:
 
     def observe_acceleration(self, labels, samples, keys, fallback) -> np.ndarray:
         """Return corrected per-tracker linear acceleration for model input and leg estimation."""
-        # WHY: the frame correction is shared with the model; bird-dog contact no longer consumes it.
+        # Independent sensor motion gates knee support; it never integrates position.
+        self.birddog.knee_evidence.observe_samples(labels, samples, keys)
         corrected = self.corrected_server_acceleration(samples, keys, fallback)
         return corrected
 
@@ -197,13 +204,23 @@ def postprocess_output(output, calibrator, lag, labels, arm_prior_enabled, model
     if action_id is None:
         # A stream without an action, including --v7-raw, broadcasts the model output unchanged.
         return output, [0.0, 0.0], {"enabled": False, "v7small": "runtime rules bypassed"}
+    if (legs is not None and action_id != "lyingcat"
+            and np.allclose(output.detach().numpy(), np.eye(3)[None], atol=1e-5)):
+        preview = legs.last_valid_output
+        return (output if preview is None else torch.from_numpy(preview.copy()).to(output)), [0.0, 0.0], {
+            "enabled": False, "waitingForModelPose": True}
     if action_id in BIRDDOG_ACTIONS:
         # WHY: Anchoring, arm priors and the old trunk contact solver caused
         # visible jumps; fit only unsensed support limbs to the fixed floor.
         if legs is None:
             return output, [0.0, 0.0], {"enabled": False, "birddog": {"enabled": False}}
         local, floor = legs.birddog.apply(output.detach().cpu().numpy(), dt)
+        legs.last_valid_output = local.copy()
         return torch.from_numpy(local).to(output), [0.0, 0.0], {"enabled": True, "birddog": floor}
+    if (action_id == "lyingcat" and legs is not None
+            and np.allclose(output.detach().numpy(), np.eye(3)[None], atol=1e-5)):
+        local, contact = legs.lyingcat.apply(output.detach().numpy(), dt)
+        return torch.from_numpy(local).to(output), [0.0, 0.0], {"lyingcat": contact}
     output = calibrator.anchor(output, lag)
     measured = calibrator.measured_frame(lag)
     arm_weights = [0.0, 0.0]
@@ -283,5 +300,6 @@ def postprocess_output(output, calibrator, lag, labels, arm_prior_enabled, model
         leg_diag["enabled"] = True
     if legs is not None:
         leg_diag["holdFloor"] = legs.hold_floor.diagnostics()
+        legs.last_valid_output = output.detach().numpy().copy()
     return output, arm_weights, leg_diag
 

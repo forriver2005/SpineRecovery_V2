@@ -88,6 +88,7 @@ class HoldFloor:
         self.bridge_root_xz = None
         self.bridge_shoulder_targets = None
         self.reason = reason
+        self.rebase_pending = False
 
     def _vertex_heights(self, local: np.ndarray, selected=None) -> np.ndarray:
         """Skin selected contact vertices and return their model-local heights."""
@@ -157,6 +158,7 @@ class HoldFloor:
                 self.joint_positions(poses[index])[[16, 17], 1]
                 - self.bridge_shoulder_height(poses[index]) for index in indices], axis=0)
         self.action = action
+        self.rebase_pending = True
 
     def use_reference(self, action: str, reference_y: float | None,
                       world_reference_y: float | None = None) -> None:
@@ -167,11 +169,19 @@ class HoldFloor:
             self.reference_y = float(reference_y)
             self.world_reference_y = (float(world_reference_y) if world_reference_y is not None
                                       else float(reference_y))
+            self.rebase_pending = True
 
-    def grounded_root(self, root_translation) -> np.ndarray:
+    def grounded_root(self, root_translation, local=None) -> np.ndarray:
         """Apply the fixed hold-to-world offset without changing later motion."""
         root = (np.zeros(3, dtype=np.float32) if root_translation is None
                 else np.asarray(root_translation, dtype=np.float32).reshape(3).copy())
+        # Rebuilding the model resets its support origin. Establish the offset
+        # in that new frame once, then retain all subsequent action motion.
+        if (self.rebase_pending and local is not None and self.action in CONTACT_REGIONS
+                and not np.allclose(local, np.eye(3)[None], atol=1e-5)):
+            heights = self.contact_heights(self.action, np.asarray(local))
+            self.world_reference_y = float(np.median(list(heights.values()))) + float(root[1])
+            self.rebase_pending = False
         if self.world_reference_y is not None:
             root[1] -= self.world_reference_y
         return root

@@ -291,6 +291,9 @@ class SmallImudinoSession:
         if support is None:
             self._support_start = None
             return np.zeros(3, dtype=np.float32)
+        # Empty recurrent context emits identity, not a physical support pose.
+        if np.allclose(np.asarray(local_pose), np.eye(3)[None], atol=1e-5):
+            return np.zeros(3, dtype=np.float32)
         if self._body is None:
             from mobileposer.articulate.model import ParametricModel
 

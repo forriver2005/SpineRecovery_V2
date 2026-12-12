@@ -10,7 +10,7 @@ public sealed class HipThrustHoldGeometry
         public readonly Dictionary<HumanBodyBones, Vector3> directions = new Dictionary<HumanBodyBones, Vector3>();
         public float leftHipAngle,rightHipAngle,leftKneeAngle,rightKneeAngle,bridgeLiftRatio;
         public bool hasBridgeLift,valid;
-        public float bodyFrontUp,torsoVertical;
+        public float bodyFrontUp,torsoVertical,torsoLift;
     }
     sealed class QualityRule
     {
@@ -26,8 +26,79 @@ public sealed class HipThrustHoldGeometry
     public static bool HasSupineSupport(TargetPose pose,TargetPose target) => pose!=null&&target!=null&&
         pose.torsoVertical<.7f&&Mathf.Abs(pose.bodyFrontUp)>.35f&&pose.bodyFrontUp*target.bodyFrontUp>0;
     public float currentLeftLegQuality,currentRightLegQuality,currentTorsoQuality;
+    float liftStart, holdStart;
+
+    // Sample the same recording on each avatar. The start of the plateau is the
+    // game's 100% mark. Keep the recorded peak as the pose quality target.
+    internal bool CaptureTargets(Animator coach, Animator user, HipThrustPhaseTimeline timeline,
+        string stateName, HipThrustHoldGeometry coachGeometry = null, bool continuousHold = false)
+    {
+        if (coach == null || !coach.isHuman || timeline == null || timeline.cycles.Length == 0) return false;
+        var previous = coach.GetCurrentAnimatorStateInfo(0);
+        try
+        {
+            using var patient = new PatientPoseReference(coach, user);
+            void Sample(int frame)
+            {
+                coach.Play(stateName, 0, frame / timeline.sourceClip.frameRate / timeline.sourceClip.length);
+                coach.Update(0);
+                patient.Apply();
+            }
+
+            var cycle = timeline.cycles[0];
+            Sample(cycle.liftStartFrame);
+            if (!TryMeasurePose(patient.Animator, out restTarget) ||
+                (coachGeometry != null && !coachGeometry.TryMeasurePose(coach, out coachGeometry.restTarget))) return false;
+
+            liftStart = holdStart = 0;
+            if (coachGeometry != null) coachGeometry.liftStart = coachGeometry.holdStart = 0;
+            if (!continuousHold)
+            {
+                Sample(cycle.holdStartFrame);
+                if (!SetLiftRange(patient.Animator) || (coachGeometry != null && !coachGeometry.SetLiftRange(coach))) return false;
+            }
+
+            Sample(HipThrustHold30Timeline.PeakFrame(timeline, 0));
+            if (!TryMeasurePose(patient.Animator, out holdTarget) ||
+                (coachGeometry != null && !coachGeometry.TryMeasurePose(coach, out coachGeometry.holdTarget))) return false;
+            if (restTarget.hasBridgeLift && holdTarget.hasBridgeLift && restTarget.bridgeLiftRatio > holdTarget.bridgeLiftRatio)
+                (restTarget, holdTarget) = (holdTarget, restTarget);
+            return true;
+        }
+        finally
+        {
+            coach.Play(previous.fullPathHash, 0, previous.normalizedTime);
+            coach.Update(0);
+        }
+    }
+
+    bool SetLiftRange(Animator animator)
+    {
+        liftStart = restTarget.torsoLift;
+        holdStart = MeasureLift(animator);
+        return holdStart > liftStart + .001f;
+    }
+
+    static Transform Chest(Animator animator) =>
+        animator.GetBoneTransform(HumanBodyBones.UpperChest) ??
+        animator.GetBoneTransform(HumanBodyBones.Chest) ??
+        animator.GetBoneTransform(HumanBodyBones.Spine);
+
+    // Signed elevation relative to the chest avoids differences in reconstructed foot placement.
+    static float Lift(Vector3 torso, Animator animator) => -Vector3.Dot(torso.normalized, animator.transform.up);
+    static float MeasureLift(Animator animator) =>
+        Lift(Chest(animator).position - animator.GetBoneTransform(HumanBodyBones.Hips).position, animator);
+    float DynamicProgress(float lift) => Mathf.InverseLerp(liftStart, holdStart, lift);
+
+    // The curve needs only the lift, without capturing a full scoring pose every frame.
+    internal float ReadProgress(Animator patient) => DynamicProgress(MeasureLift(patient));
+
     public float CalculateProgress(TargetPose pose)
     {
+        if (holdStart > liftStart)
+            return DynamicProgress(pose.torsoLift);
+
+        // Continuous holds and coaching retain their original scoring reference.
         // Hip and knee angles alone are ambiguous for a glute bridge: a user
         // can keep almost identical joint angles while moving the pelvis from
         // the mat to the raised position. Measure the pelvis distance from the
@@ -152,9 +223,7 @@ public sealed class HipThrustHoldGeometry
             return false;
         }
         Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
-        Transform chest = animator.GetBoneTransform(HumanBodyBones.UpperChest) ??
-            animator.GetBoneTransform(HumanBodyBones.Chest) ??
-            animator.GetBoneTransform(HumanBodyBones.Spine);
+        Transform chest = Chest(animator);
         Transform leftKnee = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
         Transform rightKnee = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
         Transform leftAnkle = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
@@ -172,6 +241,7 @@ public sealed class HipThrustHoldGeometry
         if(leftShoulder==null||rightShoulder==null)return false;
         Vector3 torso=chest.position-hips.position;
         Vector3 poseUp=animator.transform.parent!=null?animator.transform.parent.up:Vector3.up;
+        pose.torsoLift = Lift(torso, animator);
         pose.torsoVertical=Mathf.Abs(Vector3.Dot(torso.normalized,poseUp));
         pose.bodyFrontUp=Vector3.Dot(Vector3.Cross(rightShoulder.position-leftShoulder.position,torso).normalized,poseUp);
         pose.rightHipAngle = Vector3.Angle(chest.position - hips.position,

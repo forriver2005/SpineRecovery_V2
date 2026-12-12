@@ -67,8 +67,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     private string action, startPose, sessionId;
     private int calibrationSessionId;
     private int prescriptionItemNumber;
-    private Frame pending, calibrationFrame;
-    private int calibrationRevision;
+    private Frame pending;
     private int newestFrame;
     private float pendingAt;
 
@@ -120,28 +119,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     internal static bool IsReady(Scene scene) => !UsesModel(scene) ||
         (instance != null && instance.trainingScene == scene && instance.HasAppliedPose);
-
-    // Preserve the model's accepted rest pose across coach/game transitions.
-    internal static bool TryGetCalibratedHeight(Scene scene, out int revision, out float height)
-    {
-        revision = CalibrationRevision;
-        height = 0f;
-        return UsesModel(scene) && IsReady(scene) && instance.calibrationFrame != null &&
-            instance.skinTransfer != null && instance.TryMeasureCalibrationHeight(out height);
-    }
-
-    private bool TryMeasureCalibrationHeight(out float height)
-    {
-        for (int i = 0; i < JointCount; i++)
-        {
-            int offset = i * 4;
-            localRotations[i] = new Quaternion(calibrationFrame.joints[offset], calibrationFrame.joints[offset + 1],
-                calibrationFrame.joints[offset + 2], calibrationFrame.joints[offset + 3]);
-        }
-        return skinTransfer.TryMeasureHeight(animator, localRotations, out height);
-    }
-
-    internal static int CalibrationRevision => instance != null ? instance.calibrationRevision : 0;
 
     internal static bool HasCalibration(Scene scene)
     {
@@ -263,8 +240,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         action = firstFrame.actionState.action;
         startPose = firstFrame.actionState.startPose;
         calibrationSessionId = firstFrame.actionState.calibrationSessionId;
-        calibrationFrame = firstFrame;
-        calibrationRevision++;
         newestFrame = -1;
         Accept(firstFrame);
         lifetime = new CancellationTokenSource();
@@ -397,7 +372,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         lifetime = null;
         modelSocket = null;
         pending = null;
-        calibrationFrame = null;
         ReleasePoseTarget();
         action = null;
         startPose = null;

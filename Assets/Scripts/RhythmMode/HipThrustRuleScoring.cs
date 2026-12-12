@@ -86,27 +86,14 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
     {
         var animator=transport.CoachAnimator; var timeline=transport.PhaseTimeline;
         if(animator==null || !animator.isHuman || timeline==null) return false;
-        var state=animator.GetCurrentAnimatorStateInfo(0); float speed=animator.speed;
-        try
-        {
-            if(sideBridge!=null) return sideBridge.CaptureTargets(transport);
-            using(var patient=new PatientPoseReference(animator,calibration!=null?calibration.UserAnimator:null))
-            {
-            Sample(timeline.cycles[0].liftStartFrame);
-            patient.Apply();
-            if(!geometry.TryMeasurePose(patient.Animator,out geometry.restTarget)||!coachGeometry.TryMeasurePose(animator,out coachGeometry.restTarget)) return false;
-            Sample(HipThrustHold30Timeline.PeakFrame(timeline,0));
-            patient.Apply();
-            if(!geometry.TryMeasurePose(patient.Animator,out geometry.holdTarget)||!coachGeometry.TryMeasurePose(animator,out coachGeometry.holdTarget)) return false;
-            if(geometry.restTarget.hasBridgeLift && geometry.holdTarget.hasBridgeLift &&
-               geometry.restTarget.bridgeLiftRatio>geometry.holdTarget.bridgeLiftRatio)
-            { var swap=geometry.restTarget; geometry.restTarget=geometry.holdTarget; geometry.holdTarget=swap; }
-            return true;
-            }
-        }
-        finally { animator.Play(state.fullPathHash,0,state.normalizedTime); animator.Update(0); animator.speed=speed; }
-        void Sample(int frame)
-        { animator.Play(transport.RoutineStateName,0,frame/timeline.sourceClip.frameRate/timeline.sourceClip.length); animator.Update(0); }
+        if (sideBridge == null)
+            return geometry.CaptureTargets(animator, calibration != null ? calibration.UserAnimator : null,
+                timeline, transport.RoutineStateName, coachGeometry, Rule.ContinuousHold);
+
+        var state = animator.GetCurrentAnimatorStateInfo(0);
+        float speed = animator.speed;
+        try { return sideBridge.CaptureTargets(transport); }
+        finally { animator.Play(state.fullPathHash, 0, state.normalizedTime); animator.Update(0); animator.speed = speed; }
     }
 
     // Observe packet freshness even while the transport is paused. Otherwise a

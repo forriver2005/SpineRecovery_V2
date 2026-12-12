@@ -33,7 +33,6 @@ public static class FiveImuGameCalibrationVerification
     static AvatarMotionSource motion;
     static object session, frame;
     static string runtimeError;
-    static float originalHeight;
     static FiveImuGameCalibrationVerification()
     {
         if (SessionState.GetBool(Flag, false)) Subscribe();
@@ -76,9 +75,14 @@ public static class FiveImuGameCalibrationVerification
         Set(frame, "joints", joints); Set(frame, "rootTranslation", new float[3]); Set(frame, "actionState", state);
         Set(session, "action", action); Set(session, "startPose", "synthetic-accepted");
         Set(session, "calibrationSessionId", index + 1); Set(session, "newestFrame", -1);
-        Set(session, "calibrationFrame", frame); Set(session, "calibrationRevision", (int)Get(session, "calibrationRevision") + 1);
         Set(session, "lifetime", new CancellationTokenSource());
         Call(session, "BeginPoseApplication"); frameNumber = 0;
+    }
+    static void SetBridgeAngle(float angle)
+    {
+        var joints = (float[])Get(frame, "joints");
+        var q = Quaternion.Euler(angle, 0, 0);
+        joints[0] = q.x; joints[1] = q.y; joints[2] = q.z; joints[3] = q.w;
     }
     static void Feed()
     {
@@ -124,13 +128,16 @@ public static class FiveImuGameCalibrationVerification
                 if (EditorApplication.timeSinceStartup - at < 2.5) return;
                 Check(game.CanStartTraining, "Coach-to-game handoff required another calibration");
                 Check(game.GetComponent<CoachCalibrationPanel>() == null, "Coach-to-game handoff opened redundant calibration panel");
-                Check(game.bridgeWave.input.Calibrated && Mathf.Abs(game.bridgeWave.input.Height) < .01f, "Handoff lost accepted height baseline");
-                Log("PASS coach-to-game handoff: preserved accepted model pose and automatic height reference");
-                // Simulate a measured height halfway up the lift while the model stays connected.
+                Check(game.bridgeWave.input.Valid && game.bridgeWave.input.Height < .01f, "Handoff lost low pose");
+                Log("PASS coach-to-game handoff: accepted pose without another reference frame");
+                SetBridgeAngle(145f);
+                stage = 14; at = EditorApplication.timeSinceStartup; return;
+            }
+            if (stage == 14)
+            {
+                Feed();
                 var input = game.bridgeWave.input;
-                input.lowHeight -= input.referenceHeightSpan * .5f;
-                input.highHeight -= input.referenceHeightSpan * .5f;
-                input.Read();
+                if (EditorApplication.timeSinceStartup - at < .5) return;
                 game.bridgeWave.RefreshHud();
                 Check(input.Height > .2f && game.CanStartTraining && game.bridgeWave.startButton.interactable,
                     "Elevated hips blocked BridgeWave start");
@@ -146,6 +153,15 @@ public static class FiveImuGameCalibrationVerification
                 Check(EditorApplication.timeSinceStartup - at < 15, "Elevated hips stalled countdown");
                 if (game.bridgeWave.State != BridgeWave.BridgeWaveFollowController.RunState.Playing) return;
                 Log("PASS BridgeWave start and countdown above 20% height");
+                SetBridgeAngle(25f);
+                stage = 15; at = EditorApplication.timeSinceStartup; return;
+            }
+            if (stage == 15)
+            {
+                Feed();
+                if (EditorApplication.timeSinceStartup - at < .5) return;
+                Check(game.bridgeWave.input.Valid && game.bridgeWave.input.Height < .01f, "BridgeWave did not return low");
+                Log("PASS BridgeWave live low/high/low without height overrides");
                 Log("PASS all 18 scenes and coach handoff; checks=" + checks); Finish(0); return;
             }
             if (stage == 22)
@@ -252,7 +268,7 @@ public static class FiveImuGameCalibrationVerification
                 }
                 if (game.bridgeWave != null)
                 {
-                    originalHeight = game.bridgeWave.input.lowHeight;
+                    Check(game.bridgeWave.input.Height < .01f, "Initial low pose not recognized");
                     Check(!game.bridgeWave.calibrationButton.gameObject.activeSelf, "Legacy lying calibration button visible");
                 }
                 at = EditorApplication.timeSinceStartup; stage = 2; return;
@@ -267,10 +283,10 @@ public static class FiveImuGameCalibrationVerification
             {
                 Check(game.CanStartTraining, "Fresh stream did not restore start");
                 if (game.bridgeWave != null)
-                    Check(Mathf.Abs(game.bridgeWave.input.lowHeight - originalHeight) < .0001f, "Reconnect changed height baseline");
+                    Check(game.bridgeWave.input.Height < .01f, "Reconnect changed progress");
                 Call(session, "StopReceiving", false);
                 Check(!game.CanStartTraining, "Invalidated model calibration allowed start");
-                Admit(game.bridgeWave != null ? 25f : 0f);
+                Admit(game.bridgeWave != null ? 145f : 0f);
                 at = EditorApplication.timeSinceStartup; stage = 4; return;
             }
             if (stage == 4 && EditorApplication.timeSinceStartup - at > .8)
@@ -278,12 +294,10 @@ public static class FiveImuGameCalibrationVerification
                 Check(game.CanStartTraining, "New model calibration did not restore readiness");
                 if (game.bridgeWave != null)
                 {
-                    Check(Mathf.Abs(game.bridgeWave.input.lowHeight - originalHeight) > .01f, "New calibration kept old height baseline");
-                    Check(Mathf.Abs(game.bridgeWave.input.Height) < .01f, "Accepted rest pose is not zero height");
+                    Check(game.bridgeWave.input.Height > .99f, "Recalibration treated the first elevated pose as zero");
                     var rotations = patient.GetComponentsInChildren<Transform>().Select(t => t.localRotation).ToArray();
                     var positions = patient.GetComponentsInChildren<Transform>().Select(t => t.localPosition).ToArray();
-                    var args = new object[] { game.gameObject.scene, 0, 0f };
-                    Check((bool)SessionType.GetMethod("TryGetCalibratedHeight", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, args), "Cannot measure accepted pose");
+                    game.bridgeWave.input.Read();
                     Check(patient.GetComponentsInChildren<Transform>().Select((t, i) => Quaternion.Angle(t.localRotation, rotations[i]) < .001f).All(v => v), "Height evaluation changed live rig");
                     Check(patient.GetComponentsInChildren<Transform>().Select((t, i) => Vector3.Distance(t.localPosition, positions[i]) < .00001f).All(v => v), "Height evaluation changed live bone positions");
                 }

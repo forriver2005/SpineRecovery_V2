@@ -126,6 +126,26 @@ public static class FiveImuGameCalibrationVerification
                 Check(game.GetComponent<CoachCalibrationPanel>() == null, "Coach-to-game handoff opened redundant calibration panel");
                 Check(game.bridgeWave.input.Calibrated && Mathf.Abs(game.bridgeWave.input.Height) < .01f, "Handoff lost accepted height baseline");
                 Log("PASS coach-to-game handoff: preserved accepted model pose and automatic height reference");
+                // Simulate a measured height halfway up the lift while the model stays connected.
+                var input = game.bridgeWave.input;
+                input.lowHeight -= input.referenceHeightSpan * .5f;
+                input.highHeight -= input.referenceHeightSpan * .5f;
+                input.Read();
+                game.bridgeWave.RefreshHud();
+                Check(input.Height > .2f && game.CanStartTraining && game.bridgeWave.startButton.interactable,
+                    "Elevated hips blocked BridgeWave start");
+                game.bridgeWave.startButton.onClick.Invoke();
+                Check(game.bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Countdown,
+                    "Elevated hips prevented countdown");
+                stage = 13; at = EditorApplication.timeSinceStartup; return;
+            }
+            if (stage == 13)
+            {
+                Feed();
+                Check(game.bridgeWave.input.Height > .2f, "Elevated hip fixture lost its reference");
+                Check(EditorApplication.timeSinceStartup - at < 15, "Elevated hips stalled countdown");
+                if (game.bridgeWave.State != BridgeWave.BridgeWaveFollowController.RunState.Playing) return;
+                Log("PASS BridgeWave start and countdown above 20% height");
                 Log("PASS all 18 scenes and coach handoff; checks=" + checks); Finish(0); return;
             }
             if (stage == 22)

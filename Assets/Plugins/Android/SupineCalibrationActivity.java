@@ -29,9 +29,10 @@ import org.json.JSONObject;
 public final class SupineCalibrationActivity extends Activity {
     private static final String TAG = "SupineCalibrationUI";
     private static final int INK = 0xff1a1f2e, MUTED = 0xff6b758a, BLUE = 0xff38bdf8;
-    private static final String A = "仰卧，面朝天花板。双腿伸直平行，双臂自然放在身体两侧。";
-    private static final String B = "继续平躺，头和背放松靠在垫子上。弯起双腿，双脚踩在垫子上，双臂向上伸，指向天花板。";
-    private static final String C = "放下双臂，双膝保持弯曲。向你自己的右侧慢慢翻身，肩膀和骨盆一起转，让右肩、右胯靠近垫子。";
+    private static final String A = "仰卧，面朝天花板。双腿伸直平行，双臂沿身体两侧伸直。双掌相对，掌心朝向身体，拇指朝向天花板。保持前臂和手腕伸直。";
+    private static final String B = "继续仰卧，头和背靠在垫子上。双臂伸直指向天花板，双掌相对。屈膝，双脚平行踩在垫子上。保持不动，采集四肢姿势。";
+    private static final String C = "慢慢完全坐起，上身保持直立。双手自然放在腿上，双脚踩垫。保持不动，这一步只采集腰部校准姿势。";
+    private static final String VERIFY = "请慢慢躺回姿势 A。试着抬起一侧手臂再放下，然后屈伸一侧小腿，看看画面里的动作是否一致。";
     private static String owner = "", outcome = "";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String attempt, coreId = "", phase = "", lastVoice = "";
@@ -152,9 +153,9 @@ public final class SupineCalibrationActivity extends Activity {
             return;
         }
         if (!selectable && !sampling && !preview) return;
-        heading.setText(preview ? "检查动作" : atC ? "第三步　向右翻身" : atB ? "第二步　屈膝举臂" : "第一步　自然仰卧");
-        guide.setText(preview ? "请慢慢翻回平躺。试着抬起一侧手臂再放下，然后屈伸一侧小腿，看看画面里的动作是否一致。" : atC ? C : atB ? B : A);
-        diagram.pose(atB, atC, preview);
+        heading.setText(preview ? "检查动作" : atC ? "第三步　坐直校准腰部" : atB ? "第二步　仰卧屈膝举臂" : "第一步　自然仰卧");
+        guide.setText(preview ? VERIFY : atC ? C : atB ? B : A);
+        diagram.pose(atC ? "C" : atB ? "B" : "A", preview);
         viewMode.setVisibility(preview ? View.VISIBLE : View.GONE);
         viewMode.setText(diagram.showsFullSkeleton() ? "查看五点方向" : "查看完整骨架");
         if (preview) {

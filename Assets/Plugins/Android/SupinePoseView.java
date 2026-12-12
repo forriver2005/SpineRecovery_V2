@@ -35,6 +35,7 @@ final class SupinePoseView extends View {
     void pose(String pose, boolean preview) {
         if (pose.equals(stage) && preview == live) return;
         stage = pose; live = preview;
+        if (preview && "STAND".equals(pose)) fullSkeleton = true;
         if (!live) { projected = null; measured = null; fullSkeleton = false; }
         invalidate();
     }
@@ -71,7 +72,59 @@ final class SupinePoseView extends View {
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
         if (live) { if (fullSkeleton) drawSkeleton(c); else drawSensors(c); return; }
+        if ("STAND".equals(stage) || "SKI".equals(stage)) { drawStanding(c, "SKI".equals(stage)); return; }
         if ("A".equals(stage)) drawSupineNeutral(c); else drawSplitPose(c, "C".equals(stage));
+    }
+
+    private void drawStanding(Canvas c, boolean ski) {
+        float scale = Math.min(getWidth()/320f, getHeight()/210f);
+        c.save();
+        c.translate((getWidth()-320*scale)/2, (getHeight()-210*scale)/2);
+        c.scale(scale, scale);
+        pen.setStyle(Paint.Style.FILL);
+        pen.setColor(0xffedf4fe);
+        c.drawRoundRect(76, 168, 244, 179, 6, 6, pen);
+        if (!ski) {
+            pen.setColor(BODY);
+            pen.setStrokeWidth(13);
+            c.drawLine(160, 44, 160, 99, pen);
+            c.drawLine(138, 49, 182, 49, pen);
+            c.drawLine(149, 99, 171, 99, pen);
+            for (int side : new int[]{-1,1}) {
+                pen.setColor(side < 0 ? RIGHT : LEFT);
+                pen.setStrokeWidth(8);
+                c.drawLine(160+22*side, 49, 160+27*side, 110, pen);
+                c.drawLine(160+11*side, 100, 160+20*side, 168, pen);
+                c.drawLine(160+20*side, 168, 160+28*side, 168, pen);
+            }
+        } else {
+            // Oblique side view separates the two straight, shoulder-height arms.
+            pen.setColor(BODY);
+            pen.setStrokeWidth(13);
+            c.drawLine(118, 113, 160, 64, pen);
+            c.drawLine(110, 109, 126, 117, pen);
+            pen.setStrokeWidth(9);
+            c.drawLine(160, 64, 168, 52, pen);
+            for (int side : new int[]{-1,1}) {
+                float hipX = 118 + 8*side, hipY = 113 + 4*side;
+                float kneeX = 160 + 11*side, kneeY = 126 + 7*side;
+                float ankleX = 140 + 10*side, ankleY = 168 + 3*side;
+                pen.setColor(side < 0 ? RIGHT : LEFT);
+                pen.setStrokeWidth(8);
+                c.drawLine(hipX, hipY, kneeX, kneeY, pen);
+                c.drawLine(kneeX, kneeY, ankleX, ankleY, pen);
+                c.drawLine(ankleX, ankleY, ankleX+16, ankleY, pen);
+                float shoulderX = 157 - side*5, shoulderY = 69 + side*6;
+                c.drawLine(shoulderX, shoulderY, shoulderX+74, shoulderY, pen);
+            }
+        }
+        pen.setColor(0xffc5d6eb);
+        c.drawCircle(ski ? 173 : 160, ski ? 43 : 24, 14, pen);
+        pen.setColor(BODY);
+        pen.setTextAlign(Paint.Align.CENTER);
+        pen.setTextSize(13);
+        c.drawText(ski ? "双脚不动 · 屈膝前倾 · 直臂前伸" : "面向前方 · 双臂下垂 · 双脚平行", 160, 201, pen);
+        c.restore();
     }
 
     /** B keeps the back on the mat; C isolates the upright waist reference. */

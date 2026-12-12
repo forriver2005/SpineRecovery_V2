@@ -2,67 +2,38 @@ package com.metaspine.mobile;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.os.Bundle;
-import android.util.Log;
-import android.view.Gravity;
-import android.view.WindowManager;
-import android.widget.TextView;
-import android.widget.Toast;
 import dev.slimevr.VRServer;
-import dev.slimevr.android.EmbeddedSlimeVrActivity;
-import dev.slimevr.android.SlimeVrForegroundService;
-import dev.slimevr.android.SlimeVrRuntimeManager;
-import java.util.concurrent.TimeUnit;
+import dev.slimevr.tracking.trackers.Tracker;
 
-/** Apply body proportions before calibration; the bundled preview must not reset them afterwards. */
-public final class StandingCalibrationActivity extends Activity {
-    private boolean launched;
-    private volatile boolean closed;
+public final class StandingCalibrationActivity extends GuidedCalibrationActivity {
+    private static volatile boolean confirmed;
 
     public static void open(Activity caller, int heightCm) {
+        confirmed = false;
         caller.startActivity(new Intent(caller, StandingCalibrationActivity.class).putExtra("height", heightCm));
     }
 
-    @Override protected void onCreate(Bundle saved) {
-        super.onCreate(saved);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        TextView progress = new TextView(this);
-        progress.setText("正在打开站姿校准…");
-        progress.setGravity(Gravity.CENTER);
-        setContentView(progress);
-        launched = saved != null && saved.getBoolean("launched");
-        if (launched) return;
-        try {
-            SlimeVrForegroundService.Companion.start(this);
-            new Thread(this::prepare, "Standing calibration preparation").start();
-        } catch (RuntimeException error) { fail(error); }
+    public static boolean consumeConfirmed() {
+        boolean result = confirmed;
+        confirmed = false;
+        return result;
     }
 
-    private void prepare() {
-        try {
-            SlimeVrRuntimeManager runtime = SlimeVrRuntimeManager.INSTANCE;
-            if (!runtime.awaitState(SlimeVrRuntimeManager.State.RUNNING, 20, TimeUnit.SECONDS)
-                || !runtime.isServerReady() || !runtime.isRpcReady())
-                throw new IllegalStateException("SlimeVR runtime is not ready");
-            VRServer server = VRServer.Companion.getInstance();
-            server.queueTask(() -> {
-                if (closed) return;
-                try {
-                    prepareProfile(server, getIntent().getIntExtra("height", 0));
-                    runOnUiThread(() -> {
-                        if (closed || isFinishing() || isDestroyed()) return;
-                        // No profileHeightCm query: the bundled preview sends SkeletonResetAllRequest for it.
-                        Intent intent = new Intent(this, EmbeddedSlimeVrActivity.class)
-                            .putExtra("dev.slimevr.android.extra.INITIAL_ROUTE", "/quick-calibration")
-                            .putExtra("dev.slimevr.android.extra.ALLOW_DIRECT_ROUTE", true);
-                        try {
-                            startActivityForResult(intent, 1);
-                            launched = true;
-                        } catch (RuntimeException error) { fail(error); }
-                    });
-                } catch (RuntimeException error) { fail(error); }
-            });
-        } catch (RuntimeException error) { fail(error); }
+    @Override String modeTitle() { return "站姿校准"; }
+
+    @Override Step[] instructions() {
+        return new Step[] {
+            new Step("第一步　自然站立", "面向前方，自然站直。双脚平行，与肩同宽。双臂自然垂在身体两侧，掌心朝向身体。",
+                "STAND", "standing_a", 3),
+            new Step("第二步　屈膝直臂前伸", "请脚不要动，慢慢屈膝下蹲，上身向前倾。双臂伸直，向正前方平举。保持这个姿势。",
+                "SKI", "standing_b", 6),
+            new Step("检查动作", "请慢慢站直，试着抬手、屈膝，检查画面里的动作是否一致。",
+                "STAND", "standing_verify", 0)
+        };
+    }
+
+    @Override void begin(VRServer server, int height) {
+        prepareProfile(server, height);
     }
 
     static void prepareProfile(VRServer server, int heightCm) {
@@ -76,24 +47,22 @@ public final class StandingCalibrationActivity extends Activity {
         server.getTrackingChecklistManager().setFeetResetMountingCompleted(false);
     }
 
-    private void fail(Throwable error) {
-        Log.e("StandingCalibration", "Unable to open standing calibration", error);
-        runOnUiThread(() -> {
-            if (closed || isFinishing()) return;
-            Toast.makeText(this, "追踪服务未就绪，请返回后重试。", Toast.LENGTH_LONG).show();
-            finish();
-        });
+    @Override void capture(VRServer server, int step) {
+        if (step == 0) {
+            server.humanPoseManager.resetTrackersFull("MetaSpine");
+            return;
+        }
+        for (Tracker t : server.humanPoseManager.getSkeleton().getTrackersToReset())
+            if (t != null && t.getNeedReset()) throw new IllegalStateException("站立校准未完成，请重试。");
+        server.humanPoseManager.resetTrackersMounting("MetaSpine");
+        if (!valid(server)) throw new IllegalStateException("屈膝直臂前伸校准未完成，请重试。");
     }
 
-    @Override protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (request == 1) finish();
+    @Override boolean valid(VRServer server) {
+        return server.getTrackingChecklistManager().getResetMountingCompleted();
     }
 
-    @Override protected void onSaveInstanceState(Bundle saved) {
-        saved.putBoolean("launched", launched);
-        super.onSaveInstanceState(saved);
+    @Override void report(boolean success) {
+        confirmed = success;
     }
-
-    @Override protected void onDestroy() { closed = true; super.onDestroy(); }
 }

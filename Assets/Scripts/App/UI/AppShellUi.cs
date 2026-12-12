@@ -44,7 +44,12 @@ namespace SpineRecovery.App
         private bool standingCalibrationOpen;
         public bool IsActionCalibrationPending => calibrationAttempt?.SessionId != null;
         public string ActionCalibrationMessage { get; private set; }
-        private float nextTrackerStatusRefresh;
+        private float nextTrackerStatusRefresh, nextCalibrationImuRefresh;
+        private static readonly string[] CalibrationRoles = {
+            "body:left_hand", "body:right_hand", "body:left_lower_leg", "body:right_lower_leg", "body:waist" };
+        private readonly Text[] imuNames = new Text[5], imuStates = new Text[5], imuBatteries = new Text[5];
+        private readonly Image[] imuDots = new Image[5];
+        private Text imuSummary;
         private Button adminImuCommitButton;
         private RectTransform adminImuBindingContent;
         private Text trackingStatusTitle;
@@ -248,6 +253,9 @@ namespace SpineRecovery.App
                 if (!string.IsNullOrEmpty(result))
                     FinishCalibrationAttempt(calibrationAttempt.Id, result == "confirmed" && EmbeddedSlimeVrBridge.HasValidSupineCalibration());
             }
+            if (imuSummary != null && imuSummary.gameObject.activeInHierarchy &&
+                Time.unscaledTime >= nextCalibrationImuRefresh)
+                RefreshCalibrationImus();
             if (trainingTrackerStatus != null && trainingTrackerStatus.gameObject.activeInHierarchy &&
                 Time.unscaledTime >= nextTrackerStatusRefresh)
             {
@@ -461,7 +469,7 @@ namespace SpineRecovery.App
                 standingCalibrationOpen = false;
                 if (bootstrap.State.Route == AppRoute.TrackingCalibration)
                 {
-                    if (EmbeddedSlimeVrBridge.HasValidStandingCalibration())
+                    if (EmbeddedSlimeVrBridge.ConsumeStandingConfirmation() && EmbeddedSlimeVrBridge.HasValidStandingCalibration())
                     {
                         RecordTrackingCalibration();
                         ReturnFromTrackingCalibration();
@@ -980,25 +988,33 @@ namespace SpineRecovery.App
         {
             RectTransform root = QuestionnaireUi.CreateScreen(parent, "TrackingCalibrationPanel", null, out GameObject panel);
             QuestionnaireUi.Header(root, "追踪器校准", ReturnFromTrackingCalibration);
-            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, 152f, 670f);
-            QuestionnaireUi.Label(content, "IMU 追踪器校准", 29, QuestionnaireUi.Accent, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 20f, 36f, 350f, 48f);
-            QuestionnaireUi.Label(content, "训练前需要连接并校准追踪器，动作识别才准确", 15,
-                QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 20f, 91f, 350f, 42f);
+            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, 152f, 522f);
+            RectTransform state = QuestionnaireUi.Card(content, 20f, 18f, 350f, 88f);
+            trackingStatusTitle = QuestionnaireUi.Label(state, "当前追踪器未校准", 19, QuestionnaireUi.Ink,
+                TextAnchor.MiddleLeft, FontStyle.Bold, 18f, 12f, 314f, 30f);
+            trackingMessage = QuestionnaireUi.Label(state, "选择卧姿或站姿校准", 14, QuestionnaireUi.Muted,
+                TextAnchor.MiddleLeft, FontStyle.Normal, 18f, 45f, 314f, 30f);
 
-            RectTransform state = QuestionnaireUi.Card(content, 20f, 153f, 350f, 104f);
-            QuestionnaireUi.Box(state, "StateIcon", QuestionnaireUi.BadgeFill, 16f, 18f, 26f, 52f, 52f);
-            trackingStatusTitle = QuestionnaireUi.Label(state, "校准尚未开始", 18, QuestionnaireUi.Ink,
-                TextAnchor.MiddleLeft, FontStyle.Bold, 84f, 17f, 200f, 30f);
-            trackingMessage = QuestionnaireUi.Label(state, "状态：未校准", 14, QuestionnaireUi.BadgeText,
-                TextAnchor.MiddleLeft, FontStyle.Bold, 84f, 53f, 230f, 28f);
-
-            RectTransform steps = QuestionnaireUi.Card(content, 20f, 277f, 350f, 325f);
-            QuestionnaireUi.Label(steps, "校准步骤", 20, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 20f, 18f, 310f, 34f);
-            AddCalibrationStep(steps, 1, "连接并佩戴追踪器", "更换设备时先重新匹配传感器", 72f);
-            AddCalibrationStep(steps, 2, "选择卧姿或站姿校准", "选择一种，按页面引导完成", 151f);
-            AddCalibrationStep(steps, 3, "预览并确认", "检查动作方向后，确认返回", 230f);
+            RectTransform sensors = QuestionnaireUi.Card(content, 20f, 122f, 350f, 310f);
+            QuestionnaireUi.Label(sensors, "IMU 连接状态", 18, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
+                FontStyle.Bold, 18f, 12f, 180f, 32f);
+            imuSummary = QuestionnaireUi.Label(sensors, "0 / 5 在线", 15, QuestionnaireUi.Accent,
+                TextAnchor.MiddleRight, FontStyle.Bold, 198f, 12f, 134f, 32f);
+            string[] names = { "左手腕", "右手腕", "左小腿", "右小腿", "腰部" };
+            for (int i = 0; i < CalibrationRoles.Length; i++)
+            {
+                float y = 52f + i * 49f;
+                QuestionnaireUi.Box(sensors, "Divider", QuestionnaireUi.Divider, 0f, 18f, y, 314f, 1f);
+                imuDots[i] = QuestionnaireUi.Box(sensors, "Signal", QuestionnaireUi.Muted, 5f, 19f, y + 20f, 10f, 10f);
+                imuNames[i] = QuestionnaireUi.Label(sensors, names[i], 16, QuestionnaireUi.Muted,
+                    TextAnchor.MiddleLeft, FontStyle.Bold, 42f, y, 98f, 49f);
+                imuBatteries[i] = QuestionnaireUi.Label(sensors, "", 14, QuestionnaireUi.Muted,
+                    TextAnchor.MiddleRight, FontStyle.Normal, 139f, y, 108f, 49f);
+                imuStates[i] = QuestionnaireUi.Label(sensors, "不在线", 15, QuestionnaireUi.Muted,
+                    TextAnchor.MiddleRight, FontStyle.Bold, 249f, y, 83f, 49f);
+            }
+            QuestionnaireUi.Label(content, "请连接并佩戴好五个传感器。选择校准方式后，跟随语音摆好姿势，倒计时结束自动采集。", 14,
+                QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 440f, 342f, 66f);
 
             RectTransform footer = QuestionnaireUi.Footer(root, 152f);
             QuestionnaireUi.PillButton(footer, "重新匹配传感器", 20f, 12f, 350f, 44f, false,
@@ -1010,16 +1026,29 @@ namespace SpineRecovery.App
             return panel;
         }
 
-        private static void AddCalibrationStep(Transform parent, int number, string title, string detail, float top)
+        private void RefreshCalibrationImus()
         {
-            QuestionnaireUi.Box(parent, "StepNumber", number == 1 ? QuestionnaireUi.Accent : QuestionnaireUi.SecondaryButton,
-                18f, 20f, top, 36f, 36f);
-            QuestionnaireUi.Label(parent, number.ToString(), 16, number == 1 ? Color.white : QuestionnaireUi.Accent,
-                TextAnchor.MiddleCenter, FontStyle.Bold, 20f, top, 36f, 36f);
-            QuestionnaireUi.Label(parent, title, 16, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 68f, top - 1f, 260f, 28f);
-            QuestionnaireUi.Label(parent, detail, 13, QuestionnaireUi.Muted, TextAnchor.MiddleLeft,
-                FontStyle.Normal, 68f, top + 28f, 260f, 34f);
+            nextCalibrationImuRefresh = Time.unscaledTime + 1f;
+            RenderCalibrationImus(EmbeddedSlimeVrBridge.TryReadState(out var snapshot, true) && snapshot.serverReady
+                ? snapshot.trackers : null);
+        }
+
+        private void RenderCalibrationImus(SlimeVrHapticTrackerSnapshot[] trackers)
+        {
+            int connected = 0;
+            Color green = new Color(.055f, .47f, .34f);
+            for (int i = 0; i < CalibrationRoles.Length; i++)
+            {
+                var live = trackers?.FirstOrDefault(t => t != null && t.connected && t.bodyPosition == CalibrationRoles[i]);
+                bool online = live != null;
+                if (online) connected++;
+                imuNames[i].color = online ? QuestionnaireUi.Ink : QuestionnaireUi.Muted;
+                imuStates[i].color = imuDots[i].color = online ? green : QuestionnaireUi.Muted;
+                imuStates[i].text = online ? "在线" : "不在线";
+                imuBatteries[i].text = online && live.batteryPercent >= 0 && live.batteryPercent <= 100
+                    ? "电量 " + live.batteryPercent + "%" : "";
+            }
+            imuSummary.text = connected + " / 5 在线";
         }
 
         private void OpenEmbeddedSlimeVrQuickCalibration()
@@ -1029,6 +1058,8 @@ namespace SpineRecovery.App
 
         private void ShowTrackingStatus()
         {
+            EmbeddedSlimeVrBridge.StartTrackerMonitoring();
+            RefreshCalibrationImus();
             bool valid = EmbeddedSlimeVrBridge.HasValidCalibration();
             trackingStatusTitle.text = valid ? "当前追踪器已校准" : "当前追踪器未校准";
             string last = bootstrap.State.Session?.trackingCalibratedAt;
@@ -1042,14 +1073,14 @@ namespace SpineRecovery.App
             int height = bootstrap.State.Session?.profile?.heightCm ?? 0;
             standingCalibrationOpen = EmbeddedSlimeVrBridge.TryOpenStandingCalibration(height, out string error);
             trackingStatusTitle.text = standingCalibrationOpen ? "站姿校准已打开" : "无法启动站姿校准";
-            trackingMessage.text = standingCalibrationOpen ? "完成 SlimeVR 校准后返回" : error;
+            trackingMessage.text = standingCalibrationOpen ? "请跟随语音完成站姿校准" : error;
         }
 
         private void StartSupineCalibration(CalibrationAttempt attempt)
         {
             if (calibrationAttempt != null || standingCalibrationOpen) return;
             int height = bootstrap.State.Session?.profile?.heightCm ?? 0;
-            if (!EmbeddedSlimeVrBridge.TryOpenSupineCalibration(attempt.Id, height, out string error))
+            if (!EmbeddedSlimeVrBridge.TryOpenSupineCalibration(attempt.Id, height, out string error, attempt.SessionId == null))
             {
                 if (attempt.SessionId != null) ActionCalibrationMessage = error;
                 else

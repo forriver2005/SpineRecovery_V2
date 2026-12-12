@@ -4,11 +4,44 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Android;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
 namespace SpineRecovery.Editor
 {
+    public sealed class CoachAvatarBuildCheck : IPreprocessBuildWithReport
+    {
+        public int callbackOrder => 0;
+
+        public void OnPreprocessBuild(BuildReport report)
+        {
+            if (report.summary.platform == BuildTarget.Android) CheckModels();
+        }
+
+        public static void CheckModels()
+        {
+            foreach (string path in CoachAvatarPicker.ModelPaths)
+            {
+                var model = Resources.Load<GameObject>(path);
+                // A previous headless import can leave a failed VRM in the asset cache.
+                if (!Usable(model) && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+                {
+                    AssetDatabase.ImportAsset("Assets/Resources/" + path + ".vrm",
+                        ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                    model = Resources.Load<GameObject>(path);
+                }
+                if (!Usable(model))
+                    throw new BuildFailedException($"Cannot load coach {path}. Check the VRM and rebuild without -nographics.");
+                Debug.Log("[CoachAvatarBuildCheck] Ready: " + path);
+            }
+        }
+
+        private static bool Usable(GameObject model) =>
+            model && model.TryGetComponent<Animator>(out var animator) && animator.isHuman &&
+            model.GetComponentsInChildren<SkinnedMeshRenderer>(true).Any(renderer => renderer.sharedMesh);
+    }
+
     public static class BuildAndroidApk
     {
         public static void PerformBuild()

@@ -30,7 +30,8 @@ $previousExport = $env:SPINE_GRADLE_EXPORT
 try {
     $env:SPINE_APK_OUTPUT = $gradle
     $env:SPINE_GRADLE_EXPORT = '1'
-    $arguments = @('-batchmode', '-nographics', '-projectPath', $project, '-buildTarget', 'Android', '-executeMethod', 'SpineRecovery.Editor.BuildAndroidApk.PerformBuild', '-quit', '-logFile', $log)
+    # UniVRM converts the coach textures with a shader during import.
+    $arguments = @('-batchmode', '-force-d3d11', '-projectPath', $project, '-buildTarget', 'Android', '-executeMethod', 'SpineRecovery.Editor.BuildAndroidApk.PerformBuild', '-quit', '-logFile', $log)
     $build = Start-Process -FilePath $unity -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     if ($build.ExitCode -ne 0) { throw "Unity export failed ($($build.ExitCode)). See $log" }
 } finally {

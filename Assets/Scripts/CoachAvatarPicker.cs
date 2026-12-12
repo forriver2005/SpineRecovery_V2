@@ -6,11 +6,13 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-internal sealed class CoachAvatarPicker : MonoBehaviour
+public sealed class CoachAvatarPicker : MonoBehaviour
 {
     private const string PreferenceKey = "Training.CoachAppearance";
     private static readonly string[] ModelFiles =
-        { "Coach06_Rain", "Coach07_Snow", "Coach09_FemaleAthlete", "Coach10_Boxer" };
+        { "CoachAvatars/Coach06_Rain", "CoachAvatars/Coach07_Snow",
+          "CoachAvatars/Coach09_FemaleAthlete", "CoachAvatars/Coach10_Boxer" };
+    public static IReadOnlyList<string> ModelPaths => ModelFiles;
     private static readonly string[] Labels = { "Rain", "Snow", "Female Athlete", "Boxer", "原版" };
     private static int Selection => Mathf.Clamp(PlayerPrefs.GetInt(PreferenceKey, 0), 0, ModelFiles.Length);
     internal static bool UsesReplacement => Selection < ModelFiles.Length;
@@ -186,7 +188,7 @@ internal sealed class CoachAvatarPicker : MonoBehaviour
 
     private IEnumerator LoadModel(int index)
     {
-        ResourceRequest request = Resources.LoadAsync<GameObject>("CoachAvatars/" + ModelFiles[index]);
+        ResourceRequest request = Resources.LoadAsync<GameObject>(ModelFiles[index]);
         yield return request;
         loadedModels[index] = request.asset as GameObject;
         if (loadedModels[index] == null) Debug.LogError("Missing coach appearance " + ModelFiles[index]);

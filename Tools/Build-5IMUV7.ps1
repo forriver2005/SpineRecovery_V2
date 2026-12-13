@@ -1,8 +1,6 @@
 param(
     [Parameter(Mandatory = $true)] [string]$UnityExe,
     [string]$JavaHome = $env:JAVA_HOME,
-    [string]$GradleExe,
-    [string]$GradleUserHome = $env:GRADLE_USER_HOME,
     [string]$OutputApk = 'Builds/5IMU.apk',
     [string]$Handoff
 )
@@ -20,9 +18,7 @@ if (!$Handoff) { $Handoff = Join-Path $project 'Models/live_2p7m_python_20261205
 $Handoff = (Resolve-Path -LiteralPath $Handoff).Path
 $base = Join-Path $PSScriptRoot 'MobileInference/fiveimu-runtime-v7-base.tgz'
 if (!(Test-Path -LiteralPath $base) -or (Get-Item -LiteralPath $base).Length -lt 1024) { throw 'The V7 runtime base is missing or still a Git LFS pointer.' }
-$model = '6m'
-if (Test-Path -LiteralPath (Join-Path $Handoff 'local_models/checkpoints/v7_imuformer2p7m_joint7_20261128/checkpoint.pt')) { $model = '2.7m' }
-& python (Join-Path $PSScriptRoot 'FiveImu/package_v7_runtime.py') $base $Handoff $asset --model $model
+& python (Join-Path $PSScriptRoot 'FiveImu/package_v7_runtime.py') $base $Handoff $asset --model '2.7m'
 if ($LASTEXITCODE -ne 0) { throw 'V7 runtime assembly failed.' }
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 $previousOutput = $env:SPINE_APK_OUTPUT
@@ -38,4 +34,4 @@ try {
     $env:SPINE_APK_OUTPUT = $previousOutput
     $env:SPINE_GRADLE_EXPORT = $previousExport
 }
-& (Join-Path $PSScriptRoot 'Build-Unity2022ExternalApk.ps1') -GradleProject $gradle -OutputApk $output -JavaHome $JavaHome -GradleExe $GradleExe -GradleUserHome $GradleUserHome
+& (Join-Path $PSScriptRoot 'Build-Unity2022ExternalApk.ps1') -GradleProject $gradle -OutputApk $output -JavaHome $JavaHome

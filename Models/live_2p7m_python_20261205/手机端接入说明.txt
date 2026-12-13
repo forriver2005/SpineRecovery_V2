@@ -1,11 +1,10 @@
-手机端 Python 实时交付说明（2026-12-05 最新源码）
+手机端 Python 实时接入说明（2026-12-13）
 
 一、版本与启动
 本包采用仓库小模型 v7_imuformer2p7m_joint7_20261128，代码/参数名称为 2.7M、--v7-2p7m。
-用户已确认“2.6M”指该现有 2.7M 小模型；本包保持仓库模型标识，不包含 6M。
-这是供现有 Android APK 集成的 Python 服务资源包，不是 APK 安装文件。
-保留解压目录结构，从 runtime/python 启动：
-python -m production.run --v7-2p7m --host 127.0.0.1 --port 21202 --torch-threads 4 --feed-interval-ms 16 --infer-every 2 --no-auto-compare
+本目录提供权重、模型适配器、人体模型与协议依赖。实时算法统一维护在项目根目录的 python/production。
+打包和验证命令见 Tools/FiveImu/README.md。解包后在运行包根目录启动服务。
+python model_pose_runtime.py --control-port 21202
 使用 APK 已有 CPython 3.11 / PyTorch 2.1.2 CPU，以及 numpy、scipy、flatbuffers、websockets、PyYAML。
 输入：本机 SlimeVR SolarXR 127.0.0.1:21110，五颗 IMU；输出/控制：ws://127.0.0.1:21202。
 输入约 60 Hz，模型内部约 93 Hz 重采样，每两个输入 tick 推理一次，目标约 30 姿态/秒；真机帧率另测。
@@ -15,13 +14,11 @@ python -m production.run --v7-2p7m --host 127.0.0.1 --port 21202 --torch-threads
    只有动作发生变化才立即重置动作状态和模型会话；重复选择同一动作保留当前校准。
 2. 点击“开始校准”：发送 {"command":"exerciseCalibrationStart","action":"deadbug","startPose":"tabletop"}。
    此时只开始约 4 秒准备倒计时，不立即重置模型。界面提示用户在倒计时结束前摆好姿势。
-3. 准备倒计时归零：Python 自动执行 reset_action_state("exerciseCalibrationStart", action)。
-   清空模型历史/特征参考、动作后处理历史及旧起始姿势；丢弃准备阶段的批内输入。
-   第一份重置后的新样本填充 64 帧模型窗口。这才是本次模型参考建立的边界。
-4. 紧接着约 4 秒“保持不动”：保持所选动作的起始姿势，让 Python 采集并拟合传感器校准。
-   保持期间网络持续推理（动作模板 × 网络增量）。Unity 不要再发 reset、actionSelect 或重复开始校准。
-5. 成功：exerciseCalibration.outcome="complete"。保持刚才建立的模型会话/特征参考，不二次重建模型。
-   提交传感器校准，重置后处理接触链并激活校准后的起始姿势；然后提示用户开始训练。
+3. 准备倒计时归零时，先保存准备期末尾 30 帧，再重建动作状态和模型，递增 calibrationSessionId。
+   用这 30 帧的传感器平均方向建立临时参考。保持期从下一帧开始，准备期数据不进入最终采样窗口。
+4. 保持起始姿势约 4 秒。五路传感器的平均方向用于重置起始姿势，角度仅供参考。
+   保持期间持续推理，Unity 无需重复发送重置命令。
+5. 成功时再次重建模型参考并启用动作接触约束。Unity 仅接收 outcome="complete" 且动作、起始姿势和会话编号匹配的姿态。
 6. 失败：outcome="failed"。恢复校准备份，网络继续输出，动作后处理旁路：postprocessingEnabled=false、joints=rawJoints。
    提示用户重新摆姿势并再次点击校准。失败不能当作训练已就绪。
 倒计时按输入帧推进；无传感器数据时不能仅凭手机墙钟认定完成，应以服务端状态为准。
@@ -56,18 +53,18 @@ outcome=complete：允许开始训练；failed：提示重试；cancelled：提�
 joints：24关节局部四元数，展平为96个数，顺序 xyzw，已转换为 Unity 坐标；rawJoints 为后处理前网络姿态。
 rootTranslation：独立的3元素世界坐标位移，单位米，已包含校准后的地面锚定。Unity 应用一次即可，不要减去首帧位移，也不要重复叠加 Python 已完成的动作后处理。
 本次打包沿用最新源码的动作规则、支撑位移、死虫下放腿判定/背部贴地及侧桥手臂等逻辑。
-校准成功时虽保留模型会话，后处理接触链会重新激活，不能把“保持模型参考”误解为“任何状态都不变”。
+鸟狗用保持阶段的输出建立支撑，卧位猫按最终手膝接触面固定根位置。切换动作会清除旧锚点。
 
 六、录制与 SlimeVR 边界
-启动命令不主动开启录制，但当前 exerciseCalibrationStart 在准备结束后自动创建校准录制，成功后继续记录训练。
-手机必须给 Python 可写目录；可设 MOTION_RECOVER_RECORDINGS_DIR 指向 APK 私有可写目录。
+手机默认关闭录制。向 model_pose_runtime.py 传入 --record-inputs 后，准备结束时开始录制。
+开启录制时需要可写目录；可设 MOTION_RECOVER_RECORDINGS_DIR 指向 APK 私有可写目录。
 一组结束可发 {"command":"stopRecording"} 关闭文件并保留校准。新校准会关闭旧文件，切动作也会关闭旧动作文件。
 本说明的“重置”指 Python 模型/动作状态，不等于 SlimeVR 全身/航向重置；Unity 不需在每次校准完成时额外重置 SlimeVR。
 
 七、代码定位与接入验收
 production/run.py：apply_control 的 actionSelect/exerciseCalibrationStart；pending.advance 后的 reset_action_state；
-preserve_start_context 分支负责成功后保留模型会话；postprocessingEnabled 负责失败旁路。
+modelContextRebase 标记保持结束后的模型重建；postprocessingEnabled 负责失败旁路。
 production/exercise_countdown.py：准备倒计时；production/exercise_calibration.py：保持采集、提交/回滚校准。
 production/frame_chain.py 及各 contact 模块：动作后处理；production/stream_out.py：WebSocket 字段。
-手机验收：选动作→准备4秒→重置一次→保持4秒→成功训练→下一组不重置；切动作重新校准；失败持续发帧且旁路；
+手机验收：选动作→准备4秒→临时重置→保持4秒→最终重置→开始训练→下一组不重置；切动作重新校准；失败持续发帧且旁路；
 准备期取消不发生延迟重置；检查可写录制目录及结束录制。桌面回归不能替代 Android 真机 IMU/Unity 联调。

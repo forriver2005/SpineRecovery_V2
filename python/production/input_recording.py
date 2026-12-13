@@ -217,6 +217,18 @@ def load_input_recording(path: Path) -> InputRecording:
     if not ticks:
         raise ValueError(f"{path} contains no input frames")
     upright = header.get("upright")
+    # Retain the accepted raw hold for current floor calibration during web replay.
+    hold_quaternions = []
+    for row in rows[1:]:
+        if row.get("type") == "event" and row.get("name") == "exerciseCalibrationStart":
+            hold_quaternions = []
+        calibration = (row.get("diagnostics") or {}).get("exerciseCalibration") or {}
+        if (row.get("type") == "prediction" and calibration.get("action") == "birddog"
+                and calibration.get("active") and not calibration.get("preparing")
+                and row.get("rawLocalQuaternions")):
+            hold_quaternions.append(row["rawLocalQuaternions"])
+        if row.get("name") == "modelContextRebase" and row.get("action") == "birddog":
+            row["birdDogHoldQuaternions"] = hold_quaternions[-600:]
     event_rows = [row for row in rows[1:] if row.get("type") == "event"]
     events_by_tick = [[] for _ in ticks]
     tick_index = 0

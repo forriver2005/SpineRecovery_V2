@@ -87,3 +87,10 @@ def quat_xyzw_to_unity_quat_xyzw(quat: np.ndarray) -> np.ndarray:
         [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
     ], dtype=np.float32)
     return matrix_to_quat_xyzw(SERVER_UNITY_BASIS @ m @ SERVER_UNITY_BASIS.T)
+
+
+def unity_quaternions_to_smpl(quaternions):
+    """Convert recorded Unity-local quaternions to SMPL-local rotations."""
+    from scipy.spatial.transform import Rotation
+    matrices = Rotation.from_quat(np.asarray(quaternions).reshape(-1, 4)).as_matrix()
+    return (UNITY_SMPL_BASIS @ matrices @ UNITY_SMPL_BASIS).reshape(-1, 24, 3, 3)

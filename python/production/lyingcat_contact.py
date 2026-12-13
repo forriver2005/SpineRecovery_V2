@@ -182,6 +182,7 @@ class LyingCatContact:
         self.knee_anchor = None
         self.hand_anchor = None
         self.world_root = None             # Unity-world origin while all four contacts are planted
+        self.last_pose = None
         self.seeded = False
         self.reason = reason
         self.neutral_offset_deg = 0.0       # applied spine1 pitch offset (deg, + = headward up)
@@ -204,18 +205,26 @@ class LyingCatContact:
             p[joint] = p[PARENTS[joint]] + g[PARENTS[joint]] @ self.offsets[joint]
         return p
 
-    def stabilize_root_translation(self, root_translation):
+    def stabilize_root_translation(self, root_translation, local=None, floor=None):
         """Keep planted contact points at their captured world origin.
 
         Args:
             root_translation: Floor-corrected Unity root position, or None before tracking.
+            local: Final SMPL pose in the rebased model frame, when available.
+            floor: Skin contact sampler used to place the rebased support plane.
 
         Returns:
             A separate root vector fixed in XYZ after four-point capture.
         """
-        # 1. Preserve the uncaptured root, including the calibrated floor offset.
+        # Legacy callers without a final pose retain their supplied origin.
         root = (np.zeros(3, dtype=np.float32) if root_translation is None
                 else np.asarray(root_translation, dtype=np.float32).reshape(3).copy())
+        # A model rebase changes its translation origin. Place the final contact
+        # skin on world zero once, instead of adding the pre-rebase floor offset.
+        if self.world_root is None and local is not None and floor is not None:
+            heights = floor.contact_heights("lyingcat", np.asarray(local))
+            root[[0, 2]] = 0.0
+            root[1] = -float(np.median(list(heights.values())))
         if self.hand_anchor is None or self.knee_anchor is None:
             return root
         # 2. Fix the origin once the four-point contact rule has captured its targets.
@@ -729,7 +738,13 @@ class LyingCatContact:
 
     # ------------------------------------------------------------------ entry
     def apply(self, local, dt, measured=None, labels=None):
-        local = self._anchor(np.asarray(local, dtype=np.float64).copy(), measured, labels)
+        local = np.asarray(local, dtype=np.float64).copy()
+        # The recurrent model emits an identity placeholder immediately after
+        # reset. It is not a measured neutral pose and must not seed any state.
+        if np.allclose(local, np.eye(3)[None], atol=1e-5):
+            return (local if self.last_pose is None else self.last_pose.copy()), {
+                "enabled": True, "waitingForModelPose": True}
+        local = self._anchor(local, measured, labels)
         g = _globals(local)
         elevations = self._update_weights(g, dt)
         support = min(0.5 * (self.weights["leftArm"] + self.weights["rightArm"]),
@@ -820,4 +835,5 @@ class LyingCatContact:
                 name: round(100.0 * float(np.linalg.norm(p[j] - anchors[j])), 1)
                 for name, j, anchors in (("leftWrist", 20, self.hand_anchor), ("rightWrist", 21, self.hand_anchor),
                                          ("leftKnee", 4, self.knee_anchor), ("rightKnee", 5, self.knee_anchor))}
+        self.last_pose = local.copy()
         return local, diag

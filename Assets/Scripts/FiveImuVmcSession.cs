@@ -56,6 +56,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     private readonly Quaternion[] localRotations = new Quaternion[JointCount];
     private readonly Dictionary<HumanBodyBones, Vector3> birdDogPose = new Dictionary<HumanBodyBones, Vector3>();
+    private float[] deadBugTrackers;
     private readonly List<HumanBodyBones> mappedBones = new List<HumanBodyBones>();
     private ExternalReceiver receiver;
     private AvatarMotionSource motionSource;
@@ -120,6 +121,9 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     internal static Dictionary<HumanBodyBones, Vector3> BirdDogCoachPose(Animator target) =>
         DrivesAnimator(target) && instance.birdDogPose.Count > 0 ? instance.birdDogPose : null;
+
+    internal static float[] DeadBugTrackers(Animator target) =>
+        DrivesAnimator(target) ? instance.deadBugTrackers : null;
 
     internal static bool IsReady(Scene scene) => !UsesModel(scene) ||
         (instance != null && instance.trainingScene == scene && instance.HasAppliedPose);
@@ -353,6 +357,8 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
             AnatomicalMotionScoringEngine.CaptureRawPose(animator, birdDogPose);
         }
         ApplyPose(frame.joints, translation);
+        deadBugTrackers = action == "deadbug" && frame.layout == "wrists_shanks_waist"
+            ? frame.trackerRotations : null;
         receiver.ReportDirectModelFrame(time, mappedBones);
     }
 
@@ -381,6 +387,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     {
         if (!applyingPose) return;
         applyingPose = false;
+        deadBugTrackers = null;
         birdDogPose.Clear();
         skinTransfer.RestoreRoot();
         if (animator != null) animator.enabled = animatorWasEnabled;

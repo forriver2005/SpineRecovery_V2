@@ -9,7 +9,7 @@ public partial class PoseScorer
     bool UsesCoachTargetCriterion => coachTargetCriterion != null;
     public void ConfigureCoachTargetCriterion(Animator coach, CoachMotionPackage package)
     {
-        coachTargetCriterion = new CoachTargetCriterion(coach, userAnimator, package);
+        coachTargetCriterion = new CoachTargetCriterion(coach, userAnimator, package, preparationMaxKneeBend);
     }
     bool IsCoachTargetReached(BodyPart part, bool preparation = false) =>
         coachTargetCriterion != null && coachTargetCriterion.Reached(userAnimator,
@@ -34,12 +34,14 @@ internal sealed class CoachTargetCriterion
     }
     readonly Reference[] references;
     readonly string action;
+    readonly float straightKneeLimit;
     readonly AnatomicalMotionScoringEngine capture = new AnatomicalMotionScoringEngine(new AnatomicalMotionScoringSettings());
     readonly HipThrustHoldGeometry hip = new HipThrustHoldGeometry();
     readonly SideBridgePoseGeometry side;
 
-    public CoachTargetCriterion(Animator coach, Animator user, CoachMotionPackage package)
+    public CoachTargetCriterion(Animator coach, Animator user, CoachMotionPackage package, float straightKneeLimit)
     {
+        this.straightKneeLimit = straightKneeLimit;
         action = package.actionId;
         side = new SideBridgePoseGeometry(action == "side_bridge_right"
             ? SideBridgePoseGeometry.SupportSide.Right : SideBridgePoseGeometry.SupportSide.Left);
@@ -106,6 +108,17 @@ internal sealed class CoachTargetCriterion
         Bones(part, out var primary, out var secondary);
         var actual = action == "bird_dog" ? FiveImuVmcSession.BirdDogCoachPose(user) : null;
         actual ??= capture.CaptureRawPose(user);
+        // Tabletop is defined by vertical forearms and level shanks. Upper-arm
+        // travel towards the extension target is not a measure of wrist elevation.
+        if (preparation && action == "dead_bug" && FiveImuVmcSession.DeadBugTrackers(user) is float[] trackers)
+        {
+            if (!TabletopTrackerMatches(trackers, part)) return false;
+            if (part == BodyPart.LeftArm || part == BodyPart.RightArm) return true;
+            return actual.TryGetValue(primary, out var thigh) && r.rest.TryGetValue(primary, out var raised) &&
+                Vector3.Angle(thigh, raised) <= 50f && actual.TryGetValue(secondary, out var shank) &&
+                r.rest.TryGetValue(secondary, out var level) && Vector3.Angle(shank, level) <= 65f &&
+                Vector3.Angle(thigh, shank) > straightKneeLimit;
+        }
         if (!actual.TryGetValue(primary, out var direction) || !r.rest.TryGetValue(primary, out var rest) ||
             !r.target.TryGetValue(primary, out var target)) return false;
         Vector3 excursion = target - rest;
@@ -121,6 +134,24 @@ internal sealed class CoachTargetCriterion
             : (difficulty == "simple" ? .64f : difficulty == "hard" ? .76f : .70f);
         return (preparation ? progress <= 1f - minimum : progress >= minimum) &&
             quality >= (difficulty == "simple" ? 35f : difficulty == "hard" ? 60f : 45f);
+    }
+
+    static bool TabletopTrackerMatches(float[] trackers, BodyPart part)
+    {
+        if (trackers.Length != 20) return false;
+        int i = part switch
+        {
+            BodyPart.LeftArm => 0, BodyPart.RightArm => 4,
+            BodyPart.LeftLeg => 8, BodyPart.RightLeg => 12,
+            _ => -1
+        };
+        if (i < 0) return false;
+        var q = new Quaternion(trackers[i], trackers[i + 1], trackers[i + 2], trackers[i + 3]);
+        float norm = Quaternion.Dot(q, q);
+        if (!(norm > 0.000001f) || float.IsInfinity(norm)) return false;
+        // Same sensor axis as CoachCalibrationPanel and elevation tolerance as start_pose_fit.
+        float angle = Vector3.Angle(q.normalized * Vector3.down, Vector3.up);
+        return Mathf.Abs(angle - (i < 8 ? 0f : 90f)) <= 25f;
     }
 
     bool HipReached(Animator user, Reference r, string difficulty)

@@ -15,14 +15,12 @@ import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import com.google.zxing.BarcodeFormat
 import com.metaspine.mobile.data.*
 import kotlinx.coroutines.*
-import java.util.UUID
 
 /** Offline QR camera; neither Google Play Services nor a network decoder is required. */
 class WorkstationPairingActivity : Activity() {
     private lateinit var camera: BarcodeView
     private lateinit var status: TextView
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val installationId = UUID.randomUUID().toString()
     private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,11 +61,12 @@ class WorkstationPairingActivity : Activity() {
         status.text = "正在连接 ${code.binding.hospitalName}…"
         scope.launch {
             try {
-                val binding = withContext(Dispatchers.IO) { LocalServerDiscovery.redeem(applicationContext, code, installationId) }
-                UnifiedMobileBridge.acceptWorkstation(binding)
+                val access = withContext(Dispatchers.IO) { LocalServerDiscovery.redeem(applicationContext, code) }
+                UnifiedMobileBridge.acceptWorkstation(access)
+                val binding = access.binding
                 status.text = "绑定成功：${binding.hospitalName}。返回训练端即可注册或登录。"
                 AlertDialog.Builder(this@WorkstationPairingActivity).setTitle("绑定成功")
-                    .setMessage("${binding.hospitalName}\n请返回训练端注册或登录。")
+                    .setMessage("${binding.hospitalName}\n授权编号 ${access.phoneId.takeLast(8)}\n请返回训练端注册或登录。")
                     .setPositiveButton("返回训练端") { _, _ -> finish() }.show()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { status.text = error.message ?: "绑定失败，请检查 Wi-Fi 后重新扫描" }

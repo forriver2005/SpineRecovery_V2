@@ -7,6 +7,8 @@ import android.database.sqlite.SQLiteDatabase
 import org.json.JSONObject
 import java.io.File
 
+class AuthorizedWorkstation(val binding: WorkstationBinding, val phoneToken: String, val phoneId: String)
+
 data class WorkstationBinding(val workstationId: String, val hospitalKey: String,
     val hospitalName: String, val serviceId: String, val certificateSha256: String) {
     val origin: String get() = "https://ws-$workstationId.metaspine.local"
@@ -26,9 +28,19 @@ data class WorkstationBinding(val workstationId: String, val hospitalKey: String
         }
         fun read(context: Context): WorkstationBinding? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString("current", null)?.let { parse(JSONObject(it)) }
-        fun save(context: Context, binding: WorkstationBinding) {
-            check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString("current", binding.json().toString()).commit()) { "绑定信息保存失败，请重试" }
+        fun token(context: Context, binding: WorkstationBinding): String? =
+            SecureLocalData.read(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), "phone:${binding.workstationId}")
+        fun save(context: Context, access: AuthorizedWorkstation) {
+            val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val key = "phone:${access.binding.workstationId}"
+            val edit = preferences.edit()
+            read(context)?.let { edit.remove("phone:${it.workstationId}") }
+            check(edit.putString("current", access.binding.json().toString())
+                .putString(key, SecureLocalData.seal(key, access.phoneToken)).commit()) { "绑定信息保存失败，请重试" }
+        }
+        fun forgetToken(context: Context, binding: WorkstationBinding) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove("phone:${binding.workstationId}").apply()
         }
     }
 }

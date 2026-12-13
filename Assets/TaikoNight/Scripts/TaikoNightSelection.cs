@@ -9,18 +9,14 @@ namespace TaikoNight
     // The panel prefab contains the original RingSkinC menu graphics, buttons and layout.
     public sealed class TaikoNightSelection : MonoBehaviour
     {
-        static readonly string[] Keys = { "hard", "standard", "simple" };
-        static readonly string[] ButtonNames = { "Hard", "Standard", "Simple" };
         static bool Prescribed => SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true;
         static readonly Color Ink = new Color(.08f, .14f, .24f);
-        readonly Button[] difficulties = new Button[3];
         RectTransform panel, dialog;
         Button start;
         TMP_Text startLabel, times, resultLabel, calibrationLabel;
         TMP_FontAsset font;
         AvatarMotionSource source;
         Animator patient;
-        Sprite selected, normal;
         string title, steps, difficulty;
         float restSecondsRemaining;
         Func<int> readDose;
@@ -72,7 +68,6 @@ namespace TaikoNight
             Label(panel, title, -400, 72, 480, 92, 51, Color.black);
             start = Bind("StartTraining", () => { if (HasInput()) begin(); RefreshInput(); });
             startLabel = start.GetComponentInChildren<TMP_Text>(true);
-            selected = start.image.sprite;
             resultLabel = Label(panel, "", -400, -355, 570, 56, 28, Ink);
             times = panel.Find("Times").GetComponentInChildren<TMP_Text>(true);
             times.rectTransform.anchoredPosition += Vector2.up * 5f;
@@ -80,12 +75,7 @@ namespace TaikoNight
             var doseCaption = Box(panel.Find("Times"), "Dose caption", Color.white);
             Place(doseCaption, 0, -19, 100, 20);
             Label(doseCaption, "目标次数", 0, 0, 100, 20, 10, new Color(.49f,.60f,.73f));
-            for (int i = 0; i < Keys.Length; i++)
-            {
-                string key = Keys[i];
-                difficulties[i] = Bind(ButtonNames[i], () => SetDifficulty(key));
-            }
-            normal = difficulties[0].image.sprite;
+            DeadBugStartMenuController.HideGameDifficultyButtons(panel.gameObject);
             Bind("guide", OpenGuide);
             Bind("Return", () => {
                 var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
@@ -115,8 +105,6 @@ namespace TaikoNight
         public void SyncDifficulty(string key)
         {
             difficulty = key;
-            for (int i = 0; i < difficulties.Length; i++)
-            { difficulties[i].image.sprite = Keys[i] == key ? selected : normal; difficulties[i].interactable = !Prescribed; }
             times.text = (Prescribed ? PrescriptionGameSets.GameVolume(1, 1).TotalRepetitions : readDose()).ToString();
         }
         internal bool IsPreparationVisible => isActiveAndEnabled && dialog == null;

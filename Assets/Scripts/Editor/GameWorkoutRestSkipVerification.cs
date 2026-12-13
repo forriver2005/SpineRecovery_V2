@@ -40,7 +40,7 @@ public static class GameWorkoutRestSkipVerification
                 Set(state,"action","hipthrust");Set(state,"startPose","accepted-test");Set(state,"calibrationSessionId",1);
                 frame=Activator.CreateInstance(Model.GetNestedType("Frame",BindingFlags.NonPublic));var joints=new float[96];for(int i=0;i<24;i++)joints[i*4+3]=1;
                 Set(frame,"joints",joints);Set(frame,"rootTranslation",new float[3]);Set(frame,"actionState",state);
-                Set(model,"action","hipthrust");Set(model,"startPose","accepted-test");Set(model,"calibrationSessionId",1);Set(model,"newestFrame",-1);Set(model,"calibrationFrame",frame);
+                Set(model,"action","hipthrust");Set(model,"startPose","accepted-test");Set(model,"calibrationSessionId",1);Set(model,"newestFrame",-1);
                 Set(model,"lifetime",new System.Threading.CancellationTokenSource());game.menu.TrainingStarted+=()=>starts++;ready=true;
             }
             Set(frame,"frame",++frames);Call(model,"Accept",frame);

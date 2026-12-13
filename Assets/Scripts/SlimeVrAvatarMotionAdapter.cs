@@ -1,5 +1,6 @@
 using EVMC4U;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Bridges EVMC4U's SlimeVR/VMC receiver into V2's SDK-neutral motion source.
@@ -16,31 +17,36 @@ public sealed class SlimeVrAvatarMotionAdapter : MonoBehaviour
     private GameObject configuredModel;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    private static void InstallForLoadedScene()
+    private static void Install()
     {
-        foreach (ExternalReceiver externalReceiver in
-                 FindObjectsOfType<ExternalReceiver>(true))
-        {
-            // Gaming already owns this receiver's freshness boundary. Two
-            // adapters would overwrite its sequence counter each LateUpdate.
-            if (externalReceiver.GetComponent<VmcGameModeSourceBridge>() != null) continue;
-            SlimeVrAvatarMotionAdapter adapter =
-                externalReceiver.GetComponent<SlimeVrAvatarMotionAdapter>();
-            if (adapter == null)
-            {
-                adapter = externalReceiver.gameObject.AddComponent<SlimeVrAvatarMotionAdapter>();
-            }
+        // AfterSceneLoad runs only at startup. The phone opens AppShell first.
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        foreach (var externalReceiver in FindObjectsOfType<ExternalReceiver>(true))
+            EnsureAdapter(externalReceiver);
+    }
 
-            AvatarMotionSource source = externalReceiver.GetComponent<AvatarMotionSource>();
-            if (source == null)
-            {
-                source = externalReceiver.gameObject.AddComponent<AvatarMotionSource>();
-            }
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (!PracticeSessionController.IsCurrentCoachScene(scene.name)) return;
+        foreach (var root in scene.GetRootGameObjects())
+            foreach (var externalReceiver in root.GetComponentsInChildren<ExternalReceiver>(true))
+                EnsureAdapter(externalReceiver);
+    }
 
-            // Awake has already initialized serialized adapters before the session
-            // disables root-scale sync. Do not overwrite that policy here.
-            if (adapter.motionSource == null) adapter.Configure(externalReceiver, source);
-        }
+    private static void EnsureAdapter(ExternalReceiver externalReceiver)
+    {
+        // The game bridge owns its receiver's sequence counter.
+        if (externalReceiver.GetComponent<VmcGameModeSourceBridge>() != null) return;
+        var source = externalReceiver.GetComponent<AvatarMotionSource>();
+        if (source == null) source = externalReceiver.gameObject.AddComponent<AvatarMotionSource>();
+        var adapter = externalReceiver.GetComponent<SlimeVrAvatarMotionAdapter>();
+        if (adapter == null) adapter = externalReceiver.gameObject.AddComponent<SlimeVrAvatarMotionAdapter>();
+
+        // Avoid reinitializing a valid binding and undoing the session's root-scale policy.
+        if (adapter.receiver != externalReceiver || adapter.motionSource != source)
+            adapter.Configure(externalReceiver, source);
+        if (!adapter.enabled) adapter.enabled = true;
     }
 
     private void Awake()

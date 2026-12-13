@@ -210,17 +210,21 @@ public class DeadBugStartMenuController : MonoBehaviour
         }
 
         ResolveDifficultyButtons();
-        RegisterDifficultyButton(simpleDifficultyButton, Difficulty.Simple);
-        RegisterDifficultyButton(standardDifficultyButton, Difficulty.Standard);
-        RegisterDifficultyButton(hardDifficultyButton, Difficulty.Hard);
-        SelectDifficulty(defaultDifficulty);
-        if (SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true)
+        // Some games reuse a coach scene. Only a free coach lesson owns a difficulty picker.
+        if (IsPracticeCoachMode && !CoachModeNavigation.TryGetCoachSceneForGame(gameObject.scene.name, out _) &&
+            SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription != true)
         {
-            // Preserve the normal free-training menu; prescriptions are configured by the doctor.
+            RegisterDifficultyButton(simpleDifficultyButton, Difficulty.Simple);
+            RegisterDifficultyButton(standardDifficultyButton, Difficulty.Standard);
+            RegisterDifficultyButton(hardDifficultyButton, Difficulty.Hard);
+        }
+        else
+        {
             if (simpleDifficultyButton != null) simpleDifficultyButton.gameObject.SetActive(false);
             if (standardDifficultyButton != null) standardDifficultyButton.gameObject.SetActive(false);
             if (hardDifficultyButton != null) hardDifficultyButton.gameObject.SetActive(false);
         }
+        SelectDifficulty(defaultDifficulty);
     }
 
     private void ConfigurePracticeStartPresentation()
@@ -1607,6 +1611,17 @@ public class DeadBugStartMenuController : MonoBehaviour
             case Difficulty.Standard:
             default:
                 return CoachActionController.TrainingDifficulty.Standard;
+        }
+    }
+
+    // Alternate game menus use the same authored buttons without serialized references.
+    internal static void HideGameDifficultyButtons(GameObject root)
+    {
+        if (root == null) return;
+        foreach (var button in root.GetComponentsInChildren<Button>(true))
+        {
+            if (button.name == "Simple" || button.name == "Standard" || button.name == "Hard")
+                button.gameObject.SetActive(false);
         }
     }
 

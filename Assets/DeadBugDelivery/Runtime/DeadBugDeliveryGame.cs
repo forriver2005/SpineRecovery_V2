@@ -192,14 +192,8 @@ namespace DeadBugDelivery
             menuTitle = Text(modal,"死虫 · 对角伸展",0,250,1000,80,44);
             menuDescription = Text(modal,"",0,104,1000,186,28);
             startControls = new GameObject("Start controls",typeof(RectTransform)); startControls.transform.SetParent(modal,false);
-            string[] labels = { "轻松 · 3 秒", "标准 · 5 秒", "挑战 · 7 秒" };
-            HipThrustDifficultyMode[] modes = { HipThrustDifficultyMode.Easy,HipThrustDifficultyMode.Medium,HipThrustDifficultyMode.Hard };
-            for (int i = 0; i < 3; i++)
-            {
-                var mode = modes[i]; UI.Button(startControls.transform,font,labels[i],new Vector2((i-1)*320,-68),new Vector2(294,68),() => SelectDifficulty(mode),27);
-            }
-            UI.Button(startControls.transform,font,"开始训练",new Vector2(0,-177),new Vector2(650,78),BeginGame,31);
-            UI.Button(startControls.transform,font,"返回原死虫游戏",new Vector2(0,-269),new Vector2(650,56),ReturnToOriginal,24);
+            UI.Button(startControls.transform,font,"开始训练",new Vector2(0,-85),new Vector2(650,78),BeginGame,31);
+            UI.Button(startControls.transform,font,"返回原死虫游戏",new Vector2(0,-198),new Vector2(650,56),ReturnToOriginal,24);
             pauseControls = new GameObject("Pause controls",typeof(RectTransform)); pauseControls.transform.SetParent(modal,false);
             UI.Button(pauseControls.transform,font,"继续训练",new Vector2(0,-55),new Vector2(650,76),() => SetPaused(false),30);
             UI.Button(pauseControls.transform,font,"结束并查看成绩",new Vector2(0,-158),new Vector2(650,76),FinishGame,28);
@@ -216,8 +210,7 @@ namespace DeadBugDelivery
         }
         void RefreshStartDescription()
         {
-            string level = Scorer.DifficultyMode == HipThrustDifficultyMode.Easy ? "轻松" : Scorer.DifficultyMode == HipThrustDifficultyMode.Hard ? "挑战" : "标准";
-            menuDescription.text = $"仰卧准备 A（双臂竖直、髋膝约90°）→ 对角伸展 B → A\n当前：{level}　基础 {Scorer.EntryBaseScore:0} 分 + 保持最多 {Scorer.MaximumHoldBonus:0} 分\n有效保持 {Scorer.TargetHoldSeconds:0} 秒可加满；姿态扣分合计最多 5 分\n任一侧均可开始，回到 A 后可继续同侧或换侧";
+            menuDescription.text = $"仰卧准备 A（双臂竖直、髋膝约90°）→ 对角伸展 B → A\n基础 {Scorer.EntryBaseScore:0} 分 + 保持最多 {Scorer.MaximumHoldBonus:0} 分\n有效保持 {Scorer.TargetHoldSeconds:0} 秒可加满；姿态扣分合计最多 5 分\n任一侧均可开始，回到 A 后可继续同侧或换侧";
         }
         public void ShowStart()
         {
@@ -308,7 +301,7 @@ namespace DeadBugDelivery
             if (!Ready) return;
             ring.Render(Scorer,Constraint.InputPose,Paused ? 0 : Mathf.Min(Time.unscaledDeltaTime,.1f),Running);
             if (Paused) return;
-            status.text = !Running ? "选择难度后开始" : !Scorer.TrackingAvailable ? "等待动作连接" : Scorer.Phase == HipThrustPhase.Holding ? "B · 保持对角伸展" :
+            status.text = !Running ? "准备开始训练" : !Scorer.TrackingAvailable ? "等待动作连接" : Scorer.Phase == HipThrustPhase.Holding ? "B · 保持对角伸展" :
                 Scorer.Phase == HipThrustPhase.Lowering ? "收回 · 回到 A 结算" : Scorer.Phase == HipThrustPhase.Raising ? "伸展 · 对角手腿向远端放低" : Scorer.IsArmed ? "A · 已准备" : "A · 仰卧准备准备";
             score.text = Scorer.CurrentLiveComparisonScore.ToString("0.00");
             breakdown.text = $"基础 {Scorer.BaseScore:0}  +  保持 {Scorer.HoldBonus:0.00}\n− 姿态扣分 {Scorer.CurrentDeduction:0.00}";

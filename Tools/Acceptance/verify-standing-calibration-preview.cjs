@@ -34,8 +34,28 @@ function preview(height) {
 }
 assert.deepEqual(preview(170), ['settings','reset-skeleton'], 'Reproduce the old preview resetting completed calibration');
 const native = fs.readFileSync(path.join(repo, 'Assets/Plugins/Android/StandingCalibrationActivity.java'),'utf8');
-const route = /INITIAL_ROUTE",\s*"([^"]+)"/.exec(native)[1];
-const height = Number(new URL(route, 'https://slimevr.gui').searchParams.get('profileHeightCm'));
-for (let mount = 0; mount < 3; mount++)
-    assert.deepEqual(preview(height), [], 'Opening or remounting the new preview must not reset calibration');
-console.log('PASS: reproduced old preview reset; new route previews and remounts without settings/reset RPCs.');
+const shared = fs.readFileSync(path.join(repo, 'Assets/Plugins/Android/GuidedCalibrationActivity.java'),'utf8');
+const diagram = fs.readFileSync(path.join(repo, 'Assets/Plugins/Android/SupinePoseView.java'),'utf8');
+const between = fs.readFileSync(path.join(repo, 'Assets/Scripts/RhythmMode/BetweenActionCalibrationPanel.cs'),'utf8');
+assert.doesNotMatch(diagram, /metaspine-mounting-reset-pose|drawBitmap/);
+assert.match(diagram, /drawStanding\(c, "SKI".equals\(stage\)\)/);
+assert.match(diagram, /drawLine\(shoulderX, shoulderY, shoulderX\+\d+, shoulderY, pen\)/);
+assert.match(native, /双臂伸直，向正前方平举/);
+assert.match(between, /双臂伸直向前平举/);
+assert.doesNotMatch(native + diagram + between, /(?:双臂|手臂)(?:向前)?弯曲/);
+const resources = path.join(repo, 'Assets/Resources/BetweenActionCalibration');
+const guides = ['StandGuide', 'ReachGuide'].map(name => {
+    assert.ok(between.includes('"' + name + '"'));
+    return fs.readFileSync(path.join(resources, name + '.png'));
+});
+assert.ok(guides[0].subarray(16,24).equals(guides[1].subarray(16,24)), 'Guide dimensions match');
+assert.ok(!guides[0].equals(guides[1]), 'Each step has a distinct pose');
+assert.ok(fs.readFileSync(path.join(resources, 'Bend.wav')).equals(
+    fs.readFileSync(path.join(repo, 'Assets/Plugins/Android/TrackerBindings.androidlib/res/raw/standing_b.wav'))));
+console.log('PASS: straight-arm reference, prompt and voice consistent across both panels.');
+assert.doesNotMatch(native + shared, /INITIAL_ROUTE|EmbeddedSlimeVrActivity|quick-calibration/);
+assert.match(native, /void begin[^{}]+\{\s*prepareProfile\(server, height\);/);
+assert.equal(native.match(/prepareProfile\(/g).length, 2, 'One declaration and one call at entry');
+assert.doesNotMatch(shared, /resetOffsets|prepareProfile|resetTrackers/);
+assert.match(shared, /diagram\.readSkeleton\(\)/);
+console.log('PASS: reproduced old preview reset; native preview reads live skeleton without reapplying height.');

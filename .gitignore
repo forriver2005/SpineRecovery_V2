@@ -51,3 +51,20 @@ __pycache__/
 # Generated game verification reports and screenshots
 /output/game-auto-start/
 /output/game-prescription-sets/
+
+# Local motion recordings, model copies, and scratch analysis
+/python/recordings/
+/local_models/
+/output/*
+!/output/action_transition_audit.md
+/Tools/FiveImu/verify_birddog_contacts.py
+
+# Local Unity-generated changes and packaged runtime
+# Already tracked files remain tracked; these rules prevent new additions only.
+/Assets/Fonts/SourceHanSans/SourceHanSansSC-Heavy SDF.asset
+/Assets/RenderTextures/RT_BirdDogPreview.renderTexture
+/Assets/RenderTextures/RT_DeadBugPreview.renderTexture
+/Assets/RenderTextures/RT_HipThrustTaikoPreview.renderTexture
+/Assets/StreamingAssets/fiveimu-runtime-v7.tgz
+/Packages/packages-lock.json
+/ProjectSettings/ProjectVersion.txt

@@ -1,39 +1,50 @@
-"""Compare the merged archive to the original 5IMU LFS object, including all model bytes."""
+"""Check live sources against the checkout and model/ARM64 dependencies against an earlier APK asset."""
 import hashlib
-from pathlib import Path
 import sys
 import tarfile
-from hospital_sync import instrument_run
+
+from package_v7_runtime import CHECKPOINT, mobile_sources
+
+
+def digest(data):
+    return hashlib.sha256(data).digest()
 
 
 def files(archive):
     result = {}
-    with tarfile.open(archive, 'r|gz') as source:
+    with tarfile.open(archive, "r|gz") as source:
         for member in source:
             if not member.isfile():
                 continue
-            name = member.name.removeprefix('./')
+            name = member.name.removeprefix("./")
+            assert name not in result, f"Duplicate archive entry: {name}"
             content = source.extractfile(member)
-            digest = hashlib.sha256()
-            data = None
-            if name.endswith('/runtime/python/production/run.py'):
-                data = content.read()
-                digest.update(data)
+            if name.endswith(".py") and "/runtime/python/production/" not in name:
+                # Git may check out the model adapter and generated bindings with CRLF.
+                result[name] = digest(content.read().replace(b"\r\n", b"\n"))
             else:
-                while chunk := content.read(1024 * 1024):
-                    digest.update(chunk)
-            result[name] = (digest.hexdigest(), data)
+                result[name] = hashlib.file_digest(content, "sha256").digest()
     return result
 
 
-original, merged = map(files, sys.argv[1:3])
-assert merged.keys() - original.keys() == {'hospital_sync.py'}
-assert not original.keys() - merged.keys()
-changed = {name for name in original if original[name][0] != merged[name][0]}
-run = next(name for name in changed if name.endswith('/runtime/python/production/run.py'))
-assert changed == {run, 'model_pose_runtime.py'}, changed
-assert merged[run][1].decode() == instrument_run(original[run][1].decode())
-tools = Path(__file__).resolve().parent
-for name, source in [('hospital_sync.py', 'hospital_sync.py'), ('model_pose_runtime.py', 'v7_model_runtime.py')]:
-    assert merged[name][0] == hashlib.sha256((tools / source).read_bytes()).hexdigest()
-print(f'PASS: {len(original) - 2} original files unchanged; calibration algorithm untouched; integration files match source')
+def verify(original, merged):
+    root, = [name.split("/")[0] for name in merged if name.endswith("/" + CHECKPOINT)]
+    expected = {name: digest(data.replace(b"\r\n", b"\n") if "/" not in name else data)
+                for name, data in mobile_sources(root)}
+    for name, sha in expected.items():
+        assert merged.get(name) == sha, f"Missing or stale mobile source: {name}"
+    for suffix in ("model-runtime-args.txt", root + "/" + CHECKPOINT,
+                   root + "/runtime/python/mobileposer/smpl/basicmodel_m.pkl", "python/bin/python3.11"):
+        assert suffix in merged, suffix
+    for name in original.keys() | merged.keys():
+        if name in expected or name in (root + "/START.txt", root + "/手机端接入说明.txt"):
+            continue
+        if "/runtime/python/production/" in name:
+            assert name not in merged, f"Obsolete runtime file: {name}"
+            continue
+        assert original.get(name) == merged.get(name), f"Unexpected dependency change: {name}"
+    print(f"PASS: {len(expected)} live sources match. ARM64 dependencies, flags and weights preserved.")
+
+
+if __name__ == "__main__":
+    verify(files(sys.argv[1]), files(sys.argv[2]))

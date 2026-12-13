@@ -67,6 +67,21 @@ namespace SpineRecovery.App
 #endif
             return false;
         }
+        internal static void StartTrackerMonitoring()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var service = new AndroidJavaClass("dev.slimevr.android.SlimeVrForegroundService"))
+                using (var companion = service.GetStatic<AndroidJavaObject>("Companion"))
+                    companion.Call("start", activity);
+            }
+            catch (System.Exception e) { Debug.LogWarning("追踪服务启动失败 " + e.Message); }
+#endif
+        }
+
         private const string ActivityClass = "dev.slimevr.android.EmbeddedSlimeVrActivity";
         internal static void ReloadFixedBindings()
         {
@@ -90,7 +105,7 @@ namespace SpineRecovery.App
         internal static System.Func<bool> EditorStandingValid;
 #endif
 
-        public static bool TryOpenSupineCalibration(string attemptId, int heightCm, out string error)
+        public static bool TryOpenSupineCalibration(string attemptId, int heightCm, out string error, bool autoReturn = true)
         {
             error = null;
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -99,7 +114,7 @@ namespace SpineRecovery.App
                 using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
                 using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
                 using (var calibration = new AndroidJavaClass(SupineActivity))
-                    calibration.CallStatic("open", activity, attemptId, heightCm);
+                    calibration.CallStatic("open", activity, attemptId, heightCm, autoReturn);
                 return true;
             }
             catch (System.Exception exception)
@@ -189,6 +204,20 @@ namespace SpineRecovery.App
             catch (System.Exception exception) { Debug.LogWarning("读取 SlimeVR 站姿校准状态失败：" + exception.Message); }
 #endif
             return false;
+#endif
+        }
+
+        internal static bool ConsumeStandingConfirmation()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var calibration = new AndroidJavaClass("com.metaspine.mobile.StandingCalibrationActivity"))
+                    return calibration.CallStatic<bool>("consumeConfirmed");
+            }
+            catch (System.Exception e) { Debug.LogWarning("读取站姿校准结果失败 " + e.Message); return false; }
+#else
+            return true;
 #endif
         }
 

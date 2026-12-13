@@ -14,7 +14,7 @@ namespace BridgeWave
         public DeadBugStartMenuController startMenu;
         public BridgeWaveCoachPreview coachPreview;
         [Header("Temporary flow testing")]
-        [Tooltip("Skip calibration, device and low-pose admission to test the full flow. No training hits or results are recorded. Disable to restore sensor training.")]
+        [Tooltip("Skip calibration and device checks to test the full flow. No training hits or results are recorded. Disable to restore sensor training.")]
         public bool skipCalibrationForFlowTest;
         public GameObject visualRoot, finishPanel, countdownRoot;
         public TMP_Text calibrationStatus, countdownText, calibrationLabel, startLabel;
@@ -22,7 +22,8 @@ namespace BridgeWave
         public TMP_Text repetitionsText;
         public GameWorkoutScene workout;
         public event Action Completed;
-        public bool ReadyForTraining => State == RunState.Ready && input.CanStart && input.Height <= .2f;
+        public bool ReadyForTraining => State == RunState.Ready && input.CanStart;
+        bool CanAdvanceCountdown => IsFlowTest || input.Valid;
         public bool WorkoutRunning => workout != null && GameWorkoutSession.Instance.IsRunning;
         public Button startButton, pauseButton, calibrationButton, replayButton, menuButton;
         public enum RunState { Ready, Countdown, Playing, Paused, Finished }
@@ -140,8 +141,7 @@ namespace BridgeWave
             input.Read();
             if (State == RunState.Countdown)
             {
-                // If the sensor is lost, require a fresh calibrated low pose before the countdown resumes.
-                if (IsFlowTest || (input.Valid && input.Height <= .2f)) countdown -= Time.unscaledDeltaTime;
+                if (CanAdvanceCountdown) countdown -= Time.unscaledDeltaTime;
                 if (countdown <= 0) State = RunState.Playing;
             }
             if (State == RunState.Playing)
@@ -187,13 +187,11 @@ namespace BridgeWave
             totalCountText.text = "/ " + game.totalCount;
             repetitionsText.text = game.totalCount.ToString();
             string status = IsFlowTest ? "流程测试 · 已跳过校准，本次不记录成绩" : input.Message;
-            if (!IsFlowTest && input.CanStart && input.Height > .2f && (ready || State == RunState.Countdown))
-                status = "请回到放平位置，准备开始训练";
             calibrationStatus.text = status;
             statusText.text = status;
             countdownRoot.SetActive(State == RunState.Countdown);
             countdownText.text = Mathf.CeilToInt(Mathf.Max(0, countdown)).ToString();
-            if (State == RunState.Countdown) judgmentText.text = IsFlowTest || (input.Valid && input.Height <= .2f) ? "准备开始" : "请连接传感器并回到放平位置";
+            if (State == RunState.Countdown) judgmentText.text = CanAdvanceCountdown ? "准备开始" : "等待有效姿态数据";
             else if (State == RunState.Paused) judgmentText.text = "已暂停";
             else if (ready) judgmentText.text = "臀桥";
             else if (State == RunState.Finished) judgmentText.text = "本组完成";

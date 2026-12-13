@@ -87,6 +87,11 @@ internal class PatientHttpTransport(
             context.ensureActive()
             val status = connection.responseCode
             LocalServerDiscovery.validateConnection(connection)
+            if (status == 403 && path.startsWith("/api/patient/accounts/") && path != "/api/patient/accounts/logout" &&
+                connection.getHeaderField("X-MetaSpine-Pairing") == "required") {
+                LocalServerDiscovery.authorizationLost(connection)
+                throw ApiHttpException(403, "手机授权已取消，请联系医院管理员重新扫码绑定", null)
+            }
             val retryAfter = parseRetryAfterSeconds(connection.getHeaderField("Retry-After"))
             // 401/403/429 etc. remain HTTP errors even with malformed or oversized error pages.
             // Only account-status needs a validated error body (the dedicated 410 contract).

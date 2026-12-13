@@ -16,8 +16,10 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
 {
     private const string PackagedEndpoint = "ws://127.0.0.1:21202";
     private const string DebugEndpoint = "ws://127.0.0.1:21200";
+#if !UNITY_ANDROID || UNITY_EDITOR
     private static readonly Regex PreparationIssue = new Regex(
         @"\b(?<part>lw|rw|ls|rs|waist) (?<kind>moving|pose mismatch)\b|\b(?<part>lw|rw|ls|rs):[^,，;；\r\n]*\bREJECTED\b");
+#endif
     private readonly struct PreparationCorrection
     {
         public readonly string Cue;
@@ -35,10 +37,9 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     }
     private FiveImuVmcSession poseSource;
     private TMP_FontAsset font;
-    private TMP_Text message, phase, buttonLabel, poseReadout, sideFitReadout;
+    private TMP_Text message, phase, buttonLabel, poseReadout;
     private bool IsSideBridge => action == "sidebridge_left" || action == "sidebridge_right";
     private int SideSupportOffset => action == "sidebridge_left" ? 0 : 4;
-    private const string PendingSideFit = "等待校准完成\n模型会显示各传感器的安装倾斜和扭转角度。";
     private TMP_InputField endpoint;
     private Button begin;
     private AudioSource calibrationVoice;
@@ -53,7 +54,6 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     private bool attemptStarted;
     private bool autoRetryAvailable = true;
     private bool resumeGuidance;
-    private string latestAngleIssue;
 
     internal static void Show(Component owner, FiveImuVmcSession source, string modelAction, Action onComplete,
         bool returnToGame = false)
@@ -160,7 +160,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         Text(content.transform, instruction + "\n点击「开始校准」，在 4 秒准备倒计时结束前摆好姿势。", IsSideBridge ? 26 : 29,
             new Vector2(0, IsSideBridge ? 222 : 155),
             new Vector2(1000, IsSideBridge ? 120 : 160), Color.white);
-        string readyMessage = isCoach ? "校准通过后进入教练练习。" : "校准通过后返回游戏准备页。";
+        string readyMessage = isCoach ? "校准完成后进入教练练习。" : "校准完成后返回游戏准备页。";
         message = Text(content.transform, "摆好后保持不动，直到采集倒计时结束。\n" + readyMessage,
             IsSideBridge ? 23 : 26, new Vector2(0, IsSideBridge ? 127 : 0),
             new Vector2(1000, IsSideBridge ? 64 : 115), new Color(.7f,.78f,.8f));
@@ -185,30 +185,10 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         endpointLabel.gameObject.SetActive(false);
         input.SetActive(false);
 #endif
-        string checks = action switch
-        {
-            "deadbug" => "腰部朝上≥41°；前臂扭转不限，小腿扭转≤90°。",
-            "birddog" => "前臂竖直、小腿水平；腰部角度仅参考。安装扭转≤90°。",
-            "lyingcat" => "腰部朝下≥41°；前臂竖直、小腿水平。安装扭转≤90°。",
-            "hipthrust" => "腰部平躺偏差≤35°；掌心朝下、双脚踩地。安装扭转≤90°。",
-            "crunch" => "腰部朝上≥41°；双手抱头、肘向外。安装扭转≤90°。",
-            _ => "保持侧桥起始姿势约 0.5 秒，五路传感器在同一稳定窗内波动≤6°。下方角度供摆位参考。",
-        };
-        var checksText = Text(content.transform,
-            IsSideBridge ? "模型通过条件\n" + checks : "稳定约0.5秒（波动≤6°），安装倾斜≤40°。\n" + checks,
-            18, new Vector2(0, IsSideBridge ? -47 : -151), new Vector2(1000, IsSideBridge ? 77 : 40),
+        Text(content.transform,
+            "准备倒计时结束后，请保持姿势 4 秒。系统会将这段时间的平均姿势设为起始姿势。",
+            18, new Vector2(0, IsSideBridge ? -65 : -151), new Vector2(1000, 50),
             new Color(.7f,.78f,.8f));
-        checksText.enableAutoSizing = true;
-        checksText.fontSizeMin = 13;
-        checksText.fontSizeMax = 18;
-        if (IsSideBridge)
-        {
-            sideFitReadout = Text(content.transform, PendingSideFit, 21,
-                new Vector2(0,-172), new Vector2(1000,155), new Color(.7f,.86f,.85f));
-            sideFitReadout.enableAutoSizing = true;
-            sideFitReadout.fontSizeMin = 16;
-            sideFitReadout.fontSizeMax = 21;
-        }
         begin = MakeButton(content.transform, "开始校准", new Vector2(480,76), () => Begin());
         begin.GetComponent<RectTransform>().anchoredPosition = new Vector2(-260, IsSideBridge ? -333 : -301);
         buttonLabel = begin.GetComponentInChildren<TMP_Text>();
@@ -400,11 +380,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         var correction = new PreparationCorrection("retry");
         try
         {
-            if (!guided)
-            {
-                UpdatePoseReadout(null);
-                if (IsSideBridge) sideFitReadout.text = PendingSideFit;
-            }
+            if (!guided) UpdatePoseReadout(null);
             if (!poseSource.TryBindReceiver()) throw new IOException("学员角色的 5IMU 姿态接收未就绪。");
             attemptStarted = true;
             poseSource.StopReceiving();
@@ -507,7 +483,10 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                         string rawResult = state.results?.Length > 0 ? state.results[state.results.Length - 1] : null;
                         if (guided)
                         {
+#if !UNITY_ANDROID || UNITY_EDITOR
+                            // External debug servers can still report individual misaligned sensors.
                             correction = SelectPreparationCorrection(rawResult ?? frame.controlMessage);
+#endif
                             throw new IOException("起始姿势采集未完成。");
                         }
                         string result = rawResult == null ? null : FormatFitReport(rawResult);
@@ -522,7 +501,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                     if (!guided)
                     {
                         phase.text = "正在同步模型姿态";
-                        message.text = "起始姿势已通过，正在等待角色收到并应用模型姿态。";
+                        message.text = "起始姿势已采集，正在等待角色收到并应用模型姿态。";
                     }
                     poseSource.StartReceiving(address, socket, frame);
                     poseHandedOff = true;
@@ -554,7 +533,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             }
             catch (OperationCanceledException) when (!guided && this != null && completed != null && interruption == null)
             {
-                string reason = phase.text == "正在同步模型姿态" ? "校准已通过，但角色未收到模型姿态。" :
+                string reason = phase.text == "正在同步模型姿态" ? "校准已完成，但角色未收到模型姿态。" :
                     receivedTrackerAngles ? "已收到五路角度，但模型未返回校准结果。" :
                     "未收到五路角度。请检查 SlimeVR 的连接和角色分配。";
                 throw new IOException(reason + (lastFitMessage == null ? "" : "\n" + lastFitMessage));
@@ -594,15 +573,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             {
                 phase.text = "校准未完成";
                 PlayCalibrationVoice("retry");
-                if (IsSideBridge)
-                {
-                    message.text = "请查看下方模型反馈。";
-                    sideFitReadout.text = FormatSideFitReport(ex.Message);
-                }
-                else
-                {
-                    message.text = ex.Message + (string.IsNullOrEmpty(latestAngleIssue) ? "" : "\n最后一帧越界  " + latestAngleIssue);
-                }
+                message.text = ex.Message;
                 message.enableAutoSizing = true;
                 message.fontSizeMin = 16;
                 message.fontSizeMax = 26;
@@ -634,6 +605,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         }
     }
 
+#if !UNITY_ANDROID || UNITY_EDITOR
     private PreparationCorrection SelectPreparationCorrection(string result)
     {
         if (string.IsNullOrWhiteSpace(result)) return new PreparationCorrection("retry");
@@ -719,9 +691,10 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         return ("retry", PoseGuidanceRegionMask.None);
     }
 
+#endif
     private static string FormatFitReport(string report)
     {
-        return report.Replace("start pose fit", "起始姿势拟合")
+        return report.Replace("start pose fit", "起始姿势重置")
             .Replace("lw:", "左小臂：").Replace("rw:", "右小臂：")
             .Replace("ls:", "左小腿：").Replace("rs:", "右小腿：")
             .Replace(" REJECTED", "（超限）")
@@ -730,60 +703,6 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     }
 
     private void UpdatePoseReadout(Frame frame)
-    {
-        if (IsSideBridge)
-        {
-            UpdateSidePoseReadout(frame);
-            return;
-        }
-
-        const float waistLimit = 40.54f; // asin(0.65), as used by the model's torso check.
-        float arm = 0f, leg = 0f, waistMin = -90f, waistMax = -waistLimit;
-        string waistTarget = "朝上至少41°";
-        switch (action)
-        {
-            case "deadbug": arm = -90f; break;
-            case "birddog":
-            case "lyingcat":
-                arm = 90f;
-                waistMin = action == "lyingcat" ? waistLimit : -90f;
-                waistMax = 90f;
-                waistTarget = action == "lyingcat" ? "朝下至少41°" : "朝下（姿势参考）";
-                break;
-            case "hipthrust":
-                leg = 60f;
-                waistMax = -55f;
-                waistTarget = "朝上至少55°（平躺偏差≤35°）";
-                break;
-            case "crunch": arm = 30f; leg = 60f; break;
-            default:
-                waistMin = -waistLimit;
-                waistMax = waistLimit;
-                waistTarget = "侧向（离水平约≤41°）";
-                break;
-        }
-
-        float[] q = frame?.layout == "wrists_shanks_waist" && frame.trackerRotations?.Length == 20
-            ? frame.trackerRotations : null;
-        var issues = new StringBuilder();
-        string range(float min, float max) => $"{-Mathf.Min(90, max):0}° 到 {-Mathf.Max(-90, min):0}°";
-        string reading(int offset, string label, float min, float max, Vector3? axis = null)
-        {
-            if (q == null) return "—";
-            float angle = DownwardAngle(q, offset, axis);
-            string value = $"{-angle:0}°";
-            if (angle >= min && angle <= max) return value;
-            if (issues.Length > 0) issues.Append("；");
-            issues.Append($"{label} {value}（允许 {range(min, max)}）");
-            return $"<color=#FFC692>{value}</color>";
-        }
-        poseReadout.text = $"朝上为正，朝下为负。小臂 左 {reading(0, "左小臂", arm - 25, arm + 25)} / 右 {reading(4, "右小臂", arm - 25, arm + 25)}（允许 {range(arm - 25, arm + 25)}）\n" +
-            $"小腿 左 {reading(8, "左小腿", leg - 25, leg + 25)} / 右 {reading(12, "右小腿", leg - 25, leg + 25)}（允许 {range(leg - 25, leg + 25)}）  " +
-            $"腰部正面 {reading(16, "腰部正面", waistMin, waistMax, Vector3.forward)}（{waistTarget}）";
-        latestAngleIssue = issues.ToString();
-    }
-
-    private void UpdateSidePoseReadout(Frame frame)
     {
         float[] q = frame?.layout == "wrists_shanks_waist" && frame.trackerRotations?.Length == 20
             ? frame.trackerRotations : null;
@@ -798,36 +717,13 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             return $"{Vector3.Angle(-support, shank):0.#}°";
         }
 
-        string side = SideSupportOffset == 0 ? "左" : "右";
-        poseReadout.text = "实时角度参考（朝上为正，模型最终按稳定窗判定）\n" +
-            $"离水平  左前臂 {Angle(0)}   右前臂 {Angle(4)}   " +
-            $"左小腿 {Angle(8)}   右小腿 {Angle(12)}   腰 {Angle(16, Vector3.forward)}\n" +
-            $"小腿与{side}支撑前臂反向偏差  左 {Heading(8)}   右 {Heading(12)}";
-    }
-
-    private string FormatSideFitReport(string report)
-    {
-        var readings = Regex.Matches(report,
-            @"(左小臂|右小臂|左小腿|右小腿)：\s*朝向([+-]?\d+)°/倾斜(\d+)°/扭转(\d+)°(（超限）)?");
-        if (readings.Count == 0) return "模型反馈\n" + report;
-
-        string support = SideSupportOffset == 0 ? "左小臂" : "右小臂";
-        int? supportHeading = null;
-        foreach (Match reading in readings)
-            if (reading.Groups[1].Value == support) supportHeading = int.Parse(reading.Groups[2].Value);
-
-        var text = new StringBuilder("模型稳定窗角度");
-        foreach (Match reading in readings)
+        poseReadout.text = "实时角度仅供参考（朝上为正）\n" +
+            $"左前臂 {Angle(0)}   右前臂 {Angle(4)}   左小腿 {Angle(8)}   右小腿 {Angle(12)}   腰 {Angle(16, Vector3.forward)}";
+        if (IsSideBridge)
         {
-            string label = reading.Groups[1].Value;
-            int heading = int.Parse(reading.Groups[2].Value);
-            string headingError = label.EndsWith("小腿") && supportHeading.HasValue
-                ? $"   反向偏差 {Mathf.Abs(Mathf.DeltaAngle(supportHeading.Value, heading)):0.#}°"
-                : "";
-            text.Append($"\n{label}   倾斜 {reading.Groups[3].Value}°   扭转 {reading.Groups[4].Value}°" +
-                headingError + (reading.Groups[5].Success ? "   <color=#FFC692>未通过</color>" : ""));
+            string side = SideSupportOffset == 0 ? "左" : "右";
+            poseReadout.text += $"\n小腿与{side}支撑前臂反向偏差  左 {Heading(8)}   右 {Heading(12)}";
         }
-        return text.ToString();
     }
 
     private static Quaternion TrackerRotation(float[] values, int offset) =>

@@ -12,7 +12,6 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 from production.bridge_contact import (TRUNK_BIAS_MAX_SPREAD_DEG, WAIST_FLAT_MAX_DEG, trunk_bias,
                                        waist_flat_fit)
-from production.start_pose_fit import TEMPLATES as START_POSE_TEMPLATES, fit_calibrator as fit_start_pose
 from production.start_pose_fit import reset_calibrator as reset_start_pose
 from production.hold_floor import CONTACT_REGIONS
 from production.pose_calibration import (
@@ -183,8 +182,6 @@ class ExerciseCalibration:
             # WHY: The phone's single start-pose fit uses one consistent 4-second hold;
             # the catalog's longer holds belong to the optional multi-step workflow.
             selected["seconds"] = START_HOLD_SECONDS
-        # The chosen pose must be the final stable hold for the sensor fit.
-        # Live model inference keeps the session and feature reference from the reset click.
         if not self.steps or self.steps[-1]["pose"] != selected["pose"]:
             self.steps.append(selected)
         self.active, self.results, self.outcome = True, [], "running"
@@ -248,19 +245,10 @@ class ExerciseCalibration:
 
     def capture(self, pose, seconds):
         """Used by both the live sequence and offline replay. Commit each hold atomically."""
-        spec = POSES[pose]
-        if self.simple_start_only:
-            # The start pose never refits mounting corrections from the user's action posture.  A level
-            # forearm still gets its world heading re-aligned: SlimeVR forearm yaw drifts between sets
-            # (live 2026-11-19: right forearm 180° off lying supine, both arms ~90° off in bird dog), and
-            # a vertical target cannot observe it.  Shanks and vertical targets are only checked.
-            spec = {label: (target, "heading" if label in ("lw", "rw") and target not in ("up", "down")
-                            else "check") for label, (target, _op) in spec.items()}
         cal = self.calibrator
         samples = np.asarray(cal._history)[-int(seconds * 60):]
         old = (cal.headings.copy(), cal.corrections.copy(), cal.bridge_waist, cal.bridge_trunk)
-        if (self.simple_start_only and (self.action, self.start_pose) in START_POSE_TEMPLATES
-                and pose == EXERCISES[self.action]["start_poses"][self.start_pose]["pose"]):
+        if self.simple_start_only:
             # WHY: The start pose is a RESET, not a test: whatever the user is doing at the end of the
             # hold is declared to be the start pose (all five sensors, waist included), and later
             # output is that pose plus each sensor's motion since the reset.  No posture check.
@@ -275,6 +263,7 @@ class ExerciseCalibration:
             if not passed:
                 cal.headings[:], cal.corrections[:], cal.bridge_waist, cal.bridge_trunk = old
             return passed, f"exercise calibration ({pose}): {message}"
+        spec = POSES[pose]
         report, passed = [], True
         waist_hold = cal._latest_hold(samples, "waist", level=False)
         if waist_hold is None:
@@ -320,16 +309,6 @@ class ExerciseCalibration:
                 mount = _rotation_between(cal.corrections[i] @ BONE_AXES[label], local_target) @ cal.corrections[i]
                 cal.headings[i], cal.corrections[i] = heading, mount
                 report.append(f"{label}: 朝向/倾斜已校准（倾斜{tilt:.0f}°）")
-            elif operation == "heading":
-                # World yaw only: the bone's inclination (which yaw cannot change) is still checked.
-                before = _angle_deg(_rotation_between(direction, target))
-                heading = _yaw(_wrap(_azimuth(target) - _azimuth(direction))) @ cal.headings[i]
-                direction = heading @ hold[0] @ cal.corrections[i] @ BONE_AXES[label]
-                error = _angle_deg(_rotation_between(direction, target))
-                cal.headings[i] = heading
-                report.append(f"{label}: 朝向已对齐（原偏差{before:.0f}°），复核{error:.0f}°"
-                              + (" CHECK FAILED" if error > CHECK_DEG else ""))
-                passed &= error <= CHECK_DEG
             else:
                 error = _angle_deg(_rotation_between(direction, target))
                 limit = CAT_WRIST_CHECK_DEG if pose == "cat_check" and label in ("lw", "rw") else CHECK_DEG

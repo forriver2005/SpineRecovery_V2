@@ -133,12 +133,12 @@ public sealed class BetweenActionCalibrationPanel : MonoBehaviour
     {
         phase = step;
         bool standing = step == 1;
-        stepLabel.text = standing ? "第 1 步 / 共 2 步 · 站立校准" : "第 2 步 / 共 2 步 · 滑雪姿势校准";
+        stepLabel.text = standing ? "第 1 步 / 共 2 步 · 站立校准" : "第 2 步 / 共 2 步 · 屈膝直臂前伸";
         timer.color = Accent;
-        prompt.text = standing ? "请站直，面向前方，双臂自然下垂" : "请做滑雪姿势，屈膝、上身前倾、手臂弯曲";
+        prompt.text = standing ? "请站直，面向前方，双臂自然下垂" : "屈膝下蹲，上身前倾，双臂伸直向前平举";
         timer.text = "按图就位后保持不动";
         lastCount = 0;
-        var texture = Resources.Load<Texture2D>(AssetsPath + (standing ? "Standing" : "Ski"));
+        var texture = Resources.Load<Texture2D>(AssetsPath + (standing ? "StandGuide" : "ReachGuide"));
         picture.texture = texture;
         picture.enabled = texture != null;
         if (texture != null)

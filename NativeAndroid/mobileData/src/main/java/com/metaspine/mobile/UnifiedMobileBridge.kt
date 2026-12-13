@@ -69,9 +69,8 @@ object UnifiedMobileBridge {
         callbackTarget = target
         host.runOnUiThread { host.startActivity(Intent(host, WorkstationPairingActivity::class.java)) }
     }
-    suspend fun acceptWorkstation(binding: WorkstationBinding) = withContext(Dispatchers.Main) {
+    suspend fun acceptWorkstation(access: AuthorizedWorkstation) = withContext(Dispatchers.Main) {
         check(users.activeAccountId() == null) { "请先退出登录" }
-        if (binding == LocalServerDiscovery.binding) return@withContext
         identityGeneration.incrementAndGet()
         sync.close()
         liveTraining.stop()
@@ -81,10 +80,10 @@ object UnifiedMobileBridge {
         jobs.joinAll()
         users.close()
         routineStore.close()
-        WorkstationBinding.save(application, binding)
+        WorkstationBinding.save(application, access)
         LocalServerDiscovery.initialize(application)
         initializeStores()
-        unityMessage("OnWorkstationBound", "已绑定：${binding.hospitalName}，请注册或登录")
+        unityMessage("OnWorkstationBound", "已绑定：${access.binding.hospitalName}，请注册或登录")
     }
 
     @JvmStatic fun authenticate(account: String, password: String): Boolean = false

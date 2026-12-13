@@ -1,4 +1,4 @@
-"""Model catalog and inference sessions for the 6M/2.7M Small IMUDINO comparison."""
+"""Model catalog and inference sessions for the 2.7M Small IMUDINO runtime."""
 
 from __future__ import annotations
 
@@ -17,12 +17,9 @@ if TYPE_CHECKING:
     from production.layout import ResolvedLayout
 
 
-V7SMALL_MODEL = "v7_imuformer6m_joint7_20261127"
 V7SMALL_2P7M_MODEL = "v7_imuformer2p7m_joint7_20261128"
-SUPPORTED_MODELS = (V7SMALL_MODEL, V7SMALL_2P7M_MODEL)
+SUPPORTED_MODELS = (V7SMALL_2P7M_MODEL,)
 V7SMALL_MODELS = frozenset(SUPPORTED_MODELS)
-# WHY: Keep 2.7M as the Unity/default output while the browser runs 6M as an
-# independent comparison session on the same input ticks.
 DEFAULT_MODEL = V7SMALL_2P7M_MODEL
 V7SMALL_ACTIONS = (
     "birddog",
@@ -35,11 +32,9 @@ V7SMALL_ACTIONS = (
 )
 
 WAIST_MODEL_FILES = {
-    V7SMALL_MODEL: ("small_imudino_6m", "v7_imuformer6m_joint7_20261127/checkpoint.pt"),
     V7SMALL_2P7M_MODEL: ("small_imudino_2p7m", "v7_imuformer2p7m_joint7_20261128/checkpoint.pt"),
 }
 WAIST_MODEL_LABELS = {
-    V7SMALL_MODEL: "Small IMUDINO 6M",
     V7SMALL_2P7M_MODEL: "Small IMUDINO 2.7M",
 }
 WAIST_CHECKPOINT_ROOT = paths.waist_checkpoint
@@ -140,6 +135,8 @@ class SmallImudinoSession:
         self._action = None
         self._support_start = None
         self._body = None
+        self._zero_offsets = None
+        self._zero_on_next_infer = False
 
     def prepare_feature(self, quats_xyzw, accel_xyz):
         """Build the compatibility tuple consumed by the common frame chain.
@@ -203,7 +200,19 @@ class SmallImudinoSession:
         if action != self._action:
             self._action = action
             self._support_start = None
+            self._zero_offsets = None
+            self._zero_on_next_infer = False
         self.adapter.set_action(action)
+
+    def arm_start_pose_zero(self) -> None:
+        """Zero out the network's stationary residual on the next inference after a reset.
+
+        So long as the wearer remains still after a start-pose reset, the output
+        equals the action's standard template anchored to the calibrated waist;
+        subsequent sensor motion preserves the network's relative joint deltas.
+        """
+        self._zero_offsets = None
+        self._zero_on_next_infer = True
 
     def prime(self, quats_xyzw, accel_xyz) -> None:
         """Accept the common prime call without synthesizing raw history.
@@ -244,7 +253,30 @@ class SmallImudinoSession:
         Returns:
             A ``(24, 3, 3)`` tensor of local SMPL rotations.
         """
-        return self.adapter.infer()
+        local = self.adapter.infer()
+        if self.adapter.action is None or not self.adapter.window:
+            return local
+        if self._zero_on_next_infer:
+            pred = local.detach().numpy().astype(np.float64)
+            tmpl = self.infer_template().detach().numpy().astype(np.float64)
+            offsets = np.repeat(np.eye(3, dtype=np.float64)[None], 24, axis=0)
+            # Right-relative delta from the stationary reset prediction:
+            # out[j](t) = tmpl[j] @ pred0[j].T @ pred[j](t)
+            offsets[1:] = tmpl[1:] @ pred[1:].transpose(0, 2, 1)
+            self._zero_offsets = offsets
+            self._zero_on_next_infer = False
+        if self._zero_offsets is not None:
+            pred = local.detach().numpy().astype(np.float64)
+            out = pred.copy()
+            out[1:] = self._zero_offsets[1:] @ pred[1:]
+            if self.adapter.root is not None:
+                module = sys.modules[type(self.adapter).__module__]
+                chain = np.eye(3, dtype=np.float64)
+                for joint in module.ROOT_ANCHOR_CHAIN:
+                    chain = chain @ out[joint]
+                out[0] = self.adapter.root @ chain.T
+            return torch.from_numpy(out.astype(np.float32))
+        return local
 
     def infer_template(self):
         """Return the selected action's standard template as a local SMPL pose.
@@ -389,13 +421,13 @@ def _load_adapter(adapter_module: str, checkpoint: Path):
 
 
 def _require_supported_model(model_id: str) -> None:
-    """Validate the product-level two-model boundary.
+    """Validate that the requested model ID is supported.
 
     Args:
         model_id: Model ID to validate.
 
     Raises:
-        ValueError: The ID is not one of the two shipped models.
+        ValueError: The ID is not a supported model.
     """
     if model_id not in V7SMALL_MODELS:
         supported = ", ".join(SUPPORTED_MODELS)

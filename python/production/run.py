@@ -1,9 +1,8 @@
-"""Run the two-model Small IMUDINO production comparison bridge.
+"""Run the 2.7M Small IMUDINO production bridge.
 
-The bridge reads five SolarXR trackers (forearms, shanks, and waist), runs the
-2.7M model for Unity and both 6M/2.7M models for the browser viewer. The
-tracker layout is resolved once at startup; restart after
-changing tracker bindings.
+The bridge reads five SolarXR trackers (forearms, shanks, and waist) and runs
+the 2.7M model for Unity and the browser viewer. The tracker layout is resolved
+once at startup; restart after changing tracker bindings.
 """
 from __future__ import annotations
 
@@ -30,7 +29,7 @@ from production.calibration import identity_heading
 from production.model_backends import (
     apply_input_offsets,
     DEFAULT_MODEL, WAIST_CHECKPOINT_ROOT, WAIST_MODEL_FILES, WAIST_MODEL_LABELS,
-    V7SMALL_MODEL, V7SMALL_2P7M_MODEL, V7SMALL_MODELS,
+    V7SMALL_2P7M_MODEL, V7SMALL_MODELS,
     make_waist_session, resolve_waist_model, model_lag_frames, support_translation_for_action,
 )
 from runtime_contract import FPS as MODEL_FPS, OUTPUT_INDEX, WINDOW
@@ -39,7 +38,7 @@ from production.rotmat import (UNITY_SMPL_BASIS, batch_smpl_matrix_to_unity_quat
                                quat_xyzw_to_unity_quat_xyzw)
 from production.solarxr_client import TrackerSample, request_reset, stream_trackers
 from production.pose_calibration import PoseCalibrator
-from production.frame_chain import LegChain, postprocess_output, prepare_frame, push_frame, rebuild_feature
+from production.frame_chain import LegChain, postprocess_output, prepare_frame, push_frame
 from production.deadbug_floor import grounded_root_translation
 from production.birddog_floor import grounded_root_translation as grounded_birddog_root_translation
 from production.hold_floor import CONTACT_REGIONS
@@ -633,11 +632,6 @@ async def main_async(args: argparse.Namespace) -> None:
     calibrator = PoseCalibrator(resolved.labels)
     # Dead-bug thighs from shank translation (deadbug_legs.py) + the acceleration-frame fix (accel_frame.py).
     leg_chain = LegChain(resolved.labels, args.deadbug_legs)
-    # The web comparison owns a second recurrent model and a separate leg-rule
-    # state so all four tiles represent the same IMU tick without state leakage.
-    shadow_session = None
-    shadow_leg_chain = None
-    shadow_model_id = None
     from production.exercise_calibration import (EXERCISES, PREPARE_SECONDS, START_HOLD_SECONDS,
                                                  ExerciseCalibration)
     from production.start_pose_fit import reset_calibrator as reset_start_pose
@@ -760,7 +754,6 @@ async def main_async(args: argparse.Namespace) -> None:
         since_inference = 0
         session_fresh = True
         runtime_action, active_start_pose = new_action, None
-        await rebuild_shadow()
         last_reset = {"reason": reason, "previousAction": previous_action, "previousStartPose": previous_pose,
                       "action": new_action, "previousModel": previous_model, "model": selected_model,
                       "modelSessionReset": True, "historyBufferCleared": True, "hostUnixSeconds": time.time()}
@@ -784,33 +777,6 @@ async def main_async(args: argparse.Namespace) -> None:
         new_session = rebuild_session(None)
         replay_start_context(new_session, observations, selected_model, resolved.labels, calibrator)
         return new_session
-
-    async def rebuild_shadow(prime=None):
-        """Recreate the browser-only session for the model not sent to Unity."""
-        nonlocal shadow_session, shadow_leg_chain, shadow_model_id
-        if not args.web:
-            shadow_session = shadow_leg_chain = shadow_model_id = None
-            return
-        # WHY: The selected session may change through Unity/replay controls;
-        # choosing the opposite ID keeps the web packet at exactly two models.
-        shadow_model_id = (V7SMALL_2P7M_MODEL if selected_model == V7SMALL_MODEL
-                           else V7SMALL_MODEL)
-        try:
-            loaded = await asyncio.to_thread(resolve_waist_model, shadow_model_id, waist_root)
-        except FileNotFoundError as exc:
-            # The shadow model only feeds the browser comparison; a missing
-            # checkpoint must not stop the Unity stream.
-            print(f"Web comparison model unavailable, showing selected model only: {exc}", file=sys.stderr)
-            shadow_session = shadow_leg_chain = shadow_model_id = None
-            return
-        shadow_session = await asyncio.to_thread(
-            make_waist_session, shadow_model_id, resolved, heading, waist_root, loaded)
-        _configure_session_action(shadow_session, runtime_action)
-        if prime is not None:
-            shadow_session.prime(*prime)
-        shadow_leg_chain = LegChain(resolved.labels, args.deadbug_legs)
-        if runtime_action and active_start_pose:
-            shadow_leg_chain.activate_start_pose(runtime_action, active_start_pose)
 
     async def switch_runtime_model(requested_model: str, source: str) -> bool:
         """Switch a waist model and rebuild its state from the recent sensor history."""
@@ -841,7 +807,6 @@ async def main_async(args: argparse.Namespace) -> None:
         selected_model = requested_model
         selected_lag = model_lag_frames(selected_model)
         leg_chain.reset(f"model switch -> {selected_model}")
-        await rebuild_shadow()
         if had_constraint:
             lifecycle("startPoseClear", resetReason=f"model switch ({source})")
         lifecycle("modelSwitch", resetReason=source, previousModel=previous_model,
@@ -873,14 +838,10 @@ async def main_async(args: argparse.Namespace) -> None:
                 # A new set of the same action: fresh rule state, and the set begins in the action's
                 # calibrated start pose again (the constraint used to be cleared here and never re-armed).
                 leg_chain.reset("startRecording")
-                if shadow_leg_chain is not None:
-                    shadow_leg_chain.reset("startRecording")
                 if runtime_action and active_start_pose:
                     leg_chain.activate_start_pose(runtime_action, active_start_pose,
                                                   hold_outputs=exercise_calibration.outputs,
                                                   hold_roots=exercise_calibration.output_roots)
-                    if shadow_leg_chain is not None:
-                        shadow_leg_chain.activate_start_pose(runtime_action, active_start_pose)
                     lifecycle("startPoseActivate", resetReason="startRecording")
                 input_recorder = InputRecorder(
                     resolved.name, resolved.labels, resolved.label_to_tracker_key,
@@ -1060,9 +1021,6 @@ async def main_async(args: argparse.Namespace) -> None:
             latest.clear()
             recent_observations.clear()
             session = await asyncio.to_thread(rebuild_session, recording.upright)
-            await rebuild_shadow(recording.upright)
-            if runtime_action and recorded_pose and shadow_leg_chain is not None:
-                shadow_leg_chain.activate_start_pose(runtime_action, recorded_pose)
             warmup_frames = SOURCE_SWITCH_WARMUP_FRAMES
             session_fresh = False
             lifecycle("fullReset", resetReason="startReplay", modelSessionReset=True, historyBufferCleared=True)
@@ -1078,7 +1036,6 @@ async def main_async(args: argparse.Namespace) -> None:
                 latest.clear()
                 recent_observations.clear()
                 session = await asyncio.to_thread(rebuild_session, live_upright)
-                await rebuild_shadow(live_upright)
                 warmup_frames = SOURCE_SWITCH_WARMUP_FRAMES
                 session_fresh = False
                 lifecycle("fullReset", resetReason="stopReplay", modelSessionReset=True, historyBufferCleared=True)
@@ -1138,8 +1095,6 @@ async def main_async(args: argparse.Namespace) -> None:
         """Return the selected model ID for shared frame-chain validation."""
         return selected_model
 
-    if not getattr(args, "action", None):
-        await rebuild_shadow(upright_reference)
     if getattr(args, "action", None):
         # Headless testing (no Unity actionSelect): start with this action and its routed model.
         await reset_action_state("cli --action", args.action)
@@ -1258,7 +1213,6 @@ async def main_async(args: argparse.Namespace) -> None:
             tracker_last_seen.clear()
             next_sample_time = None
             session = await asyncio.to_thread(rebuild_session, live_upright)
-            await rebuild_shadow(live_upright)
             warmup_frames = SOURCE_SWITCH_WARMUP_FRAMES
             binding_problem = last_binding_message = None
             control_message = "tracker binding changed: re-resolved, model history reset"
@@ -1317,12 +1271,13 @@ async def main_async(args: argparse.Namespace) -> None:
                 frames = frames[max(0, countdown_frames_left):]
                 action, requested_pose = pending.action, pending.start_pose
                 pending_exercise_start = None
+                # The end of the preparation is the first, unconditional reset: whatever the user is
+                # doing now becomes the start pose.  Capture samples BEFORE reset_action_state()
+                # clears calibrator._history.
+                preparation_samples = np.asarray(calibrator._history)[-PREP_RESET_FRAMES:].copy()
                 await reset_action_state("exerciseCalibrationStart", action)
                 prior_before_start = arm_prior_enabled
                 reach_heading.activate(None)
-                # The end of the preparation is the first, unconditional reset: whatever the user is
-                # doing now becomes the start pose.  Its samples are taken before start() clears them.
-                preparation_samples = np.asarray(calibrator._history)[-PREP_RESET_FRAMES:]
                 exercise_calibration.start(action, requested_pose)
                 # The pending phase already consumed the preparation countdown.
                 exercise_calibration.elapsed = int(PREPARE_SECONDS * MODEL_FPS)
@@ -1375,15 +1330,6 @@ async def main_async(args: argparse.Namespace) -> None:
             feature, calibrated_ori, aligned_accel, base_ori = prepare_frame(
                 session, calibrator, chain_model(), resolved.labels, quats, accel, samples, keys,
                 leg_chain, args.model_accel_fix, action_id=runtime_action)
-            if shadow_session is not None:
-                # Feed the second adapter from the same sampled sensor tick.
-                # Its recurrent state and dead-bug evidence remain independent.
-                shadow_leg_chain.observe_acceleration(resolved.labels, samples, keys, accel)
-                if hasattr(shadow_session, "observe_samples"):
-                    shadow_session.observe_samples(samples, keys)
-                shadow_feature, shadow_ori = rebuild_feature(
-                    feature, shadow_model_id, resolved.labels, base_ori, calibrator)
-                push_frame(shadow_session, shadow_feature, shadow_ori, aligned_accel)
             # Keep the sensor orientation before pose calibration/model offsets, so a model switch or
             # action rebase applies the latest committed calibration to the entire rebuilt history.
             # WHY: prepare_frame has already converted these five quaternions and
@@ -1410,7 +1356,6 @@ async def main_async(args: argparse.Namespace) -> None:
                     calibrator.refresh_corrected_history()
                     context = recent_observations[-DEFAULT_CONTEXT_FRAMES:]
                     session = await asyncio.to_thread(rebuild_context_session, context)
-                    await rebuild_shadow()
                     recent_observations[:] = context
                     leg_chain.reset("replayed start pose")
                     replay_hold = None
@@ -1418,10 +1363,6 @@ async def main_async(args: argparse.Namespace) -> None:
                         from production.rotmat import unity_quaternions_to_smpl
                         replay_hold = unity_quaternions_to_smpl(event["birdDogHoldQuaternions"])
                     leg_chain.activate_start_pose(replay_action, replay_pose, hold_outputs=replay_hold)
-                    if shadow_leg_chain is not None:
-                        shadow_leg_chain.reset("replayed start pose")
-                        shadow_leg_chain.activate_start_pose(replay_action, replay_pose,
-                                                            hold_outputs=replay_hold)
                     active_start_pose = replay_pose
                     reach_heading.activate(replay_action)
                     warmup_frames = 0
@@ -1518,7 +1459,8 @@ async def main_async(args: argparse.Namespace) -> None:
             # empty and the next frame becomes the first standard-pose context sample.
             active_start_pose = None
             session = await asyncio.to_thread(rebuild_session, None)
-            await rebuild_shadow()
+            if hasattr(session, "arm_start_pose_zero"):
+                session.arm_start_pose_zero()
             recent_observations.clear()
             context = []
             leg_chain.reset(f"start pose -> {rebase_action}/{rebase_pose}")
@@ -1527,12 +1469,6 @@ async def main_async(args: argparse.Namespace) -> None:
                                                         if exercise_calibration.outcome == "complete" else None),
                                           hold_roots=(exercise_calibration.output_roots
                                                       if exercise_calibration.outcome == "complete" else None))
-            if shadow_leg_chain is not None:
-                shadow_leg_chain.reset(f"start pose -> {rebase_action}/{rebase_pose}")
-                shadow_leg_chain.activate_start_pose(rebase_action, rebase_pose)
-                shadow_leg_chain.share_floor_reference(
-                    rebase_action, leg_chain.hold_floor.reference_y,
-                    leg_chain.hold_floor.world_reference_y)
             active_start_pose = rebase_pose if rebase_action == runtime_action else None
             # WHY: After a reset every sensor is a pure delta from it; the automatic reach-heading
             # correction would silently re-rotate the forearms.
@@ -1663,63 +1599,6 @@ async def main_async(args: argparse.Namespace) -> None:
             root_translation = grounded_birddog_root_translation(
                 root_translation, deadbug_legs.get("birddog", {}))
         quats_out = batch_smpl_matrix_to_unity_quat_xyzw(output.detach().numpy())
-        comparison_models = None
-        if args.web:
-            # The browser draws raw and postprocessed poses for both model sizes.
-            comparison_models = {
-                selected_model: {
-                    "rawJoints": raw_output_quats.reshape(-1).tolist(),
-                    "joints": quats_out.reshape(-1).tolist(),
-                    "rootTranslation": root_translation.tolist() if root_translation is not None
-                    else [0.0, 0.0, 0.0],
-                },
-            }
-            if shadow_session is not None:
-                _configure_session_action(shadow_session, runtime_action)
-                shadow_output = await asyncio.to_thread(shadow_session.infer)
-                shadow_raw_pose = shadow_output.detach()
-                shadow_translation = shadow_session.support_translation(shadow_output.detach())
-                shadow_root = (UNITY_SMPL_BASIS @ shadow_translation).astype(np.float32)
-                shadow_raw_quats = batch_smpl_matrix_to_unity_quat_xyzw(shadow_output.detach().numpy())
-                shadow_output, _, shadow_deadbug = postprocess_output(
-                    shadow_output, calibrator, model_lag_frames(shadow_model_id), resolved.labels,
-                    arm_prior_enabled, shadow_model_id, shadow_leg_chain,
-                    dt=args.infer_every / 60.0,
-                    action_id=None if args.v7_raw else output_action)
-                if output_action == "lyingcat":
-                    # Keep the comparison pane on the same constrained support frame.
-                    shadow_translation = shadow_session.support_translation(shadow_output.detach())
-                    shadow_root = (UNITY_SMPL_BASIS @ shadow_translation).astype(np.float32)
-                if output_action == "hipthrust" and not args.v7_raw:
-                    # Keep the comparison pane on the final bridge support frame.
-                    shadow_translation = support_translation_for_action(
-                        shadow_session, shadow_raw_pose, shadow_output.detach(), output_action)
-                    shadow_root = (UNITY_SMPL_BASIS @ shadow_translation).astype(np.float32)
-                if output_action == "deadbug" and not args.v7_raw:
-                    shadow_root = grounded_root_translation(
-                        shadow_root, shadow_deadbug.get("deadbugFloor", {}))
-                if output_action in CONTACT_REGIONS and output_action != "deadbug" and not args.v7_raw:
-                    shadow_root = shadow_leg_chain.hold_floor.grounded_root(
-                        shadow_root, None if np.allclose(shadow_raw_pose.numpy(), np.eye(3)[None], atol=1e-5)
-                        else shadow_output.detach().numpy())
-                if output_action == "hipthrust" and shadow_leg_chain is not None and not args.v7_raw:
-                    # WHY: Browser comparison follows the same final shoulder contact as the phone pose.
-                    shadow_root = shadow_leg_chain.hold_floor.grounded_bridge_root(
-                        shadow_root, shadow_output.detach().numpy())
-                if output_action == "lyingcat" and shadow_leg_chain is not None and not args.v7_raw:
-                    # WHY: The comparison model has its own contact anchors and
-                    # needs the same world-root policy as the selected model.
-                    shadow_root = shadow_leg_chain.lyingcat.stabilize_root_translation(
-                        shadow_root, shadow_output.detach().numpy(), shadow_leg_chain.hold_floor)
-                if output_action == "birddog" and not args.v7_raw:
-                    shadow_root = grounded_birddog_root_translation(
-                        shadow_root, shadow_deadbug.get("birddog", {}))
-                comparison_models[shadow_model_id] = {
-                    "rawJoints": shadow_raw_quats.reshape(-1).tolist(),
-                    "joints": batch_smpl_matrix_to_unity_quat_xyzw(
-                        shadow_output.detach().numpy()).reshape(-1).tolist(),
-                    "rootTranslation": shadow_root.tolist(),
-                }
         inference_end_monotonic = time.perf_counter()
         tracker_rotations = np.stack([quat_xyzw_to_unity_quat_xyzw(q) for q in quats])
         contact = None     # the current baseline has no foot-contact head
@@ -1789,7 +1668,6 @@ async def main_async(args: argparse.Namespace) -> None:
             }
         await broadcaster.broadcast(
             pose_index, resolved.name, quats_out, contact, tracker_rotations, diagnostics,
-            comparison={"models": comparison_models} if comparison_models is not None else None,
             model_name=selected_model, raw_joints_xyzw=raw_output_quats,
             root_translation=root_translation,
         )

@@ -91,14 +91,17 @@ class LegChain:
         if action == "birddog" and start_pose == "quadruped":
             # WHY: the accepted hold, not a later movement frame, establishes all four supports.
             self.birddog.calibrate_quadruped_start_pose(hold_outputs)
-        elif hold_outputs is not None and start_pose in GROUND_START_POSES.get(action, ()):
-            # WHY: The accepted stationary pose fixes one world floor; each
-            # existing action contact solver still handles its own motion.
-            self.hold_floor.calibrate(action, hold_outputs, hold_roots)
-            if action == "hipthrust":
-                # WHY: Seed contacts from the accepted hold before a noisy
-                # first movement frame can define a false ankle anchor.
-                self.curlup.seed_bridge_ankles(hold_outputs, self.hold_floor)
+        elif start_pose in GROUND_START_POSES.get(action, ()):
+            # WHY: The accepted stationary pose fixes one world floor; when replaying
+            # without buffered hold outputs, arm grounding from the first post-rebase frame.
+            if hold_outputs is not None:
+                self.hold_floor.calibrate(action, hold_outputs, hold_roots)
+                if action == "hipthrust":
+                    # WHY: Seed contacts from the accepted hold before a noisy
+                    # first movement frame can define a false ankle anchor.
+                    self.curlup.seed_bridge_ankles(hold_outputs, self.hold_floor)
+            else:
+                self.hold_floor.arm_first_frame(action)
         if action == "deadbug" and start_pose == "tabletop":
             # WHY: The held tabletop pose identifies the thigh angle that a
             # five-sensor layout cannot infer from a horizontal shank alone.

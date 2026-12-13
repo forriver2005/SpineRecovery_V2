@@ -70,9 +70,10 @@ NECK_TUCK, HEAD_TUCK = 0.20, 0.10     # neck / head flexion as a fraction of the
 # WHY: the 709800 recording showed a visible mid-range curl but the old 10-45 degree gate
 # compressed it to a small signal; a 5-25 degree gate makes ordinary lifts readable while the
 # existing 35-degree cap still rejects a full curl as more than the calibrated maximum.
-FOREARM_CURL_DEG = (5.0, 25.0)    # forearm elevation above the start hold: curl starts .. full
-FOREARM_CURL_MAX_DEG = 35.0       # upper-trunk curl at full
+FOREARM_CURL_DEG = (12.0, 50.0)   # forearm elevation above the start hold: curl starts .. full
+FOREARM_CURL_MAX_DEG = 45.0       # upper-trunk curl at full
 FOREARM_BASELINE_OUTPUTS = 15     # outputs after a reset averaged as the start-hold baseline
+FLAT_BACK_PITCH_DEG = -4.5        # natural supine SMPL spine pitch so shoulders/head rest flat on the mat
 # Upper back on the mat: with the buttocks on the floor, the back surface behind spine2/spine3 and the
 # back of the head must not go below it.  Lowering from a curl the network put the shoulder blades 6-10 cm
 # under the floor (live 190303); a lowest-point grounding (Unity "人物贴地", the comparison videos) then
@@ -130,6 +131,7 @@ class CurlUpContact:
         self.contacts.reset(reason)
         self.previous_upper = {"left": None, "right": None}
         self.rest = {"pelvis": None}
+        self.initial_pelvis_rest = None
         self.forearm_baseline = []
         self.pelvis_heading = None
         self.ankle_anchors = None
@@ -141,6 +143,10 @@ class CurlUpContact:
             rest = value
         else:
             rest += (value - rest) * (1.0 - math.exp(-dt / CURL_REST_RISE_S))
+        if key == "pelvis":
+            if self.initial_pelvis_rest is None:
+                self.initial_pelvis_rest = value
+            rest = max(rest, self.initial_pelvis_rest - 1.0)
         self.rest[key] = rest
         return rest
 
@@ -168,7 +174,8 @@ class CurlUpContact:
             return 0.0
         spine3 = float(np.clip(max(CURL_GAIN * rise, forearm_curl), 0.0, CURL_MAX_DEG))
         spine1 = min(rise, spine3)
-        elevations = {3: spine1, 6: 0.5 * (spine1 + spine3), 9: spine3}
+        base_pitch = FLAT_BACK_PITCH_DEG * max(0.0, 1.0 - spine3 / 10.0)
+        elevations = {3: base_pitch + spine1, 6: base_pitch + 0.5 * (spine1 + spine3), 9: base_pitch + spine3}
         # Pelvis flat on the mat: spine axis level and no roll, only the heading kept.  The waist sensor read
         # a steady 20-23 deg roll lying on the back (live 205459, a strap angle on the curved lower back),
         # which put one shoulder 12 cm below the other and made the two arms solve differently.
@@ -185,7 +192,7 @@ class CurlUpContact:
         else:
             root = g[0]
         left = root[:, 0]
-        keep = {j: g[j].copy() for j in (1, 2, 16, 17, 18, 19)}   # thighs, upper arms, forearms (global)
+        keep = {j: g[j].copy() for j in (1, 2)}   # thighs stay grounded; arms ride naturally with the curled trunk
         target = {0: root}
         for j, degrees in elevations.items():
             target[j] = _axis_angle(left, math.radians(degrees)) @ root
@@ -204,7 +211,7 @@ class CurlUpContact:
             g2 = _globals(local)
         # The back of the upper trunk and of the head must not go below the mat (lowest-point grounding
         # would lift the buttocks and feet): curl a little more if needed.
-        if self._lowest_back(local, 0.0) < 0.0:
+        if self._lowest_back(local, 0.0) < -0.02:
             lo, hi = 0.0, CURL_MAX_DEG
             if self._lowest_back(local, hi) < 0.0:
                 lo = hi
@@ -250,47 +257,7 @@ class CurlUpContact:
         local, contact = self.contacts.apply(local, dt)
         contact["ankleAnchorErrorM"] = self._anchor_ankles(local, supine)
         contact["trunkCurlDeg"] = round(curl, 2)
-        g = _globals(local)
-        positions = self._positions(g)
-        offsets = self.contacts.offsets
-        arm_diag = {}
-        for side, collar, shoulder, elbow in (("left", 13, 16, 18), ("right", 14, 17, 19)):
-            current = g[shoulder]
-            behind_head = 0.0
-            wrist_target = None
-            if supine > 0.0:
-                current, wrist_target, behind_head = self._hand_behind_head(
-                    side, g, positions, shoulder, elbow, current, offsets, supine)
-            previous = self.previous_upper[side]
-            raw_delta = 0.0
-            applied_delta = 0.0
-            corrected = current
-            if previous is not None and supine > 0.0:
-                delta = current @ previous.T
-                raw_delta = _angle_deg(delta)
-                alpha = 1.0 - math.exp(-dt / ARM_TIME_CONSTANT_S)
-                if raw_delta > 1e-6:
-                    max_weight = math.radians(ARM_MAX_SPEED_DEG_S) * dt / math.radians(raw_delta)
-                    alpha = min(alpha, max_weight)
-                smoothed = _scaled(delta, float(np.clip(alpha, 0.0, 1.0))) @ previous
-                corrected = _scaled(smoothed @ current.T, supine) @ current
-                applied_delta = _angle_deg(corrected @ previous.T)
-                local[shoulder] = g[collar].T @ corrected
-                local[elbow] = corrected.T @ self._forearm_to(g, positions, collar, shoulder, elbow, corrected,
-                                                              wrist_target, behind_head)
-            elif behind_head > 0.0:
-                local[shoulder] = g[collar].T @ corrected
-                local[elbow] = corrected.T @ self._forearm_to(g, positions, collar, shoulder, elbow, corrected,
-                                                              wrist_target, behind_head)
-            if behind_head > 0.0:
-                # Hands clasped behind the head keep the wrist about straight; the network's 50+ deg wrist
-                # flexion put the fingers through the mat (live 190303).
-                for joint in (elbow + 2, elbow + 4):
-                    local[joint] = local[joint] @ _scaled(local[joint].T, behind_head)
-            self.previous_upper[side] = corrected.copy()
-            arm_diag[side] = {"rawDeltaDeg": round(raw_delta, 2),
-                              "appliedDeltaDeg": round(applied_delta, 2),
-                              "handBehindHead": round(behind_head, 3)}
+        arm_diag = {}
         if supine > 0.0:
             self._arms_above_mat(local, supine, arm_diag)
         contact["arms"] = arm_diag
@@ -306,18 +273,27 @@ class CurlUpContact:
         g = _globals(local)
         p = self._positions(g)
         legs = {"left": (1, 4, 7), "right": (2, 5, 8)}
+        offsets = self.contacts.offsets
         if self.ankle_anchors is None:
-            self.ankle_anchors = {
-                side: {"position": p[ankle].copy() + np.array([0.0, root_y or 0.0, 0.0]),
-                       "rotation": g[ankle].copy()}
-                for side, (_hip, _knee, ankle) in legs.items()
-            }
+            self.ankle_anchors = {}
+            for side, (hip, knee, ankle) in legs.items():
+                span0 = p[ankle] - p[hip]
+                axis0 = span0 / max(float(np.linalg.norm(span0)), 1e-9)
+                thigh0 = g[hip] @ offsets[knee]
+                bend0 = thigh0 - axis0 * float(np.dot(thigh0, axis0))
+                if np.linalg.norm(bend0) < 1e-6:
+                    bend0 = np.array([0.0, 1.0, 0.0]) - axis0 * float(axis0[1])
+                bend0 /= max(float(np.linalg.norm(bend0)), 1e-9)
+                self.ankle_anchors[side] = {
+                    "position": p[ankle].copy() + np.array([0.0, root_y or 0.0, 0.0]),
+                    "rotation": g[ankle].copy(),
+                    "bend": bend0,
+                }
             if ankle_world_y is not None:
                 # WHY: A bridge's first predicted foot height is unconstrained; plant the sole on the mat.
                 for side in legs:
                     self.ankle_anchors[side]["position"][1] = ankle_world_y[side]
         supine = 1.0 if self.ankle_anchors is not None else supine
-        offsets = self.contacts.offsets
         errors = []
         for side, (hip, knee, ankle) in legs.items():
             # WHY: a planted foot is a rigid contact, so its full ankle position is fixed.  The old
@@ -343,7 +319,13 @@ class CurlUpContact:
             axis = span / span_len
             along = (thigh_len ** 2 - shank_len ** 2 + distance ** 2) / (2.0 * distance)
             radius = math.sqrt(max(0.0, thigh_len ** 2 - along ** 2))
-            bend = thigh - axis * float(np.dot(thigh, axis))
+            # Keep the knee bend plane locked to the captured upward/sagittal direction
+            # so noisy thigh roll cannot flare the knees open and shut.
+            saved_bend = self.ankle_anchors[side].get("bend")
+            if saved_bend is not None:
+                bend = saved_bend - axis * float(np.dot(saved_bend, axis))
+            else:
+                bend = np.array([0.0, 1.0, 0.0]) - axis * float(axis[1])
             if np.linalg.norm(bend) < 1e-6:
                 bend = np.cross(axis, g[0][:, 0])
             if np.linalg.norm(bend) < 1e-6:

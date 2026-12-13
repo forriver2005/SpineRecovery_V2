@@ -86,7 +86,7 @@ SNAP_TIME_CONSTANT_S = 0.4
 MAX_DRIFT_DEG = 10.0
 MIN_SUPPORT_UPPER_ARM_DEG = 70.0  # keep the elbow within 20 degrees of vertical under the shoulder
 SUPPORT_UPPER_ARM_DEG = 80.0      # leave reach for the forearm to stay planted during a lift
-MAX_SPINE_BEND_DEG = 35.0
+MAX_SPINE_BEND_DEG = 50.0
 SPINE = (3, 6, 9)
 TOP_ARM_ABOVE_HIP_M = 0.08      # the top arm lies on the side of the hip, not through it
 GATE_ROLL = (0.55, 0.75)        # |pelvis left axis . up|: side lying above 0.75
@@ -345,13 +345,16 @@ class SideBridgeContact:
                 # down 0-3 deg, peaks 17-18 (000305) and 13.5-18.5 (011322).  The waist alone gives too
                 # little (11-15 deg; the trunk bends) and only bounds it to pull the thigh down on landing.
                 waist_lift = max(0.0, lift - self.drift)
-                amplitude = next((label for label in (top_label, support_label)
-                                  if label in rises and label in self.rest_rise), None)
-                if amplitude is not None:
-                    shank_lift = rises[amplitude] - self.rest_rise[amplitude]
-                    target = float(np.clip(shank_lift, 0.0, WAIST_BOUND_GAIN * waist_lift))
-                else:
-                    target = FALLBACK_GAIN * waist_lift
+                shank_lifts = [rises[label] - self.rest_rise[label]
+                               for label in (top_label, support_label)
+                               if label in rises and label in self.rest_rise]
+                amplitude = top_label if top_label in rises else (support_label if support_label in rises else None)
+                best_shank = max(shank_lifts, default=0.0)
+                # Use waist_lift as a guaranteed floor so a rolled/shifted top shank
+                # never cancels a real hip lift, while WAIST_BOUND_GAIN * waist_lift
+                # still pulls the hips cleanly back to 0 on landing.
+                raw_lift = max(best_shank, FALLBACK_GAIN * waist_lift)
+                target = float(np.clip(raw_lift, 0.0, WAIST_BOUND_GAIN * waist_lift))
                 # Pelvis (no sensor; the network leaves it tilted 5-10 deg after each landing, which kept
                 # the hip 6-7 cm off the mat on 000305): it turns with the thighs about the knee, so its
                 # head-axis elevation is the start hold's plus the thigh rise.  Spine1 keeps its global

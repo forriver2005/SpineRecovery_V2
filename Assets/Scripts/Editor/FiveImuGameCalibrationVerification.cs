@@ -118,6 +118,9 @@ public static class FiveImuGameCalibrationVerification
                 Feed();
                 if (EditorApplication.timeSinceStartup - at < 1) return;
                 Check((bool)SessionType.GetProperty("HasAppliedPose", Fields).GetValue(session), "Coach did not apply accepted pose");
+                var coachSource = (AvatarMotionSource)Get(session, "motionSource");
+                Check(coachSource != null && coachSource.GetAvailable() > 0 && coachSource.HasFreshFrame,
+                    "Coach did not forward the accepted model pose to scoring");
                 SceneManager.LoadScene("BridgeWave_StandardFollow"); at = EditorApplication.timeSinceStartup; stage = 12; return;
             }
             if (stage == 12)

@@ -94,8 +94,6 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         new Dictionary<TrackerWearLocation, int>();
     private readonly Dictionary<TrackerWearLocation, UnityWebRequest> inFlightRequests =
         new Dictionary<TrackerWearLocation, UnityWebRequest>();
-    private readonly HashSet<TrackerWearLocation> activeLocations =
-        new HashSet<TrackerWearLocation>();
     // Device status is independent of motor request success. Fresh VMC bones
     // alone may be synthesized by the solver after an IMU disconnects.
     private readonly HashSet<TrackerWearLocation> trackedLocations =
@@ -275,7 +273,7 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
 
     /// <summary>
     /// Advances haptic state for one guidance frame. Only confirmed body
-    /// regions are accepted; invalid or stale input cancels the active state.
+    /// regions with fresh input may start a pulse.
     /// </summary>
     public void Tick(
         bool guidancePhaseEnabled,
@@ -347,12 +345,10 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         bool guidanceInputIsFresh,
         bool coachIsPaused)
     {
-        bool canPulse = isActiveAndEnabled && !applicationPaused &&
-            !MobileCoachControls.IsPaused && enabledForDemo &&
-            guidancePhaseEnabled && guidanceInputIsFresh && !coachIsPaused;
-        if (!canPulse)
+        if (!isActiveAndEnabled || applicationPaused || MobileCoachControls.IsPaused ||
+            !enabledForDemo || !guidancePhaseEnabled || coachIsPaused)
         {
-            if (phaseWasEnabled || activeLocations.Count > 0)
+            if (phaseWasEnabled)
             {
                 StopAllHaptics();
             }
@@ -362,28 +358,13 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         }
 
         phaseWasEnabled = true;
-        return true;
+        // A pulse has a fixed duration. Losing the pose only blocks new pulses.
+        return guidanceInputIsFresh;
     }
 
     private void TickRequestedLocations(
         HashSet<TrackerWearLocation> requestedLocations)
     {
-
-        foreach (TrackerWearLocation location in requestedLocations)
-        {
-            activeLocations.Add(location);
-        }
-
-        foreach (TrackerWearLocation location in activeLocations)
-        {
-            if (!requestedLocations.Contains(location) &&
-                inFlightRequests.TryGetValue(location, out UnityWebRequest request))
-            {
-                request.Abort();
-                inFlightRequests.Remove(location);
-            }
-        }
-        activeLocations.RemoveWhere(location => !requestedLocations.Contains(location));
 
         if (requestedLocations.Count == 0)
         {
@@ -454,7 +435,6 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         }
 
         inFlightRequests.Clear();
-        activeLocations.Clear();
         phaseWasEnabled = false;
     }
 

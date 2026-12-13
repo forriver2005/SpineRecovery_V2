@@ -3,6 +3,7 @@ package com.metaspine.mobile;
 /** UI-thread sequence. The host cancels its callbacks and voice together on pause or retry. */
 final class CalibrationTiming {
     interface Host {
+        long nowMs();
         void speak(String clip, Runnable done);
         void later(int milliseconds, Runnable action);
         void hint(String text);
@@ -11,6 +12,7 @@ final class CalibrationTiming {
     }
 
     private final Host host;
+    private long returnAtMs;
     CalibrationTiming(Host host) { this.host = host; }
 
     void guide(String voice) {
@@ -31,24 +33,34 @@ final class CalibrationTiming {
         host.later(1000, () -> countdown(digit - 1));
     }
 
-    void captured(Runnable next) {
+    void captured(boolean finalAutoCapture, Runnable next) {
+        if (finalAutoCapture) {
+            next.run();
+            return;
+        }
         host.hint("已采集，请等待下一条语音");
         host.later(2000, next);
     }
 
     void preview(String voice, boolean autoReturn) {
+        if (autoReturn) {
+            returnAtMs = host.nowMs() + 5000;
+            host.speak("calibration_end", null);
+            resumeReturn();
+            return;
+        }
         host.hint("蓝色为左侧，橙色为右侧");
-        host.speak(voice, () -> {
-            if (autoReturn) host.speak("calibration_return", () -> returnIn(10));
-            else host.hint("检查动作后，请确认完成");
-        });
+        host.speak(voice, () -> host.hint("检查动作后，请确认完成"));
     }
 
-    private void returnIn(int seconds) {
-        if (seconds == 0) host.confirm();
-        else {
-            host.hint("检查动作　" + seconds + " 秒后自动返回");
-            host.later(1000, () -> returnIn(seconds - 1));
+    void resumeReturn() {
+        long remaining = returnAtMs - host.nowMs();
+        if (remaining <= 0) {
+            host.confirm();
+            return;
         }
+        long seconds = (remaining + 999) / 1000;
+        host.hint(seconds + " 秒后自动返回首页");
+        host.later((int) (remaining - (seconds - 1) * 1000), this::resumeReturn);
     }
 }

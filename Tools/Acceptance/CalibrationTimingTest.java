@@ -24,11 +24,15 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         if (!passed) throw new AssertionError("Unexpected calibration timing");
     }
 
+    public long nowMs() { return now; }
+
     public void speak(String clip, Runnable done) {
         speech.add(clip);
         int length = duration(clip);
         check(length > 100);
-        if (done == null) {
+        if (clip.equals("calibration_end")) {
+            check(done == null && length < 5000);
+        } else if (done == null) {
             check(length < 1000);
             if (!clip.endsWith("3")) check(now - lastDigit == 1000);
             lastDigit = now;
@@ -40,12 +44,9 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         pending = () -> { now += ms; next.run(); };
     }
 
-    private int returnHints;
+    private final List<String> hints = new ArrayList<>();
     public void hint(String text) {
-        if (text.endsWith("秒后自动返回")) {
-            check(text.equals("检查动作　" + (10 - returnHints) + " 秒后自动返回"));
-            returnHints++;
-        }
+        hints.add(text);
     }
     public void sample() { check(now - lastDigit == 1000); samples++; }
     public void confirm() { returns++; }
@@ -59,6 +60,7 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
     private void drain() { while (pending != null) tick(); }
 
     private void run(String mode, int steps) {
+        String verify = mode + "_verify";
         for (int i = 0; i < steps; i++) {
             int start = now;
             speech.clear();
@@ -75,20 +77,43 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
             check(samples == i + 1);
             check(now - promptEnd == 4000);
             int captured = now;
-            timing.captured(() -> check(now - captured == 2000));
-            drain();
+            if (i < steps - 1) {
+                timing.captured(false, () -> check(now - captured == 2000));
+                drain();
+            } else {
+                speech.clear();
+                hints.clear();
+                timing.captured(true, () -> timing.preview(verify, true));
+                for (int seconds = 5; seconds > 0; seconds--) {
+                    check(returns == 0 && now - captured == (5 - seconds) * 1000);
+                    check(hints.get(5 - seconds).equals(seconds + " 秒后自动返回首页"));
+                    tick();
+                }
+                check(returns == 1 && now - captured == 5000 && pending == null);
+                check(speech.equals(List.of("calibration_end")) && hints.size() == 5);
+            }
             System.out.println(name + " sampled at " + captured + " ms");
         }
+        System.out.println(mode + " PASS, automatic return 5000 ms after final capture");
+        // Resuming does not restart the timer or repeat the completion voice.
+        speech.clear();
         int start = now;
-        String verify = mode + "_verify";
         timing.preview(verify, true);
+        pending = null;
+        now += 2350;
+        timing.resumeReturn();
         drain();
-        check(returns == 1 && returnHints == 10);
-        check(now - start == duration(verify) + duration("calibration_return") + 10000);
-        System.out.println(mode + " PASS, automatic return at " + now + " ms");
-        timing.preview(verify, false);
+        check(now - start == 5000 && returns == 2 && speech.equals(List.of("calibration_end")));
+        timing.preview(verify, true);
+        pending = null;
+        now += 6000;
+        timing.resumeReturn();
+        check(returns == 3 && pending == null);
+        // Between prescription items the preview still requires explicit confirmation.
+        speech.clear();
+        timing.captured(false, () -> timing.preview(verify, false));
         drain();
-        check(returns == 1 && returnHints == 10);
+        check(returns == 3 && speech.equals(List.of(verify)));
         for (int ticks : new int[]{1, 3}) { // Pause during silence or after the second digit.
             timing.guide(mode + "_a");
             for (int i = 0; i < ticks; i++) tick();

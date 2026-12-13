@@ -81,13 +81,29 @@ namespace SpineRecovery.App
 
         private static void VerifyAdmin(AppBootstrap app)
         {
+            var login = (GameObject)Call(shell, "CreateLoginPanel", canvas.transform);
+            Render(login, "login");
+            Check(Button(login, "登录").interactable && !Texts(login).Any(t => t.text.Contains("扫码")),
+                "Login is accessible without a public scanner");
+            login.SetActive(false);
+            var tracking = (GameObject)Call(shell, "CreateTrackingCalibrationPanel", canvas.transform);
+            Render(tracking, "tracking");
+            Check(Button(tracking, "站姿校准").interactable && Button(tracking, "卧姿校准").interactable &&
+                !Texts(tracking).Any(t => t.text.Contains("重新匹配")), "Patients can calibrate but cannot rematch");
+            tracking.SetActive(false);
             var repo = new JsonAdminConfigRepository();
             var config = (AdminTrainingConfiguration)typeof(JsonAdminConfigRepository)
                 .GetMethod("DefaultConfiguration", Private).Invoke(null, null);
             Set(repo, "configurations", new List<AdminTrainingConfiguration> { config });
             SetAuto(typeof(AppBootstrap), app, "AdminConfigs", repo);
             var panel = (GameObject)Call(shell, "CreateAdminPanel", canvas.transform);
-            Check(panel.GetComponentsInChildren<Button>().Length == 2, "Default admin only offers binding and logout");
+            Check(!Texts(panel).Any(t => t.text.Contains("扫码")), "Scanner is absent for patient sessions");
+            state.SetSession(new UserSession { accountId = "admin", role = UserRole.Administrator });
+            Call(shell, "RefreshAdminSummary");
+            Check(Button(panel, "扫码绑定 / 更换医生端").interactable && Button(panel, "管理 IMU 绑定").interactable,
+                "Admin can manage workstation and sensors");
+            Check(Button(panel, "退出登录").interactable && panel.GetComponentsInChildren<Button>().Length == 3 &&
+                !Texts(panel).Any(t => t.text.Contains("已发布训练方案")), "Admin dashboard omits training plan management");
             Render(panel, "admin");
             Render(panel, "admin-small", 320, 568);
             config.trackerBindingsLocked = true;

@@ -27,7 +27,6 @@ namespace SpineRecovery.App
         private Text loginMessage;
         private Text homeMessage;
         private Text trackingMessage;
-        private Text adminMessage;
         private Text adminImuBindingMessage;
         private Text historyMessage;
         private Text activationMessage;
@@ -290,6 +289,7 @@ namespace SpineRecovery.App
             {
                 nativeBusy = false;
                 loginGeneration++;
+                if (passwordInput != null) passwordInput.text = "";
                 NativeMobileService.Call("logout");
                 if (loginMessage != null) loginMessage.text = NativeMobileService.SessionMessage ?? "";
             }
@@ -433,6 +433,18 @@ namespace SpineRecovery.App
             bootstrap.Router.Navigate(destination);
         }
 
+        private void FinishTrackingCalibration(bool confirmed)
+        {
+            if (bootstrap.State.Route != AppRoute.TrackingCalibration) return;
+            if (!confirmed)
+            {
+                ShowTrackingStatus();
+                return;
+            }
+            RecordTrackingCalibration();
+            bootstrap.Router.Navigate(AppRoute.Home);
+        }
+
         private void OpenDisplayConnection()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -467,19 +479,12 @@ namespace SpineRecovery.App
             if (standingCalibrationOpen)
             {
                 standingCalibrationOpen = false;
-                if (bootstrap.State.Route == AppRoute.TrackingCalibration)
-                {
-                    if (EmbeddedSlimeVrBridge.ConsumeStandingConfirmation() && EmbeddedSlimeVrBridge.HasValidStandingCalibration())
-                    {
-                        RecordTrackingCalibration();
-                        ReturnFromTrackingCalibration();
-                    }
-                    else ShowTrackingStatus();
-                }
+                FinishTrackingCalibration(EmbeddedSlimeVrBridge.ConsumeStandingConfirmation() &&
+                    EmbeddedSlimeVrBridge.HasValidStandingCalibration());
             }
             if (adminImuBindingContent != null && adminImuBindingContent.gameObject.activeInHierarchy) RefreshAdminImuBindingPage();
             RefreshTrainingPreparationStatus();
-            if (!NativeMobileService.Available || bootstrap?.State?.Session == null) return;
+            if (!NativeMobileService.Available || bootstrap?.State?.Session == null || bootstrap.State.Session.IsAdministrator) return;
             var user = bootstrap.Users.Load(bootstrap.State.Session.accountId);
             JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(user), bootstrap.State.Session);
             RefreshHomeSummary();
@@ -988,7 +993,8 @@ namespace SpineRecovery.App
         {
             RectTransform root = QuestionnaireUi.CreateScreen(parent, "TrackingCalibrationPanel", null, out GameObject panel);
             QuestionnaireUi.Header(root, "追踪器校准", ReturnFromTrackingCalibration);
-            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, 152f, 522f);
+            const float footerHeight = 92f;
+            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, footerHeight, 522f);
             RectTransform state = QuestionnaireUi.Card(content, 20f, 18f, 350f, 88f);
             trackingStatusTitle = QuestionnaireUi.Label(state, "当前追踪器未校准", 19, QuestionnaireUi.Ink,
                 TextAnchor.MiddleLeft, FontStyle.Bold, 18f, 12f, 314f, 30f);
@@ -1016,12 +1022,10 @@ namespace SpineRecovery.App
             QuestionnaireUi.Label(content, "请连接并佩戴好五个传感器。选择校准方式后，跟随语音摆好姿势，倒计时结束自动采集。", 14,
                 QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 440f, 342f, 66f);
 
-            RectTransform footer = QuestionnaireUi.Footer(root, 152f);
-            QuestionnaireUi.PillButton(footer, "重新匹配传感器", 20f, 12f, 350f, 44f, false,
-                RematchTrackers);
-            QuestionnaireUi.PillButton(footer, "卧姿校准", 20f, 72f, 169f, 52f, true,
+            RectTransform footer = QuestionnaireUi.Footer(root, footerHeight);
+            QuestionnaireUi.PillButton(footer, "卧姿校准", 20f, 12f, 169f, 52f, true,
                 OpenEmbeddedSlimeVrQuickCalibration);
-            QuestionnaireUi.PillButton(footer, "站姿校准", 201f, 72f, 169f, 52f, true,
+            QuestionnaireUi.PillButton(footer, "站姿校准", 201f, 12f, 169f, 52f, true,
                 OpenStandingCalibration);
             return panel;
         }
@@ -1113,25 +1117,7 @@ namespace SpineRecovery.App
                 }
                 else ActionCalibrationMessage = "校准已取消，可重新校准或直接继续下一动作";
             }
-            else if (bootstrap.State.Route == AppRoute.TrackingCalibration)
-            {
-                if (confirmed)
-                {
-                    RecordTrackingCalibration();
-                    ReturnFromTrackingCalibration();
-                }
-                else ShowTrackingStatus();
-            }
-        }
-
-        private void RematchTrackers()
-        {
-            if (!(bootstrap.AdminConfigs is JsonAdminConfigRepository repository)) return;
-            repository.ClearTrackerBindings();
-            RefreshTrainingPreparationStatus();
-            bool opened = EmbeddedSlimeVrBridge.TryOpenFullInterface(out string error);
-            trackingStatusTitle.text = opened ? "传感器匹配已打开" : "无法打开传感器匹配";
-            trackingMessage.text = opened ? "连接并分配部位后返回快速校准" : error;
+            else FinishTrackingCalibration(confirmed);
         }
 
         private void RecordTrackingCalibration()
@@ -1162,6 +1148,7 @@ namespace SpineRecovery.App
                     return;
                 }
             }
+            if (!PatientWorkstationReady()) return;
             if (NativeMobileService.Available)
             {
                 nativeBusy = true;

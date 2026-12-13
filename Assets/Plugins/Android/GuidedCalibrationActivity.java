@@ -103,6 +103,7 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         active = true;
         opened = SystemClock.elapsedRealtime();
         poll();
+        if (state == State.PREVIEW && autoReturn) timing.resumeReturn();
     }
 
     @Override protected void onPause() {
@@ -110,8 +111,11 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         stopAll();
         if (!closed) {
             if (state == State.GUIDE) pauseGuide();
-            else if (state == State.PREVIEW || state == State.CHECKING) holdPreview();
-            else if (state == State.SAMPLING || state == State.REST)
+            else if (state == State.PREVIEW || state == State.CHECKING) {
+                state = State.PREVIEW;
+                if (!autoReturn) hint("检查动作后，请确认完成");
+                controls();
+            } else if (state == State.SAMPLING || state == State.REST)
                 fail("校准已中断，请重新校准。", null);
         }
         super.onPause();
@@ -157,14 +161,25 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
                 if (done != null) done.run();
             });
             player.setOnErrorListener((p, what, extra) -> {
-                if (p == player && state != State.ERROR) fail("语音播放失败，请重新校准。", null);
+                if (p == player) onVoiceError(null);
                 return true;
             });
             player.start();
         } catch (RuntimeException e) {
-            if (state != State.ERROR) fail("语音播放失败，请重新校准。", e);
+            onVoiceError(e);
         }
     }
+
+    private void onVoiceError(RuntimeException error) {
+        // A missing completion prompt must not invalidate a successful capture or cancel its timer.
+        if (state == State.PREVIEW && autoReturn) {
+            Log.w(TAG, "校准结束语音播放失败", error);
+        } else if (state != State.ERROR) {
+            fail("语音播放失败，请重新校准。", error);
+        }
+    }
+
+    @Override public long nowMs() { return SystemClock.elapsedRealtime(); }
 
     @Override public void later(int ms, Runnable action) {
         if (active && !closed && state != State.ERROR) timer.postDelayed(action, ms);
@@ -256,8 +271,8 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         Step step = steps[index];
         boolean preview = index == steps.length - 1;
         state = preview ? State.PREVIEW : State.GUIDE;
-        heading.setText(step.title);
-        guide.setText(step.guide);
+        heading.setText(preview && autoReturn ? "校准完成" : step.title);
+        guide.setText(preview && autoReturn ? "蓝色为左侧，橙色为右侧" : step.guide);
         diagram.pose(step.pose, preview);
         controls();
         if (preview) timing.preview(step.voice, autoReturn);
@@ -275,7 +290,7 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
             capture(server, step);
             return () -> {
                 state = State.REST;
-                timing.captured(() -> { index++; showStep(); });
+                timing.captured(autoReturn && step == steps.length - 2, () -> { index++; showStep(); });
             };
         });
     }
@@ -304,14 +319,6 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         controls();
     }
 
-    private void holdPreview() {
-        stopTiming();
-        autoReturn = false;
-        state = State.PREVIEW;
-        hint("检查动作后，请确认完成");
-        controls();
-    }
-
     private void primaryAction() {
         if (state == State.GUIDE) pauseGuide();
         else if (state == State.PAUSED) showStep();
@@ -319,8 +326,7 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
     }
 
     private void replayGuide() {
-        if (state == State.PREVIEW && autoReturn) holdPreview();
-        else if (state == State.GUIDE || state == State.PREVIEW) showStep();
+        if (state == State.GUIDE || (state == State.PREVIEW && !autoReturn)) showStep();
     }
 
     private void controls() {
@@ -329,11 +335,10 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         primary.setEnabled(preview || guiding || state == State.PAUSED);
         primary.setVisibility(state == State.ERROR ? View.GONE : View.VISIBLE);
         primary.setAlpha(primary.isEnabled() ? 1f : .55f);
-        primary.setText(preview ? "确认完成" : guiding ? "暂停校准" : state == State.PAUSED ? "继续校准"
+        primary.setText(preview ? (autoReturn ? "立即返回首页" : "确认完成") : guiding ? "暂停校准" : state == State.PAUSED ? "继续校准"
             : state == State.WAIT ? "等待连接" : state == State.CHECKING ? "正在确认" : "自动采集中");
         retry.setVisibility(preview || state == State.ERROR ? View.VISIBLE : View.GONE);
-        replay.setVisibility(preview || guiding ? View.VISIBLE : View.GONE);
-        replay.setText(preview && autoReturn ? "留在预览" : "重听语音");
+        replay.setVisibility((preview && !autoReturn) || guiding ? View.VISIBLE : View.GONE);
         viewMode.setVisibility(preview ? View.VISIBLE : View.GONE);
         updateViewMode();
     }

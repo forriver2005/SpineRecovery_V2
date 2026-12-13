@@ -33,7 +33,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     [Serializable] internal class Frame
     {
         public int frame;
-        public float[] joints, rootTranslation, trackerRotations;
+        public float[] joints, rawJoints, rootTranslation, trackerRotations;
         public string controlMessage, layout;
         public string calibrationSyncJson;
         public ActionState actionState;
@@ -55,6 +55,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     }
 
     private readonly Quaternion[] localRotations = new Quaternion[JointCount];
+    private readonly Dictionary<HumanBodyBones, Vector3> birdDogPose = new Dictionary<HumanBodyBones, Vector3>();
     private readonly List<HumanBodyBones> mappedBones = new List<HumanBodyBones>();
     private ExternalReceiver receiver;
     private AvatarMotionSource motionSource;
@@ -116,6 +117,9 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     internal static bool DrivesAnimator(Animator target) => target != null && instance != null &&
         instance.applyingPose && instance.animator == target;
+
+    internal static Dictionary<HumanBodyBones, Vector3> BirdDogCoachPose(Animator target) =>
+        DrivesAnimator(target) && instance.birdDogPose.Count > 0 ? instance.birdDogPose : null;
 
     internal static bool IsReady(Scene scene) => !UsesModel(scene) ||
         (instance != null && instance.trainingScene == scene && instance.HasAppliedPose);
@@ -310,17 +314,23 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
             frame.frame <= newestFrame || frame.joints?.Length != JointCount * 4 ||
             frame.rootTranslation?.Length != 3) return;
 
-        for (int i = 0; i < frame.joints.Length; i += 4)
-        {
-            var rotation = new Quaternion(frame.joints[i], frame.joints[i + 1], frame.joints[i + 2], frame.joints[i + 3]);
-            float length = Quaternion.Dot(rotation, rotation);
-            if (!IsFinite(length) || length < 0.000001f) return;
-        }
+        if (!ValidRotations(frame.joints)) return;
         if (Array.Exists(frame.rootTranslation, value => !IsFinite(value))) return;
         newestFrame = frame.frame;
         FiveImuCalibrationSync.Observe(frame);
         pending = frame;
         pendingAt = Time.realtimeSinceStartup;
+    }
+
+    private static bool ValidRotations(float[] joints)
+    {
+        for (int i = 0; i < joints.Length; i += 4)
+        {
+            var rotation = new Quaternion(joints[i], joints[i + 1], joints[i + 2], joints[i + 3]);
+            float length = Quaternion.Dot(rotation, rotation);
+            if (!IsFinite(length) || length < 0.000001f) return false;
+        }
+        return true;
     }
 
     private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
@@ -333,15 +343,28 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         pending = null;
         float time = Time.realtimeSinceStartup;
         if (time - pendingAt > FreshSeconds) return;
+        var translation = new Vector3(frame.rootTranslation[0], frame.rootTranslation[1], frame.rootTranslation[2]);
+        birdDogPose.Clear();
+        if (action == "birddog" && TrainingActionCatalog.ForCoach(trainingScene.name) != null &&
+            frame.rawJoints?.Length == JointCount * 4 && ValidRotations(frame.rawJoints))
+        {
+            // Sample on the same rig before the floor solver moves the support limbs.
+            ApplyPose(frame.rawJoints, translation);
+            AnatomicalMotionScoringEngine.CaptureRawPose(animator, birdDogPose);
+        }
+        ApplyPose(frame.joints, translation);
+        receiver.ReportDirectModelFrame(time, mappedBones);
+    }
+
+    private void ApplyPose(float[] joints, Vector3 translation)
+    {
         for (int i = 0; i < JointCount; i++)
         {
             int offset = i * 4;
-            localRotations[i] = new Quaternion(frame.joints[offset], frame.joints[offset + 1],
-                frame.joints[offset + 2], frame.joints[offset + 3]);
+            localRotations[i] = new Quaternion(joints[offset], joints[offset + 1],
+                joints[offset + 2], joints[offset + 3]);
         }
-        skinTransfer.Apply(localRotations, new Vector3(frame.rootTranslation[0],
-            frame.rootTranslation[1], frame.rootTranslation[2]));
-        receiver.ReportDirectModelFrame(time, mappedBones);
+        skinTransfer.Apply(localRotations, translation);
     }
 
     private void BeginPoseApplication()
@@ -358,6 +381,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     {
         if (!applyingPose) return;
         applyingPose = false;
+        birdDogPose.Clear();
         skinTransfer.RestoreRoot();
         if (animator != null) animator.enabled = animatorWasEnabled;
         if (receiver != null) receiver.SetDirectModelInput(false);

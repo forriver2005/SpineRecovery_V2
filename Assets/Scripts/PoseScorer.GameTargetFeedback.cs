@@ -104,7 +104,8 @@ internal sealed class CoachTargetCriterion
         if (part == BodyPart.Torso || !Floor(user, out float front, out float tilt) ||
             Mathf.Abs(tilt) >= .7f || Mathf.Abs(front) <= .35f || front * r.front <= 0) return false;
         Bones(part, out var primary, out var secondary);
-        var actual = capture.CaptureRawPose(user);
+        var actual = action == "bird_dog" ? FiveImuVmcSession.BirdDogCoachPose(user) : null;
+        actual ??= capture.CaptureRawPose(user);
         if (!actual.TryGetValue(primary, out var direction) || !r.rest.TryGetValue(primary, out var rest) ||
             !r.target.TryGetValue(primary, out var target)) return false;
         Vector3 excursion = target - rest;

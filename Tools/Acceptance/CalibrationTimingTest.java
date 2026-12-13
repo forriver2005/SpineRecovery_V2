@@ -58,17 +58,22 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
 
     private void drain() { while (pending != null) tick(); }
 
-    private void run(String mode, int... seconds) {
-        for (int i = 0; i < seconds.length; i++) {
+    private void run(String mode, int steps) {
+        for (int i = 0; i < steps; i++) {
             int start = now;
             speech.clear();
             String name = mode + "_" + (char)('a' + i);
-            timing.guide(name, seconds[i]);
-            check(samples == i && speech.size() == 1);
+            timing.guide(name);
+            tick(); // Prompt playback completed.
+            check(now == start + duration(name) && speech.equals(List.of(name)));
+            int promptEnd = now;
+            tick();
+            check(now - promptEnd == 1000 && speech.equals(List.of(name, "calibration_3")));
+            check(samples == i);
             drain();
-            check(speech.equals(List.of(name, "calibration_hold", "calibration_3", "calibration_2", "calibration_1")));
+            check(speech.equals(List.of(name, "calibration_3", "calibration_2", "calibration_1")));
             check(samples == i + 1);
-            check(now - start == duration(name) + seconds[i]*1000 + duration("calibration_hold") + 3000);
+            check(now - promptEnd == 4000);
             int captured = now;
             timing.captured(() -> check(now - captured == 2000));
             drain();
@@ -84,16 +89,18 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         timing.preview(verify, false);
         drain();
         check(returns == 1 && returnHints == 10);
-        timing.guide(mode + "_a", seconds[0]);
-        while (!speech.get(speech.size()-1).equals("calibration_2")) tick();
-        pending = null; // Host removes the timer when paused.
-        drain();
-        check(samples == seconds.length);
+        for (int ticks : new int[]{1, 3}) { // Pause during silence or after the second digit.
+            timing.guide(mode + "_a");
+            for (int i = 0; i < ticks; i++) tick();
+            pending = null; // Host removes the timer when paused.
+            drain();
+            check(samples == steps);
+        }
     }
 
     public static void main(String[] args) {
-        new CalibrationTimingTest().run("supine", 3, 6, 3);
-        new CalibrationTimingTest().run("standing", 3, 6);
+        new CalibrationTimingTest().run("supine", 3);
+        new CalibrationTimingTest().run("standing", 2);
         check(duration("calibration_wait") > 0 && duration("calibration_failed") > 0);
     }
 }

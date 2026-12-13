@@ -42,10 +42,10 @@ public final class SupineCalibrationActivity extends GuidedCalibrationActivity {
 
     @Override Step[] instructions() {
         return new Step[] {
-            new Step("第一步　自然仰卧", A, "A", "supine_a", 3),
-            new Step("第二步　仰卧屈膝举臂", B, "B", "supine_b", 6),
-            new Step("第三步　坐直校准腰部", C, "C", "supine_c", 3),
-            new Step("检查动作", VERIFY, "A", "supine_verify", 0)
+            new Step("第一步　自然仰卧", A, "A", "supine_a"),
+            new Step("第二步　仰卧屈膝举臂", B, "B", "supine_b"),
+            new Step("第三步　坐直校准腰部", C, "C", "supine_c"),
+            new Step("检查动作", VERIFY, "A", "supine_verify")
         };
     }
 

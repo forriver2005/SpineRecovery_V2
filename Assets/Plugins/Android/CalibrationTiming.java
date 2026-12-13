@@ -13,19 +13,12 @@ final class CalibrationTiming {
     private final Host host;
     CalibrationTiming(Host host) { this.host = host; }
 
-    void guide(String voice, int seconds) {
+    void guide(String voice) {
         host.hint("跟随语音摆好姿势，稍后会自动倒计时");
-        host.speak(voice, () -> prepare(seconds));
-    }
-
-    private void prepare(int seconds) {
-        if (seconds == 0) {
+        host.speak(voice, () -> {
             host.hint("保持不动，即将采集");
-            host.speak("calibration_hold", () -> countdown(3));
-            return;
-        }
-        host.hint("调整姿势　还剩 " + seconds + " 秒");
-        host.later(1000, () -> prepare(seconds - 1));
+            host.later(1000, () -> countdown(3));
+        });
     }
 
     private void countdown(int digit) {

@@ -34,13 +34,11 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
 
     static final class Step {
         final String title, guide, pose, voice;
-        final int seconds;
-        Step(String title, String guide, String pose, String voice, int seconds) {
+        Step(String title, String guide, String pose, String voice) {
             this.title = title;
             this.guide = guide;
             this.pose = pose;
             this.voice = voice;
-            this.seconds = seconds;
         }
     }
 
@@ -263,7 +261,7 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         diagram.pose(step.pose, preview);
         controls();
         if (preview) timing.preview(step.voice, autoReturn);
-        else timing.guide(step.voice, step.seconds);
+        else timing.guide(step.voice);
     }
 
     @Override public void sample() {

@@ -24,11 +24,11 @@ public final class StandingCalibrationActivity extends GuidedCalibrationActivity
     @Override Step[] instructions() {
         return new Step[] {
             new Step("第一步　自然站立", "面向前方，自然站直。双脚平行，与肩同宽。双臂自然垂在身体两侧，掌心朝向身体。",
-                "STAND", "standing_a", 3),
+                "STAND", "standing_a"),
             new Step("第二步　屈膝直臂前伸", "请脚不要动，慢慢屈膝下蹲，上身向前倾。双臂伸直，向正前方平举。保持这个姿势。",
-                "SKI", "standing_b", 6),
+                "SKI", "standing_b"),
             new Step("检查动作", "请慢慢站直，试着抬手、屈膝，检查画面里的动作是否一致。",
-                "STAND", "standing_verify", 0)
+                "STAND", "standing_verify")
         };
     }
 

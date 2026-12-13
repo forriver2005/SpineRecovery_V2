@@ -28,7 +28,6 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
     private HumanPoseHandler visualPose;
     private HumanPose pose;
     private float scaleRatio;
-    private AnimatorCullingMode originalCulling;
 
     internal static Animator VisibleAnimator(Animator sourceAnimator)
     {
@@ -41,13 +40,15 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
         source = animator;
         sourceMeshes = source.GetComponentsInChildren<SkinnedMeshRenderer>(true)
             .Where(mesh => !mesh.forceRenderingOff).ToArray();
+        // Keep the pose driver running but hidden even during the first async load.
+        foreach (var mesh in sourceMeshes) mesh.forceRenderingOff = true;
+        source.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         sourceSupport = SupportBones.Select(source.GetBoneTransform).ToArray();
         sourceTorso = source.GetBoneTransform(HumanBodyBones.UpperChest) ?? sourceSupport[2];
     }
 
     internal void SetModel(GameObject prefab)
     {
-        bool wasReplacing = visual != null;
         if (visual != null)
         {
             visual.gameObject.SetActive(false);
@@ -57,14 +58,6 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
             visual = null;
             visualPose = null;
         }
-        foreach (var mesh in sourceMeshes) mesh.forceRenderingOff = prefab != null;
-        if (prefab == null)
-        {
-            if (wasReplacing) source.cullingMode = originalCulling;
-            return;
-        }
-        if (!wasReplacing) originalCulling = source.cullingMode;
-        source.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
         // Keep this a sibling so score, replay, camera framing and label queries on
         // the original rig keep finding the same bones and renderers.

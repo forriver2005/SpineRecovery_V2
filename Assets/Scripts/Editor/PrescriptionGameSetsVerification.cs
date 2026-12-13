@@ -141,8 +141,6 @@ public static class PrescriptionGameSetsVerification
                 ConfigureModel();readyAt=EditorApplication.timeSinceStartup;stage=3;Log("PASS disconnect blocked start; recalibrated model resumed");
             }
             Feed();
-            if(EditorApplication.timeSinceStartup-at>.5)
-                foreach(var p in UnityEngine.Object.FindObjectsOfType<CoachCalibrationPanel>())UnityEngine.Object.DestroyImmediate(p);
             if(!lossTested&&game.CanStartTraining)
             {lossTested=true;at=EditorApplication.timeSinceStartup;stage=2;return;}
             if(stage==2)return;

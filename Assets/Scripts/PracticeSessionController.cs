@@ -659,11 +659,6 @@ public class PracticeSessionController : MonoBehaviour
             return;
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-        if (PlayerPrefs.GetInt("FiveImuCoachCalibrationDebug") != 0 &&
-            FiveImuVmcSession.RequireCalibration(this, StartPracticeDirectly)) return;
-#endif
-
         DestroyOrientationSelection();
 
         if (motionRecorder == null || coachActionController == null)

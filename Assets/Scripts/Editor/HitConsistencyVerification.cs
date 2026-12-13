@@ -115,7 +115,6 @@ public static class HitConsistencyVerification
                 Set(entry,"usesFiveImu",false);
                 foreach(var r in UnityEngine.Object.FindObjectsOfType<EVMC4U.ExternalReceiver>())r.enabled=false;
                 foreach(var r in UnityEngine.Object.FindObjectsOfType<VmcGameModeSourceBridge>())r.enabled=false;
-                foreach(var p in UnityEngine.Object.FindObjectsOfType<CoachCalibrationPanel>())UnityEngine.Object.DestroyImmediate(p);
                 adapter=UnityEngine.Object.FindObjectOfType<RhythmHitHapticAdapter>();adapter.enabled=false;
                 var haptics=(CoachHapticFeedbackController)Get(adapter,"hapticController");haptics.enabled=false;
                 entry.scorer.StopAllCoroutines();Set(entry.scorer,"calibrated",true);

@@ -23,7 +23,7 @@ public sealed class CrunchPreparationCalibration
             Ready = FiveImuVmcSession.IsReady(patient.gameObject.scene);
             Running = !Ready;
             stable = Ready ? StableSeconds : 0f;
-            Status = Ready ? "5IMU 校准完成，可以开始训练" : "请完成 5IMU 校准并等待姿态数据";
+            Status = Ready ? "准备完成，可以开始训练" : "请完成准备并等待姿态数据";
             return;
         }
         if(source==null)foreach(var candidate in Object.FindObjectsOfType<AvatarMotionSource>())if(candidate.Model==patient.gameObject){source=candidate;break;}

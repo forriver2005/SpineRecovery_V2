@@ -56,11 +56,6 @@ public static class FiveImuGameCalibrationVerification
     static object Call(object owner, string name, params object[] args) => owner.GetType().GetMethod(name, Fields).Invoke(owner, args);
     static void Check(bool value, string message) { checks++; if (!value) throw new Exception(message); }
     static void Log(string value) { File.AppendAllText(Report, value + "\n"); Debug.Log(value); }
-    static void RemovePanel()
-    {
-        foreach (var panel in UnityEngine.Object.FindObjectsOfType<CoachCalibrationPanel>())
-            UnityEngine.Object.DestroyImmediate(panel);
-    }
     static void Admit(float rootAngle = 0)
     {
         Call(session, "StopReceiving", false);
@@ -93,7 +88,6 @@ public static class FiveImuGameCalibrationVerification
     {
         session = SessionType.GetField("instance", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
         if (session == null || !(bool)Call(session, "TryBindReceiver")) return false;
-        RemovePanel();
         Admit();
         return true;
     }
@@ -130,7 +124,7 @@ public static class FiveImuGameCalibrationVerification
                 if (game == null || game.gameObject.scene.name != "BridgeWave_StandardFollow") return;
                 if (EditorApplication.timeSinceStartup - at < 2.5) return;
                 Check(game.CanStartTraining, "Coach-to-game handoff required another calibration");
-                Check(game.GetComponent<CoachCalibrationPanel>() == null, "Coach-to-game handoff opened redundant calibration panel");
+                Check(game.GetComponent<CoachCalibrationPanel>() == null, "Coach-to-game handoff started redundant preparation");
                 Check(game.bridgeWave.input.Valid && game.bridgeWave.input.Height < .01f, "Handoff lost low pose");
                 Log("PASS coach-to-game handoff: accepted pose without another reference frame");
                 SetBridgeAngle(145f);
@@ -249,7 +243,7 @@ public static class FiveImuGameCalibrationVerification
                 motion = UnityEngine.Object.FindObjectsOfType<AvatarMotionSource>(true).Single(m => m.Model == patient.gameObject);
                 session = SessionType.GetField("instance", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
                 if (!(bool)Call(session, "TryBindReceiver")) return;
-                Call(session, "StopReceiving", false); RemovePanel();
+                Call(session, "StopReceiving", false);
                 motion.ReportFrame(1, 24);
                 Check(!game.CanStartTraining, "Raw telemetry admitted a game without model calibration");
                 Admit(); at = EditorApplication.timeSinceStartup; stage = 1; return;
@@ -257,7 +251,6 @@ public static class FiveImuGameCalibrationVerification
             if (stage == 1 || stage == 3 || stage == 4) Feed();
             if (stage == 1 && EditorApplication.timeSinceStartup - at > 1.5)
             {
-                RemovePanel();
                 Check(motion.HasFreshFrame, "Direct model frame did not reach patient");
                 Check(game.CanStartTraining, "Accepted 5IMU pose still blocked: " + game.ReadinessStatus);
                 Check(game.menu.TrainingStartAllowed(), "Start menu rejected accepted calibration");

@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 
 // Calibrate and read the handoff's native WebSocket stream.
@@ -36,53 +35,53 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         }
     }
     private FiveImuVmcSession poseSource;
-    private TMP_FontAsset font;
-    private TMP_Text message, phase, buttonLabel, poseReadout;
+    private TMP_Text message, phase;
+    private GameFiveImuControls gameControls;
     private bool IsSideBridge => action == "sidebridge_left" || action == "sidebridge_right";
-    private int SideSupportOffset => action == "sidebridge_left" ? 0 : 4;
-    private TMP_InputField endpoint;
-    private Button begin;
     private AudioSource calibrationVoice;
     private Action completed;
     private CoachFlowPresentation guide;
     private Action<bool> showUser;
-    private string action, pose, instruction, preparationHint;
+    private string action, pose, preparationHint;
     private ClientWebSocket socket;
     private CancellationTokenSource lifetime;
     private Task startCommand, interruption;
     private bool running;
-    private bool attemptStarted;
     private bool autoRetryAvailable = true;
     private bool resumeGuidance;
 
-    internal static void Show(Component owner, FiveImuVmcSession source, string modelAction, Action onComplete,
-        bool returnToGame = false)
+    internal static void PrepareGame(GameWorkoutScene game, FiveImuVmcSession source, string modelAction,
+        GameFiveImuControls controls, TMP_Text title, TMP_Text hint)
     {
-        var existing = owner.GetComponent<CoachCalibrationPanel>();
-        if (existing != null) return;
-        var panel = owner.gameObject.AddComponent<CoachCalibrationPanel>();
-        panel.completed = onComplete ?? (() => { });
-        panel.poseSource = source;
-        var entry = TrainingActionCatalog.ForGame(owner.gameObject.scene.name) ??
-            TrainingActionCatalog.ForCoach(owner.gameObject.scene.name);
-        panel.Build(modelAction, entry?.Name ?? "右侧桥", owner is PracticeSessionController, returnToGame);
+        var panel = game.gameObject.AddComponent<CoachCalibrationPanel>();
+        panel.gameControls = controls;
+        panel.phase = title;
+        panel.message = hint;
+        panel.completed = controls.FinishPreparation;
+        panel.Initialize(source, modelAction);
+        panel.Begin();
     }
 
     internal static CoachCalibrationPanel ShowGuided(PracticeSessionController owner, FiveImuVmcSession source,
         string modelAction, CoachFlowPresentation presentation, Action<bool> showUser, Action onComplete)
     {
         var panel = owner.gameObject.AddComponent<CoachCalibrationPanel>();
-        panel.poseSource = source;
         panel.guide = presentation;
         panel.showUser = showUser;
         panel.completed = onComplete;
-        panel.SetAction(modelAction);
-        panel.uiRoot = new GameObject("Coach preparation voice");
-        panel.uiRoot.transform.SetParent(owner.transform, false);
-        panel.InitializeVoice();
         presentation.ShowPreparationStage(out panel.phase, out panel.message);
+        panel.Initialize(source, modelAction);
         panel.Begin();
         return panel;
+    }
+
+    private void Initialize(FiveImuVmcSession source, string modelAction)
+    {
+        poseSource = source;
+        SetAction(modelAction);
+        uiRoot = new GameObject("Coach preparation voice");
+        uiRoot.transform.SetParent(transform, false);
+        InitializeVoice();
     }
 
     private void SetAction(string modelAction)
@@ -93,124 +92,33 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             case "deadbug":
                 pose = "tabletop";
                 preparationHint = "仰卧，双臂朝上，大腿竖直，小腿放平。";
-                instruction = "仰卧，双臂伸直朝天，可让掌心相对。大腿竖直，双膝约 90°，小腿水平朝脚端。"; break;
+                break;
             case "birddog":
                 pose = "quadruped";
                 preparationHint = "双手双膝撑地，背部平直，先不抬手脚。";
-                instruction = "四点跪姿，手在肩下、膝在髋下。掌心贴地、手指朝前，背自然平直，先不抬手脚。"; break;
+                break;
             case "lyingcat":
                 pose = "quadruped";
                 preparationHint = "双手双膝撑地，背部平直，先不拱背。";
-                instruction = "四点跪姿，手在肩下、膝在髋下。掌心贴地、手指朝前，背自然平直，先不拱背。"; break;
+                break;
             case "crunch":
                 pose = "supine";
                 preparationHint = "仰卧屈膝，肩胛贴垫，双手放在头后。";
-                instruction = "仰卧屈膝，双脚踩地，背和肩胛贴垫。双手放头后，手肘向两侧打开。"; break;
+                break;
             case "sidebridge_left":
             case "sidebridge_right":
                 bool right = action == "sidebridge_right";
                 pose = "side_rest";
                 string side = right ? "右" : "左";
                 preparationHint = side + "侧卧，" + side + "肘放在肩下，双膝弯曲，先不抬髋。";
-                instruction = side + "侧卧，" + side + "肘在" + side + "肩下，前臂朝胸前、掌心向下。大腿与身体成直线，双膝弯约90°、小腿向后折放在垫上。上侧手贴大腿外侧，先不抬髋。"; break;
+                break;
             default:
                 pose = "supine";
                 preparationHint = "仰卧屈膝，双脚踩地，手臂贴身体两侧，先不抬臀。";
-                instruction = "仰卧屈膝，双脚踩地，背和臀贴垫。双臂贴体侧、掌心向下、手指朝脚，先不抬臀。"; break;
+                break;
         }
     }
 
-    private void Build(string modelAction, string actionName, bool isCoach, bool returnToGame)
-    {
-        SetAction(modelAction);
-        foreach (var text in FindObjectsOfType<TMP_Text>(true))
-            if (text.font != null && text.font.HasCharacter('校')) { font = text.font; break; }
-        if (font == null) font = TMP_Settings.defaultFontAsset;
-        var root = new GameObject("Coach calibration", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-        root.transform.SetParent(transform, false);
-        uiRoot = root;
-        InitializeVoice();
-        root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
-        root.GetComponent<Canvas>().sortingOrder = 3000;
-        var scaler = root.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920,1080);
-        scaler.matchWidthOrHeight = .5f;
-        var shade = new GameObject("Background", typeof(RectTransform), typeof(Image));
-        shade.transform.SetParent(root.transform, false);
-        var sr = shade.GetComponent<RectTransform>();
-        sr.anchorMin = Vector2.zero; sr.anchorMax = Vector2.one;
-        sr.offsetMin = sr.offsetMax = Vector2.zero;
-        shade.GetComponent<Image>().color = new Color(.025f,.045f,.055f,1f);
-        var content = new GameObject("Content", typeof(RectTransform));
-        content.transform.SetParent(shade.transform, false);
-        content.GetComponent<RectTransform>().sizeDelta = new Vector2(1080,850);
-        var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
-        string step = training?.IsV2Prescription == true
-            ? $"处方 {training.CurrentPrescriptionItemNumber}/{training.FeedbackActionCount} · "
-            : "";
-        Text(content.transform, step + "动作校准 · " + actionName, 27, new Vector2(0,370),
-            new Vector2(1000,45), new Color(.4f,.85f,.74f));
-        phase = Text(content.transform, "准备校准", 48, new Vector2(0, IsSideBridge ? 315 : 285),
-            new Vector2(1000, IsSideBridge ? 65 : 80), Color.white);
-        Text(content.transform, instruction + "\n点击「开始校准」，在 4 秒准备倒计时结束前摆好姿势。", IsSideBridge ? 26 : 29,
-            new Vector2(0, IsSideBridge ? 222 : 155),
-            new Vector2(1000, IsSideBridge ? 120 : 160), Color.white);
-        string readyMessage = isCoach ? "校准完成后进入教练练习。" : "校准完成后返回游戏准备页。";
-        message = Text(content.transform, "摆好后保持不动，直到采集倒计时结束。\n" + readyMessage,
-            IsSideBridge ? 23 : 26, new Vector2(0, IsSideBridge ? 127 : 0),
-            new Vector2(1000, IsSideBridge ? 64 : 115), new Color(.7f,.78f,.8f));
-        poseReadout = Text(content.transform, "", IsSideBridge ? 21 : 22,
-            new Vector2(0, IsSideBridge ? 45 : -93), new Vector2(1000, IsSideBridge ? 95 : 68), new Color(.55f,.89f,.82f));
-        UpdatePoseReadout(null);
-        var endpointLabel = Text(content.transform, "校准服务地址（调试连接）", 20,
-            IsSideBridge ? new Vector2(-345,-267) : new Vector2(0,-194),
-            new Vector2(IsSideBridge ? 290 : 1000,26), new Color(.7f,.78f,.8f));
-        var input = new GameObject("Service address", typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
-        input.transform.SetParent(content.transform, false);
-        input.GetComponent<RectTransform>().sizeDelta = IsSideBridge ? new Vector2(660,38) : new Vector2(1000,42);
-        input.GetComponent<RectTransform>().anchoredPosition = IsSideBridge ? new Vector2(150,-267) : new Vector2(0,-231);
-        input.GetComponent<Image>().color = new Color(.12f,.17f,.19f);
-        var inputText = Text(input.transform, "", IsSideBridge ? 20 : 24, Vector2.zero,
-            IsSideBridge ? new Vector2(640,36) : new Vector2(960,40), Color.white);
-        endpoint = input.GetComponent<TMP_InputField>();
-        endpoint.textViewport = input.GetComponent<RectTransform>();
-        endpoint.textComponent = inputText;
-        endpoint.text = PlayerPrefs.GetString("FiveImuModelEndpoint", DebugEndpoint);
-#if UNITY_ANDROID && !UNITY_EDITOR
-        endpointLabel.gameObject.SetActive(false);
-        input.SetActive(false);
-#endif
-        Text(content.transform,
-            "准备倒计时结束后，请保持姿势 4 秒。系统会将这段时间的平均姿势设为起始姿势。",
-            18, new Vector2(0, IsSideBridge ? -65 : -151), new Vector2(1000, 50),
-            new Color(.7f,.78f,.8f));
-        begin = MakeButton(content.transform, "开始校准", new Vector2(480,76), () => Begin());
-        begin.GetComponent<RectTransform>().anchoredPosition = new Vector2(-260, IsSideBridge ? -333 : -301);
-        buttonLabel = begin.GetComponentInChildren<TMP_Text>();
-        var back = MakeButton(content.transform, returnToGame ? "返回游戏" : "退出训练", new Vector2(480,76), () =>
-        {
-            CancelFromMenu();
-            if (returnToGame)
-            {
-                if (attemptStarted) poseSource.StopReceiving();
-                completed = null;
-                uiRoot.SetActive(false);
-                Destroy(uiRoot);
-                Destroy(this);
-                return;
-            }
-            var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
-            if (training?.CurrentPlan != null) training.FinishAndReturn();
-            else
-            {
-                if (GameWorkoutSession.Instance.IsRunning) GameWorkoutSession.Instance.Cancel();
-                SceneManager.LoadScene("ActionLibrary");
-            }
-        });
-        back.GetComponent<RectTransform>().anchoredPosition = new Vector2(260, IsSideBridge ? -333 : -301);
-        PlayCalibrationVoice(action);
-    }
     private GameObject uiRoot;
     internal bool IsOpen => uiRoot != null && uiRoot.activeInHierarchy;
 
@@ -222,11 +130,11 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         calibrationVoice.volume = 0.8f;
     }
 
-    private float PlayCalibrationVoice(string cue, bool forGuide = false)
+    private float PlayCalibrationVoice(string cue)
     {
         if (!calibrationVoice.isActiveAndEnabled) return 0f;
         StopCalibrationVoice();
-        var prefix = forGuide ? "Coach_calibration_guide_" : "Coach_calibration_";
+        const string prefix = "Coach_calibration_guide_";
         calibrationVoice.clip = VoicePromptManager.LoadCoachClip(prefix + cue);
         if (calibrationVoice.clip == null) return 0f;
         calibrationVoice.Play();
@@ -244,11 +152,11 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         string voiceCue = !IsSideBridge && side != null
             ? "feedback_single_" + correction.Cue.Substring("feedback_".Length) + "_" + side
             : correction.Cue;
-        float duration = PlayCalibrationVoice(voiceCue, forGuide: true);
+        float duration = PlayCalibrationVoice(voiceCue);
         if (duration == 0f && voiceCue != correction.Cue)
-            duration = PlayCalibrationVoice(correction.Cue, forGuide: true);
+            duration = PlayCalibrationVoice(correction.Cue);
         if (duration > 0f)
-            guide.ShowPreparationCorrection(correction.Cue, correction.SpokenRegions, correction.HighlightedRegions, calibrationVoice,
+            guide?.ShowPreparationCorrection(correction.Cue, correction.SpokenRegions, correction.HighlightedRegions, calibrationVoice,
                 zoomWithoutHighlight: !IsSideBridge);
         return duration;
     }
@@ -259,8 +167,8 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         if (guide != null) guide.HidePreparationCorrection();
     }
 
-    private Task WaitForVoice(string cue, CancellationToken token, bool forGuide = false) =>
-        Task.Delay(TimeSpan.FromSeconds(PlayCalibrationVoice(cue, forGuide)), token);
+    private Task WaitForVoice(string cue, CancellationToken token) =>
+        Task.Delay(TimeSpan.FromSeconds(PlayCalibrationVoice(cue)), token);
 
     internal void SetGuidancePaused(bool paused)
     {
@@ -316,12 +224,6 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         finally { attempt.Cancel(); }
     }
 
-    private void CancelFromMenu()
-    {
-        calibrationVoice.enabled = false;
-        InterruptAttempt();
-    }
-
     private void EnterPractice()
     {
         var resume = completed;
@@ -334,11 +236,16 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         resume.Invoke();
     }
 
+    private void ShowRetry(Action retry)
+    {
+        if (guide != null) guide.ShowPreparationRetry(retry);
+        else gameControls.SetRetry(retry);
+    }
+
     private async void Begin(PreparationCorrection retryCorrection = default)
     {
         if (running || completed == null) return;
-        bool guided = guide != null;
-        if (guided && MobileCoachControls.IsPaused)
+        if (guide != null && MobileCoachControls.IsPaused)
         {
             resumeGuidance = true;
             guide.SetPreparationVisible(false);
@@ -346,18 +253,10 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         }
         running = true;
         StopCalibrationVoice();
-        if (guided)
-        {
-            guide.ShowPreparationRetry(null);
-            showUser(false);
-            phase.text = "跟教练准备";
-            message.text = retryCorrection.Cue == null ? preparationHint : "听教练提示，调整一下姿势。";
-        }
-        else
-        {
-            begin.interactable = false;
-            endpoint.interactable = false;
-        }
+        ShowRetry(null);
+        showUser?.Invoke(false);
+        phase.text = guide != null ? "跟教练准备" : "准备中";
+        message.text = retryCorrection.Cue == null ? preparationHint : "听教练提示，调整一下姿势。";
         lifetime?.Dispose();
         lifetime = new CancellationTokenSource();
         lifetime.CancelAfter(TimeSpan.FromMinutes(5));
@@ -367,203 +266,128 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         var correction = new PreparationCorrection("retry");
         try
         {
-            if (!guided) UpdatePoseReadout(null);
             if (!poseSource.TryBindReceiver()) throw new IOException("学员角色的 5IMU 姿态接收未就绪。");
-            attemptStarted = true;
             poseSource.StopReceiving();
-            if (!guided)
-            {
-                phase.text = "正在连接校准服务";
-                message.text = "请保持传感器连接。连接成功后开始准备倒计时。";
-            }
             var address = new Uri(await StartModelService(token));
             if (interruption != null) return;
-            if (guided)
-            {
-                if (retryCorrection.Cue != null)
-                    await Task.Delay(TimeSpan.FromSeconds(PlayPreparationCorrection(retryCorrection)), token);
-                if (retryCorrection.Cue == null || retryCorrection.Cue == "retry")
-                    await WaitForVoice(action, token, forGuide: true);
-                if (interruption != null) return;
-            }
-            lifetime.CancelAfter(TimeSpan.FromSeconds(guided ? 20 : 90));
+            if (retryCorrection.Cue != null)
+                await Task.Delay(TimeSpan.FromSeconds(PlayPreparationCorrection(retryCorrection)), token);
+            if (retryCorrection.Cue == null || retryCorrection.Cue == "retry")
+                await WaitForVoice(action, token);
+            if (interruption != null) return;
+            lifetime.CancelAfter(TimeSpan.FromSeconds(20));
             socket = new ClientWebSocket();
             await socket.ConnectAsync(address, token);
             if (interruption != null) return;
-            if (!guided)
-            {
-                phase.text = "正在等待五路 IMU 数据";
-                message.text = instruction;
-            }
-            bool receivedTrackerAngles = false;
-            string lastFitMessage = null;
             string lastCountdownCue = null;
             var buffer = new byte[65536];
             using var stream = new MemoryStream();
-            try
+            Frame previous;
+            do
             {
-                Frame previous;
-                do
-                {
-                    previous = await FiveImuVmcSession.ReceiveFrame(socket, buffer, stream, token);
-                    token.ThrowIfCancellationRequested();
-                    if (interruption != null) return;
-                    if (!guided) UpdatePoseReadout(previous);
-                } while (previous?.actionState == null);
-
-                lifetime.CancelAfter(TimeSpan.FromSeconds(90));
-                int previousSessionId = previous.actionState.calibrationSessionId;
-                await Send("{\"command\":\"actionSelect\",\"action\":\"" + action + "\"}", token);
+                previous = await FiveImuVmcSession.ReceiveFrame(socket, buffer, stream, token);
+                token.ThrowIfCancellationRequested();
                 if (interruption != null) return;
-                // The preparation countdown keeps the old session ID until the runtime resets for capture.
-                startCommand = Send("{\"command\":\"exerciseCalibrationStart\",\"action\":\"" + action +
-                    "\",\"startPose\":\"" + pose + "\"}", token);
-                await startCommand;
+            } while (previous?.actionState == null);
 
-                while (true)
-                {
-                    var frame = await FiveImuVmcSession.ReceiveFrame(socket, buffer, stream, token);
-                    token.ThrowIfCancellationRequested();
-                    if (interruption != null) return;
-                    if (frame == null) continue;
-                    if (!guided) UpdatePoseReadout(frame);
-                    if (!guided && frame.layout == "wrists_shanks_waist" && frame.trackerRotations?.Length == 20)
-                        receivedTrackerAngles = true;
-                    if (frame.controlMessage != previous.controlMessage &&
-                        (frame.controlMessage ?? "").Contains(" failed:"))
-                        throw new IOException(frame.controlMessage);
+            lifetime.CancelAfter(TimeSpan.FromSeconds(90));
+            int previousSessionId = previous.actionState.calibrationSessionId;
+            await Send("{\"command\":\"actionSelect\",\"action\":\"" + action + "\"}", token);
+            if (interruption != null) return;
+            // The preparation countdown keeps the old session ID until the runtime resets for capture.
+            startCommand = Send("{\"command\":\"exerciseCalibrationStart\",\"action\":\"" + action +
+                "\",\"startPose\":\"" + pose + "\"}", token);
+            await startCommand;
 
-                    var state = frame.exerciseCalibration;
-                    if (state?.action != action || frame.actionState?.action != action)
-                        continue;
-                    int frameSessionId = frame.actionState.calibrationSessionId;
-                    if (frameSessionId < previousSessionId ||
-                        (frameSessionId == previousSessionId && !state.preparing))
-                        continue;
-
-                    FiveImuCalibrationSync.Observe(frame);
-
-                    if (!guided && (frame.controlMessage ?? "").Contains("start pose fit ("))
-                        lastFitMessage = FormatFitReport(frame.controlMessage);
-                    if (!guided)
-                    {
-                        phase.text = state.preparing ? "准备摆姿势" : "保持不动";
-                        string countdown = state.active ? "剩余 " + Mathf.CeilToInt(state.remaining) + " 秒" : "正在确认结果";
-                        message.text = IsSideBridge ? countdown :
-                            (string.IsNullOrEmpty(state.instruction) ? instruction : state.instruction) + "\n" + countdown;
-                    }
-                    if (state.active)
-                    {
-                        string cue = state.preparing ? "prepare" : "hold";
-                        if (cue != lastCountdownCue)
-                        {
-                            if (guided && !state.preparing)
-                                message.text = "保持这个姿势，自然呼吸。";
-                            PlayCalibrationVoice(cue, forGuide: guided);
-                            lastCountdownCue = cue;
-                        }
-                    }
-                    if (state.preparing) continue;
-                    if (state.outcome == "failed" || state.outcome == "cancelled")
-                    {
-                        poseRejected = state.outcome == "failed";
-                        string rawResult = state.results?.Length > 0 ? state.results[state.results.Length - 1] : null;
-                        if (guided)
-                        {
-#if !UNITY_ANDROID || UNITY_EDITOR
-                            // External debug servers can still report individual misaligned sensors.
-                            correction = SelectPreparationCorrection(rawResult ?? frame.controlMessage);
-#endif
-                            throw new IOException("起始姿势采集未完成。");
-                        }
-                        string result = rawResult == null ? null : FormatFitReport(rawResult);
-                        throw new IOException((IsSideBridge ? result ?? lastFitMessage : lastFitMessage ?? result) ??
-                            (string.IsNullOrWhiteSpace(frame.controlMessage)
-                                ? "模型未接受这次起始姿势，请按上方提示重试。"
-                                : FormatFitReport(frame.controlMessage)));
-                    }
-                    if (state.active || state.outcome != "complete" || frame.actionState.startPose != pose)
-                        continue;
-
-                    if (!guided)
-                    {
-                        phase.text = "正在同步模型姿态";
-                        message.text = "起始姿势已采集，正在等待角色收到并应用模型姿态。";
-                    }
-                    poseSource.StartReceiving(address, socket, frame);
-                    poseHandedOff = true;
-                    socket = null;
-                    while (!poseSource.HasAppliedPose)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        if (interruption != null) return;
-                        await Task.Yield();
-                    }
-                    if (this == null || interruption != null) return;
-                    if (guided)
-                    {
-                        showUser(true);
-                        phase.text = "准备好了";
-                        message.text = string.Empty;
-                    }
-                    else phase.text = "校准完成";
-                    lifetime.CancelAfter(Timeout.Infinite);
-                    await WaitForVoice(guided ? "ready" : "success", token, forGuide: guided);
-                    token.ThrowIfCancellationRequested();
-                    if (interruption != null) return;
-                    if (!poseSource.HasAppliedPose)
-                        throw new IOException("角色姿态同步已中断，请重新校准。");
-                    succeeded = true;
-                    EnterPractice();
-                    return;
-                }
-            }
-            catch (OperationCanceledException) when (!guided && this != null && completed != null && interruption == null)
+            while (true)
             {
-                string reason = phase.text == "正在同步模型姿态" ? "校准已完成，但角色未收到模型姿态。" :
-                    receivedTrackerAngles ? "已收到五路角度，但模型未返回校准结果。" :
-                    "未收到五路角度。请检查 SlimeVR 的连接和角色分配。";
-                throw new IOException(reason + (lastFitMessage == null ? "" : "\n" + lastFitMessage));
+                var frame = await FiveImuVmcSession.ReceiveFrame(socket, buffer, stream, token);
+                token.ThrowIfCancellationRequested();
+                if (interruption != null) return;
+                if (frame == null) continue;
+                if (frame.controlMessage != previous.controlMessage &&
+                    (frame.controlMessage ?? "").Contains(" failed:"))
+                    throw new IOException(frame.controlMessage);
+
+                var state = frame.exerciseCalibration;
+                if (state?.action != action || frame.actionState?.action != action)
+                    continue;
+                int frameSessionId = frame.actionState.calibrationSessionId;
+                if (frameSessionId < previousSessionId ||
+                    (frameSessionId == previousSessionId && !state.preparing))
+                    continue;
+
+                FiveImuCalibrationSync.Observe(frame);
+
+                if (state.active)
+                {
+                    string cue = state.preparing ? "prepare" : "hold";
+                    if (cue != lastCountdownCue)
+                    {
+                        if (!state.preparing)
+                            message.text = "保持这个姿势，自然呼吸。";
+                        PlayCalibrationVoice(cue);
+                        lastCountdownCue = cue;
+                    }
+                }
+                if (state.preparing) continue;
+                if (state.outcome == "failed" || state.outcome == "cancelled")
+                {
+                    poseRejected = state.outcome == "failed";
+#if !UNITY_ANDROID || UNITY_EDITOR
+                    string rawResult = state.results?.Length > 0 ? state.results[state.results.Length - 1] : null;
+                    // External debug servers can still report individual misaligned sensors.
+                    correction = SelectPreparationCorrection(rawResult ?? frame.controlMessage);
+#endif
+                    throw new IOException("起始姿势采集未完成。");
+                }
+                if (state.active || state.outcome != "complete" || frame.actionState.startPose != pose)
+                    continue;
+
+                poseSource.StartReceiving(address, socket, frame);
+                poseHandedOff = true;
+                socket = null;
+                while (!poseSource.HasAppliedPose)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (interruption != null) return;
+                    await Task.Yield();
+                }
+                if (this == null || interruption != null) return;
+                showUser?.Invoke(true);
+                phase.text = "准备好了";
+                message.text = string.Empty;
+                lifetime.CancelAfter(Timeout.Infinite);
+                await WaitForVoice("ready", token);
+                token.ThrowIfCancellationRequested();
+                if (interruption != null) return;
+                if (!poseSource.HasAppliedPose)
+                    throw new IOException("角色姿态同步已中断，请重新校准。");
+                succeeded = true;
+                EnterPractice();
+                return;
             }
-        }
-        catch (OperationCanceledException) when (!guided && this != null && completed != null && interruption == null)
-        {
-            phase.text = "校准未完成";
-            message.text = "等待结果超时，请重试。";
-            PlayCalibrationVoice("retry");
         }
         catch (Exception ex)
         {
             if (this == null || completed == null || interruption != null) return;
             Debug.LogWarning("Five IMU calibration: " + ex.Message);
-            if (guided)
+            showUser?.Invoke(false);
+            retry = poseRejected && autoRetryAvailable;
+            autoRetryAvailable = false;
+            phase.text = guide != null ? "跟教练准备" : "重新准备";
+            message.text = poseRejected
+                ? (retry ? "听教练提示，调整一下姿势。" : "听教练提示，调整好后选择「重新准备」。")
+                : "请检查五颗传感器的连接，然后重新准备。";
+            if (!retry)
             {
-                showUser(false);
-                retry = poseRejected && autoRetryAvailable;
-                autoRetryAvailable = false;
-                phase.text = "跟教练准备";
-                message.text = poseRejected
-                    ? (retry ? "听教练提示，调整一下姿势。" : "听教练提示，调整好后选择「重新准备」。")
-                    : "请检查五颗传感器的连接，然后重新准备。";
-                if (!retry)
+                if (poseRejected) PlayPreparationCorrection(correction);
+                else PlayCalibrationVoice("connection");
+                ShowRetry(() =>
                 {
-                    if (poseRejected) PlayPreparationCorrection(correction);
-                    else PlayCalibrationVoice("connection", forGuide: true);
-                    guide.ShowPreparationRetry(() =>
-                    {
-                        autoRetryAvailable = true;
-                        Begin(poseRejected && calibrationVoice.isPlaying ? correction : default);
-                    });
-                }
-            }
-            else
-            {
-                phase.text = "校准未完成";
-                PlayCalibrationVoice("retry");
-                message.text = ex.Message;
-                message.enableAutoSizing = true;
-                message.fontSizeMin = 16;
-                message.fontSizeMax = 26;
+                    autoRetryAvailable = true;
+                    Begin(poseRejected && calibrationVoice.isPlaying ? correction : default);
+                });
             }
         }
         finally
@@ -577,17 +401,11 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                 poseHandedOff && FiveImuVmcSession.HasCalibration(calibrationScene)))
                 poseSource?.StopReceiving();
             running = false;
-            if (this != null && guided && completed != null && !MobileCoachControls.IsPaused &&
+            if (this != null && completed != null && (guide == null || !MobileCoachControls.IsPaused) &&
                 (retry || resumeGuidance))
             {
                 resumeGuidance = false;
                 Begin(retry ? correction : default);
-            }
-            else if (this != null && !guided)
-            {
-                begin.interactable = true;
-                endpoint.interactable = true;
-                buttonLabel.text = "重新校准";
             }
         }
     }
@@ -679,48 +497,6 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     }
 
 #endif
-    private static string FormatFitReport(string report)
-    {
-        return report.Replace("start pose fit", "起始姿势重置")
-            .Replace("lw:", "左小臂：").Replace("rw:", "右小臂：")
-            .Replace("ls:", "左小腿：").Replace("rs:", "右小腿：")
-            .Replace(" REJECTED", "（超限）")
-            .Replace("exercise calibration", "动作校准")
-            .Replace("；未修正传感器，请摆好起始姿势后重新校准", "");
-    }
-
-    private void UpdatePoseReadout(Frame frame)
-    {
-        float[] q = frame?.layout == "wrists_shanks_waist" && frame.trackerRotations?.Length == 20
-            ? frame.trackerRotations : null;
-        string Angle(int offset, Vector3? axis = null) =>
-            q == null ? "—" : $"{-DownwardAngle(q, offset, axis):0.#}°";
-        string Heading(int offset)
-        {
-            if (q == null) return "—";
-            Vector3 support = Vector3.ProjectOnPlane(TrackerRotation(q, SideSupportOffset) * Vector3.down, Vector3.up);
-            Vector3 shank = Vector3.ProjectOnPlane(TrackerRotation(q, offset) * Vector3.down, Vector3.up);
-            if (support.sqrMagnitude < .001f || shank.sqrMagnitude < .001f) return "—";
-            return $"{Vector3.Angle(-support, shank):0.#}°";
-        }
-
-        poseReadout.text = "实时角度仅供参考（朝上为正）\n" +
-            $"左前臂 {Angle(0)}   右前臂 {Angle(4)}   左小腿 {Angle(8)}   右小腿 {Angle(12)}   腰 {Angle(16, Vector3.forward)}";
-        if (IsSideBridge)
-        {
-            string side = SideSupportOffset == 0 ? "左" : "右";
-            poseReadout.text += $"\n小腿与{side}支撑前臂反向偏差  左 {Heading(8)}   右 {Heading(12)}";
-        }
-    }
-
-    private static Quaternion TrackerRotation(float[] values, int offset) =>
-        new Quaternion(values[offset], values[offset + 1], values[offset + 2], values[offset + 3]);
-
-    private static float DownwardAngle(float[] values, int offset, Vector3? axis = null)
-    {
-        var rotation = TrackerRotation(values, offset);
-        return Mathf.Asin(Mathf.Clamp(-(rotation * (axis ?? Vector3.down)).y, -1f, 1f)) * Mathf.Rad2Deg;
-    }
     internal static void WarmUpModel()
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -748,7 +524,6 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     private async Task<string> StartModelService(CancellationToken token)
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
-        if (guide == null) phase.text = "正在连接官方 SlimeVR";
         using (var probe = new ClientWebSocket())
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
@@ -773,13 +548,10 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             if (status == "ready") return PackagedEndpoint;
             if (status == "error") throw new IOException("手机模型启动失败");
             if (status.StartsWith("模型进程已停止")) throw new IOException(status);
-            if (guide == null) phase.text = status;
             await Task.Delay(250, token);
         }
 #else
-        string address = (endpoint != null ? endpoint.text :
-            PlayerPrefs.GetString("FiveImuModelEndpoint", DebugEndpoint)).Trim();
-        if (endpoint != null) PlayerPrefs.SetString("FiveImuModelEndpoint", address);
+        string address = PlayerPrefs.GetString("FiveImuModelEndpoint", DebugEndpoint).Trim();
         await Task.CompletedTask;
         return address;
 #endif
@@ -793,32 +565,5 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         completed = null;
         InterruptAttempt();
         if (uiRoot != null) Destroy(uiRoot);
-    }
-
-    private TMP_Text Text(Transform parent, string value, int size, Vector2 position, Vector2 dimensions, Color color)
-    {
-        var go = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
-        go.transform.SetParent(parent, false);
-        var rect = go.GetComponent<RectTransform>();
-        rect.sizeDelta = dimensions; rect.anchoredPosition = position;
-        var label = go.GetComponent<TextMeshProUGUI>();
-        label.font = font; label.text = value; label.fontSize = size;
-        label.color = color; label.alignment = TextAlignmentOptions.MidlineLeft;
-        label.raycastTarget = false;
-        return label;
-    }
-
-    private Button MakeButton(Transform parent, string title, Vector2 size, UnityEngine.Events.UnityAction action)
-    {
-        var go = new GameObject(title, typeof(RectTransform), typeof(Image), typeof(Button));
-        go.transform.SetParent(parent, false);
-        go.GetComponent<RectTransform>().sizeDelta = size;
-        var button = go.GetComponent<Button>();
-        button.targetGraphic = go.GetComponent<Image>();
-        TutorialUI.ApplyTrainingButtonStyle(button.image);
-        button.onClick.AddListener(action);
-        var label = Text(go.transform, title, 24, Vector2.zero, size, Color.white);
-        label.alignment = TextAlignmentOptions.Center;
-        return button;
     }
 }

@@ -41,7 +41,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
     internal bool UsesFiveImu => usesFiveImu;
     internal bool FiveImuReady => !usesFiveImu || (FiveImuVmcSession.IsReady(gameObject.scene) &&
         GetComponent<CoachCalibrationPanel>()?.IsOpen != true);
-    internal bool CanOpenFiveImuCalibration => UsesFiveImu && IsMenuVisible && !IsPlaying &&
+    internal bool CanPrepareFiveImu => UsesFiveImu && IsMenuVisible && !IsPlaying &&
         (bridgeWave == null || bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Ready) &&
         GetComponent<CoachCalibrationPanel>()?.IsOpen != true;
     public bool CanStartTraining
@@ -169,14 +169,6 @@ public sealed class GameWorkoutScene : MonoBehaviour
             openedPanelForRest = false;
         }
         if (IsPlaying && IsMenuVisible) { IsPlaying = false; Refresh(); }
-    }
-
-    internal void OpenFiveImuCalibration()
-    {
-        if (!CanOpenFiveImuCalibration) return;
-        // All game adapters observe the same model session as coach mode.
-        // Reopening this panel must never restart a legacy pose calibration.
-        FiveImuVmcSession.OpenGameCalibration(this, () => menu.RefreshCalibrationGate());
     }
 
     public void PrepareMenu(string difficulty)

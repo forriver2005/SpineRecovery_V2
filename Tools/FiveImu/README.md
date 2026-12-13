@@ -24,7 +24,7 @@ asset after the archive closes successfully. Commit the LFS asset along with the
 See [Android build](../Build-5IMUV7.md) for the APK build. The launcher uses four CPU
 threads, a 16 ms feed interval and inference every two ticks.
 
-Use the embedded SlimeVR setup to assign the five trackers to the left and right hands, left and right lower legs, and waist. Mount the hand trackers on the forearms near the wrists. Coach mode calibrates automatically in its preparation stage. The detailed page remains available from the game's manual calibration. In the Unity Editor or development builds, set the integer PlayerPrefs key `FiveImuCoachCalibrationDebug` to `1` to open it at the coach entry when calibration is needed.
+Use the embedded SlimeVR setup to assign the five trackers to the left and right hands, left and right lower legs, and waist. Mount the hand trackers on the forearms near the wrists. Coach mode calibrates automatically in its preparation stage. Games reuse the current pose session. If the action changes (for example, switching sides), use 开始准备 in the game menu and follow the voice prompts.
 
 Unity sends `actionSelect` followed by `exerciseCalibrationStart`. At the end of four
 seconds of preparation, the service takes the last 30 samples before clearing history,
@@ -34,7 +34,7 @@ surfaces. Angles are informational. The Unity pose session waits for a matching 
 session and its first populated model window. Coach and game reuse that session for the
 same action. Native SlimeVR standing and supine resets remain independent.
 
-The Android model reads SlimeVR's SolarXR feed on loopback 21110 and sends poses to Unity on WebSocket 21202. For desktop debugging, start the model separately and set its WebSocket address in the calibration page. Unity applies the SMPL skin matrices directly to the patient's VRM bones and applies the complete ground-aligned root translation in the imported mesh basis. The receiver still reports frame and bone freshness to scoring. Loopback VMC 39541 is available for diagnostic input while the calibrated pose session is inactive. SlimeVR continues to supply tracker data and motor addresses.
+The Android model reads SlimeVR's SolarXR feed on loopback 21110 and sends poses to Unity on WebSocket 21202. For desktop debugging, start the model separately and use the FiveImuModelEndpoint PlayerPrefs value (default ws://127.0.0.1:21200). Unity applies the SMPL skin matrices directly to the patient's VRM bones and applies the complete ground-aligned root translation in the imported mesh basis. The receiver still reports frame and bone freshness to scoring. Loopback VMC 39541 is available for diagnostic input while the calibrated pose session is inactive. SlimeVR continues to supply tracker data and motor addresses.
 
 `Assets/Resources/FiveImuSkinTransfer.json` contains the browser reference for the 25-slot `mesh_edit1` skin and the alignment of the 24-slot `skel_male` bind joints to that reference. While the model drives a game avatar, its automatic grounding releases its accumulated offset so the model supplies the avatar's ground height.
 

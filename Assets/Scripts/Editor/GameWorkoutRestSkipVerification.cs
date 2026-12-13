@@ -44,7 +44,6 @@ public static class GameWorkoutRestSkipVerification
                 Set(model,"lifetime",new System.Threading.CancellationTokenSource());game.menu.TrainingStarted+=()=>starts++;ready=true;
             }
             Set(frame,"frame",++frames);Call(model,"Accept",frame);
-            if(EditorApplication.timeSinceStartup-began>1)foreach(var panel in UnityEngine.Object.FindObjectsOfType<CoachCalibrationPanel>())UnityEngine.Object.DestroyImmediate(panel);
             var session=GameWorkoutSession.Instance;
             if(stage==0)
             {

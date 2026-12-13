@@ -179,7 +179,7 @@ namespace BridgeWave
             coachPreview.SetTrainingVisible(!ready && State != RunState.Finished);
             calibrationButton.interactable = ready && input.Fresh && !input.Calibrating;
             calibrationLabel.text = input.Calibrating ? "正在校准…" : input.Calibrated ? "重新躺姿校准" : "躺姿校准";
-            startLabel.text = IsFlowTest ? "开始游戏" : !input.Fresh ? "请先连接传感器" : !input.Calibrated ? (input.UsesFiveImu ? "请先完成 5IMU 校准" : "请先完成躺姿校准") : "开始游戏";
+            startLabel.text = IsFlowTest ? "开始游戏" : !input.Fresh ? "请先连接传感器" : !input.Calibrated ? (input.UsesFiveImu ? "请先完成准备" : "请先完成躺姿校准") : "开始游戏";
             startButton.interactable = CanStart;
             pauseButton.interactable = State == RunState.Countdown || State == RunState.Playing || State == RunState.Paused;
             pauseLabel.text = State == RunState.Paused ? "▶" : "Ⅱ";

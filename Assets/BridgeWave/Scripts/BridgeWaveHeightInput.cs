@@ -96,8 +96,8 @@ namespace BridgeWave
                 Fresh = motion != null && motion.HasFreshFrame && FiveImuVmcSession.IsReady(gameObject.scene);
                 if (Valid) Height = geometry.ReadProgress(patient);
                 Message = !targetsReady ? "标准动作参考缺失" :
-                    !Valid ? "请完成 5IMU 校准并等待姿态数据" :
-                    AboveQualifiedHeight ? "已达到标准高度 · 小球保持在上限" : "5IMU 校准完成 · 臀部高度控制小球";
+                    !Valid ? "请完成准备并等待姿态数据" :
+                    AboveQualifiedHeight ? "已达到标准高度 · 小球保持在上限" : "准备完成 · 臀部高度控制小球";
                 return;
             }
 
@@ -123,11 +123,7 @@ namespace BridgeWave
         public void BeginCalibration()
         {
             if (!EditingAllowed) return;
-            if (UsesFiveImu)
-            {
-                GetComponent<GameWorkoutScene>()?.OpenFiveImuCalibration();
-                return;
-            }
+            if (UsesFiveImu) return;
             Read();
             if (!Fresh || referenceHeightSpan < .05f) return;
             Calibrated = false; Calibrating = true; Height = 0;

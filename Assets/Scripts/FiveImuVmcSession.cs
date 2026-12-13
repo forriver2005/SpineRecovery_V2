@@ -133,16 +133,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         return instance != null && instance.trainingScene == scene && instance.lifetime != null;
     }
 
-    internal static bool RequireCalibration(Component owner, Action onComplete = null)
-    {
-        Scene scene = owner.gameObject.scene;
-        string required = ActionForScene(scene.name);
-        if (required == null || IsReady(scene)) return false;
-        if (instance != null)
-            CoachCalibrationPanel.Show(owner, instance, required, onComplete);
-        return true;
-    }
-
     internal static CoachCalibrationPanel BeginCoachPreparation(PracticeSessionController coach,
         CoachFlowPresentation guide, Action<bool> showUser, Action onComplete)
     {
@@ -150,12 +140,13 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         return CoachCalibrationPanel.ShowGuided(coach, instance, required, guide, showUser, onComplete);
     }
 
-    internal static void OpenGameCalibration(GameWorkoutScene game, Action onComplete)
+    internal static void BeginGamePreparation(GameWorkoutScene game, GameFiveImuControls controls,
+        TMPro.TMP_Text title, TMPro.TMP_Text hint)
     {
         Scene scene = game.gameObject.scene;
         string required = ActionForScene(scene.name);
-        if (required != null && instance != null && instance.trainingScene == scene)
-            CoachCalibrationPanel.Show(game, instance, required, onComplete, returnToGame: true);
+        if (required != null && instance != null && instance.trainingScene == scene && !IsReady(scene))
+            CoachCalibrationPanel.PrepareGame(game, instance, required, controls, title, hint);
     }
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -191,20 +182,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         if (trainingScene != scene) yield break;
         if (!TryBindReceiver())
             Debug.LogError("[Five IMU] Missing patient pose target in " + scene.name);
-
-        foreach (var game in FindObjectsOfType<GameWorkoutScene>(true))
-        {
-            if (game.gameObject.scene != scene) continue;
-            if (lifetime != null)
-            {
-                float deadline = Time.realtimeSinceStartup + 2f;
-                while (trainingScene == scene && !HasAppliedPose &&
-                       lifetime != null && Time.realtimeSinceStartup < deadline)
-                    yield return null;
-            }
-            if (trainingScene == scene) RequireCalibration(game);
-            yield break;
-        }
     }
 
     internal bool TryBindReceiver()

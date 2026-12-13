@@ -40,6 +40,15 @@ public static class TrainingPauseVerification
             var live = host.AddComponent<SpineFlowTrainingSession>();
             typeof(SpineFlowTrainingSession).GetField("instance", Private).SetValue(null, live);
 
+            var blocked = Plan();
+            Set(service, "CurrentPlan", blocked);
+            Check(SpineFlowTrainingSession.BeginUnifiedTraining(blocked), "Begin coach gate test");
+            SpineFlowTrainingSession.SkipCurrentPrescriptionStep();
+            Check(service.AdvancePrescriptionCoach() == null, "Skipping a coach cannot open its game");
+            Call(service, "AdvanceStep");
+            Check(!service.AllowsPrescriptionGame(blocked.actions[1].sceneName), "Skipped coach cannot unlock a game during whole-action skip");
+            SpineFlowTrainingSession.EndUnifiedTraining();
+
             foreach (int start in new[] { 0, 1, 3 })
             {
                 var plan = Plan();
@@ -48,6 +57,12 @@ public static class TrainingPauseVerification
                 Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Begin grouped bilateral prescription");
                 for (int i = 0; i < start; i++)
                 {
+                    if (i == 0)
+                    {
+                        SpineFlowTrainingSession.CompleteCoachTraining(null, 0, 0, 2);
+                        Check(service.AdvancePrescriptionCoach() == plan.actions[1].sceneName, "Finished coach unlocks the game");
+                        continue;
+                    }
                     if(start==3&&i==1)
                     {
                         var completed=new FinalTrainingScore();
@@ -56,7 +71,7 @@ public static class TrainingPauseVerification
                         SpineFlowTrainingSession.BeginFinalGameTraining(completed,"sidebridge_hold30","standard",false);completed.Finish();
                         SpineFlowTrainingSession.MarkPrescriptionGameCompleted(2);
                     }
-                    else SpineFlowTrainingSession.SkipCurrentPrescriptionStep();
+                    else SpineFlowTrainingSession.MarkPrescriptionGameCompleted(2);
                     Call(service, "AdvanceStep");
                 }
                 if(start==1)
@@ -70,8 +85,10 @@ public static class TrainingPauseVerification
                 Call(service, "PrepareSkipFeedback");
                 Check(service.IsSkipFeedback && service.FeedbackActionIndex == 0, "Bilateral item immediately asks one skip reason");
                 var skipped = JsonUtility.FromJson<Result>(SpineFlowTrainingSession.CaptureUnifiedResult());
-                Check(skipped.actionResults.Length == 6 && skipped.actionResults.All(row => row.prescriptionModeSkipped), "All remaining sides and sets explicitly marked skipped");
-                Check(!skipped.completed && skipped.actionResults.All(row => !row.prescriptionModeCompleted), "Skipped doses never counted as completed");
+                var remaining = skipped.actionResults.Skip(start == 0 ? 0 : 1).ToArray();
+                Check(skipped.actionResults.Length == 6 && remaining.All(row => row.prescriptionModeSkipped), "All remaining sides and sets explicitly marked skipped");
+                Check(!skipped.completed && remaining.All(row => !row.prescriptionModeCompleted), "Skipped doses never counted as completed");
+                if (start > 0) Check(skipped.actionResults[0].prescriptionModeCompleted, "Already completed coach remains recorded");
                 Check(skipped.actionResults.Where(row=>row.trainingMode=="game").All(row=>!row.scoreAvailable), "Skipped game retained a partial score");
                 if(start==1)Check(skipped.actionResults.Where(row=>row.trainingMode=="game").Sum(row=>row.durationSeconds)>=20,"Skip decreased already observed duration");
                 Directory.CreateDirectory("output/game-ratio");
@@ -116,7 +133,12 @@ public static class TrainingPauseVerification
             TrainingPauseMenu.ShowCoach(owner, TMPro.TMP_Settings.defaultFontAsset);
             var menu = host.GetComponent<TrainingPauseMenu>();
             Check(Buttons(menu).Any(button => button.name == "SwitchCoach"), "Prescription pause exposes coach appearance selection");
-            Check(Buttons(menu).Any(button => button.name == "跳过动作") && Buttons(menu).Any(button => button.name == "结束训练"), "Coach pause exposes both new actions");
+            Check(Buttons(menu).Where(button => button.name.Contains("跳过")).Single().name == "跳过动作",
+                "Coach pause only offers a whole-action skip");
+            Buttons(menu).Single(button => button.name == "跳过动作").onClick.Invoke();
+            Check(Buttons(menu).Any(button => button.name == "确认跳过动作"), "Skipping the action requires confirmation");
+            Buttons(menu).Single(button => button.name == "取消").onClick.Invoke();
+            Check(MobileCoachControls.IsPaused && Time.timeScale == 0, "Cancelling skip keeps training paused");
             Buttons(menu).Single(button => button.name == "结束训练").onClick.Invoke();
             Check(Buttons(menu).Any(button => button.name == "保存进度退出") && Buttons(menu).Any(button => button.name == "不保存进度退出"), "End dialog provides both save policies");
             Buttons(menu).Single(button => button.name == "取消").onClick.Invoke();

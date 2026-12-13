@@ -63,13 +63,9 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         var panel = owner.gameObject.AddComponent<CoachCalibrationPanel>();
         panel.completed = onComplete ?? (() => { });
         panel.poseSource = source;
-        Action skipCoach = null;
-        if (owner is PracticeSessionController coach &&
-            SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true)
-            skipCoach = coach.SkipToPrescriptionGame;
         var entry = TrainingActionCatalog.ForGame(owner.gameObject.scene.name) ??
             TrainingActionCatalog.ForCoach(owner.gameObject.scene.name);
-        panel.Build(modelAction, entry?.Name ?? "右侧桥", owner is PracticeSessionController, skipCoach, returnToGame);
+        panel.Build(modelAction, entry?.Name ?? "右侧桥", owner is PracticeSessionController, returnToGame);
     }
 
     internal static CoachCalibrationPanel ShowGuided(PracticeSessionController owner, FiveImuVmcSession source,
@@ -124,7 +120,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         }
     }
 
-    private void Build(string modelAction, string actionName, bool isCoach, Action skipCoach, bool returnToGame)
+    private void Build(string modelAction, string actionName, bool isCoach, bool returnToGame)
     {
         SetAction(modelAction);
         foreach (var text in FindObjectsOfType<TMP_Text>(true))
@@ -213,15 +209,6 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             }
         });
         back.GetComponent<RectTransform>().anchoredPosition = new Vector2(260, IsSideBridge ? -333 : -301);
-        if (skipCoach != null)
-        {
-            var skip = MakeButton(content.transform, "跳过教练，进入游戏校准", new Vector2(480,64), () =>
-            {
-                CancelFromMenu();
-                skipCoach();
-            });
-            skip.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, IsSideBridge ? -409 : -379);
-        }
         PlayCalibrationVoice(action);
     }
     private GameObject uiRoot;

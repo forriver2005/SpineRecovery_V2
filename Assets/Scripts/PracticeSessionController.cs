@@ -2094,12 +2094,6 @@ public class PracticeSessionController : MonoBehaviour
         return null;
     }
 
-    public void SkipToPrescriptionGame()
-    {
-        StopForTrainingNavigation();
-        SpineFlowTrainingSession.SkipPrescriptionCoach();
-    }
-
     public void StopForTrainingNavigation()
     {
         // Finalize measured progress before stopping the timeline, without the

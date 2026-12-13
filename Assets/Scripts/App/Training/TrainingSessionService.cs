@@ -127,16 +127,21 @@ namespace SpineRecovery.App
             return AdvanceStep();
         }
 
+#if UNITY_EDITOR
+        // Game fixtures omit coach playback but must satisfy the same completion gate as the player.
         public string SkipRemainingPrescriptionCoaches()
         {
             string next = null;
             while (IsV2Prescription && CurrentStep.arTaskType == "coach_training")
             {
-                SpineFlowTrainingSession.SkipPrescriptionCoach();
-                next = AdvanceStep();
+                int reps = SpineFlowTrainingSession.GetPlannedTrainingVolume("coach", 1, 1).TotalRepetitions;
+                SpineFlowTrainingSession.CompleteCoachTraining(null, 0, 0, reps);
+                next = AdvancePrescriptionCoach();
+                if (next == null) return null;
             }
             return next;
         }
+#endif
 
         private string AdvanceStep()
         {

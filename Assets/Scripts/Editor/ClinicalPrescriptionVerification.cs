@@ -27,7 +27,6 @@ public static class ClinicalPrescriptionVerification
             typeof(AppBootstrap).GetField("<Instance>k__BackingField", Private).SetValue(null, app);
             var live = host.AddComponent<SpineFlowTrainingSession>();
             typeof(SpineFlowTrainingSession).GetField("instance", Private).SetValue(null, live);
-            var practice = host.AddComponent<PracticeSessionController>();
             foreach (bool hold in new[] { false, true })
             foreach (int sets in new[] { 1, 2, 20 })
             {
@@ -77,7 +76,7 @@ public static class ClinicalPrescriptionVerification
                     result.actionFeedbacks.Length == 1 && result.actionFeedbacks[0].actionName == "侧桥", "One bilateral answer finishes this prescription");
             }
             VerifyRepeatedBilateralItems(service);
-            VerifyAllGamesAndRepeats(service, practice);
+            VerifyAllGamesAndRepeats(service);
             Debug.Log("CLINICAL_PRESCRIPTION_VERIFICATION_PASS checks=" + checks);
         }
         finally
@@ -106,7 +105,7 @@ public static class ClinicalPrescriptionVerification
         Check(service.FeedbackActionCount == 2, "Two prescribed side bridges need two surveys, not four");
         for (int item = 0; item < 2; item++)
         {
-            Check(service.SkipRemainingPrescriptionCoaches() == "SideBridge_RingBridge_Dynamic", "Skipping left coach opens left game");
+            Check(service.SkipRemainingPrescriptionCoaches() == "SideBridge_RingBridge_Dynamic", "Completed coaches unlock the left game");
             SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
             Check(service.AdvanceWithinPrescriptionItem() == "SideBridgeRight_RingBridge_Dynamic", "Left game advances to right game");
             SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
@@ -120,7 +119,7 @@ public static class ClinicalPrescriptionVerification
             result.actionFeedbacks[1].prescriptionItemId == 71, "Repeated bilateral answers preserve original identities");
     }
 
-    private static void VerifyAllGamesAndRepeats(TrainingSessionService service, PracticeSessionController practice)
+    private static void VerifyAllGamesAndRepeats(TrainingSessionService service)
     {
         string[] keys = { "dead_bug_hold30", "bird_dog_hold30", "dead_bug_star_hold", "bird_dog_star_hold", "curl_up_hold30", "cat_camel_hold30", "hip_thrust_curve", "hip_thrust_curve" };
         var actions = keys.SelectMany((key, index) => new[] { true, false }.Select(coach => {
@@ -138,7 +137,7 @@ public static class ClinicalPrescriptionVerification
         Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Expanded plan starts");
         for (int index = 0; index < keys.Length; index++)
         {
-            practice.SkipToPrescriptionGame();
+            SpineFlowTrainingSession.CompleteCoachTraining(null, 0, 0, actions[index * 2].reps);
             Check(service.AdvancePrescriptionCoach() == TrainingActionCatalog.Find(keys[index]).Game, "Normal coach advances to prescribed game");
             var entry = TrainingActionCatalog.Find(keys[index]);
             var scene = EditorSceneManager.OpenScene("Assets/Scenes/" + entry.Game + ".unity", OpenSceneMode.Additive);

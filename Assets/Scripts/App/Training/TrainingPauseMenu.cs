@@ -61,13 +61,12 @@ namespace SpineRecovery.App
                 shade.anchorMin = Vector2.zero; shade.anchorMax = Vector2.one;
                 shade.offsetMin = shade.offsetMax = Vector2.zero;
             }
-            Page("训练已暂停", "跳过动作将跳过本动作剩余的教练和游戏");
-            Add("继续训练", 150, Resume);
             bool prescribed = Training.IsV2Prescription;
-            if (game == null && prescribed) Add("跳过教练，进入游戏", 30, () => Leave(CoachModeNavigation.SkipCoachAndOpenGame));
-            if (prescribed) Add("跳过动作", game == null ? -90 : 10, ShowSkip);
-            Add("结束训练", -230, ShowEnd);
-            CoachAvatarPicker.AddPauseButton(card, new Vector2(0, -350), new Vector2(660, 70));
+            Page("训练已暂停", prescribed ? "跳过动作将跳过本动作剩余的教练和游戏" : "");
+            Add("继续训练", 150, Resume);
+            if (prescribed) Add("跳过动作", 10, ShowSkip);
+            Add("结束训练", prescribed ? -130 : 10, ShowEnd);
+            CoachAvatarPicker.AddPauseButton(card, new Vector2(0, prescribed ? -260 : -120), new Vector2(660, 70));
         }
 
         private void Page(string title, string description)

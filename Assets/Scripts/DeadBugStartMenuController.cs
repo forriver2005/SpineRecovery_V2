@@ -969,27 +969,17 @@ public class DeadBugStartMenuController : MonoBehaviour
         HideSceneVisualsExceptMenus();
         ConfigurePracticeActionMenu();
         ConfigurePauseButton("Start", ResumePracticeFromPause);
-        ConfigurePauseButton("Game", () => OpenGameFromCoachMenu(skipCoach: true));
         ConfigurePauseButton("ActionLibrary", CoachModeNavigation.OpenActionLibraryFromCoach);
-        bool gameAvailable = CoachModeNavigation.IsSupportedCoachScene(gameObject.scene.name);
         foreach (Transform child in practiceActionMenu.transform)
         {
-            bool visible = child.name == "Start" || child.name == "Game" ||
-                child.name == "ActionLibrary";
+            bool visible = child.name == "Start" || child.name == "ActionLibrary";
             child.gameObject.SetActive(visible);
             if (!visible) continue;
             Image background = child.GetComponent<Image>();
             if (background != null) background.overrideSprite = null;
             TMP_Text label = child.GetComponentInChildren<TMP_Text>(true);
             if (label != null) label.gameObject.SetActive(false);
-            if (child.name == "Game" && SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true)
-            {
-                if (background != null) TutorialUI.ApplyTrainingButtonStyle(background);
-                if (label != null) ShowPracticeButtonLabel(label, "跳过教练，进入游戏");
-            }
         }
-        Button gameButton = practiceActionMenu.transform.Find("Game")?.GetComponent<Button>();
-        if (gameButton != null) gameButton.interactable = gameAvailable;
         Image startImage = practiceActionMenu.transform.Find("Start")?.GetComponent<Image>();
         if (startImage != null)
         {
@@ -1052,7 +1042,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void LayoutPauseButtons()
     {
-        string[] names = { "Start", "Game", "ActionLibrary", "SwitchCoach" };
+        string[] names = { "Start", "ActionLibrary", "SwitchCoach" };
         for (int i = 0; i < names.Length; i++)
         {
             RectTransform rect = practiceActionMenu.transform.Find(names[i]) as RectTransform;
@@ -1063,12 +1053,11 @@ public class DeadBugStartMenuController : MonoBehaviour
         }
     }
 
-    private void OpenGameFromCoachMenu(bool skipCoach)
+    private void OpenGameFromCoachMenu()
     {
         if (SpineRecovery.App.AppBootstrap.Instance?.Training.IsPrescribedTraining == true)
         {
-            if (skipCoach) CoachModeNavigation.SkipCoachAndOpenGame();
-            else CoachModeNavigation.OpenGameFromCoach();
+            CoachModeNavigation.OpenGameFromCoach();
             return;
         }
 
@@ -1332,7 +1321,7 @@ public class DeadBugStartMenuController : MonoBehaviour
                     choice.onClick = new Button.ButtonClickedEvent();
                     if (available)
                     {
-                        choice.onClick.AddListener(() => OpenGameFromCoachMenu(skipCoach: false));
+                        choice.onClick.AddListener(OpenGameFromCoachMenu);
                     }
                     choice.interactable = available;
                 }
@@ -1395,7 +1384,7 @@ public class DeadBugStartMenuController : MonoBehaviour
                 button.onClick = new Button.ButtonClickedEvent();
                 if (available)
                 {
-                    button.onClick.AddListener(() => OpenGameFromCoachMenu(skipCoach: false));
+                    button.onClick.AddListener(OpenGameFromCoachMenu);
                 }
                 button.interactable = available;
             }

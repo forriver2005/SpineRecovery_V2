@@ -685,17 +685,10 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             }
             foreach (var action in previousPrescriptionActions)
                 if (action.prescriptionItemId == itemId && action.trainingMode == "coach" &&
-                    (action.prescriptionModeCompleted || action.prescriptionModeSkipped)) completed++;
+                    action.prescriptionModeCompleted && !action.prescriptionModeSkipped) completed++;
             return expected > 0 && completed == expected;
         }
-        return CurrentPrescriptionCoachCompleted || prescriptionCoachSkipped;
-    }
-
-    public static void SkipPrescriptionCoach()
-    {
-        instance.prescriptionCoachSkipped = true;
-        instance.coachMeasurement ??= CreateUnavailableMeasurement("coach");
-        instance.SaveUnifiedCheckpoint();
+        return CurrentPrescriptionCoachCompleted && !prescriptionCoachSkipped;
     }
 
     public static bool CurrentPrescriptionGameCompleted => instance != null && instance.prescriptionGameCompleted;

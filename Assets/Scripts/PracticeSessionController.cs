@@ -425,7 +425,7 @@ public class PracticeSessionController : MonoBehaviour
         // Capture once from the exercise pose, before a tracker heading can move it.
         coach.GetComponent<CoachAvatarVisual>()?.SyncPose();
         Animator visibleCoach = CoachAvatarVisual.VisibleAnimator(coach);
-        if (CoachAvatarPicker.UsesReplacement && visibleCoach == coach) return false;
+        if (visibleCoach == coach) return false;
         if (Camera.main == null || !TryGetFollowTorsoDirection(coach, out Vector3 torso) ||
             SelectFollowHeadingAxis(torso, torso, up, FollowHeadingAxis.None) != FollowHeadingAxis.Headward ||
             !CoachingActionLibrary.TryGetPracticeViewDirection(visibleCoach, gameObject.scene.name, up,

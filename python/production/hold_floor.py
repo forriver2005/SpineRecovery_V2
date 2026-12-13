@@ -89,6 +89,7 @@ class HoldFloor:
         self.bridge_shoulder_targets = None
         self.reason = reason
         self.rebase_pending = False
+        self.sidebridge_weight = 0.0
 
     def _vertex_heights(self, local: np.ndarray, selected=None) -> np.ndarray:
         """Skin selected contact vertices and return their model-local heights."""
@@ -184,6 +185,10 @@ class HoldFloor:
             self.rebase_pending = False
         if self.world_reference_y is not None:
             root[1] -= self.world_reference_y
+        if (self.action in ("sidebridge_left", "sidebridge_right") and local is not None
+                and self.contact_reference_y):
+            from production.sidebridge_contact import ground_sidebridge
+            return ground_sidebridge(root, local, self.action, self, self.sidebridge_weight)
         return root
 
     def bridge_shoulder_height(self, local: np.ndarray) -> float:

@@ -85,6 +85,8 @@ class HoldFloor:
         self.reference_y = None
         self.world_reference_y = None
         self.contact_reference_y = {}
+        self.sidebridge_pose = None
+        self.sidebridge_weight = 0.0
         self.bridge_root_xz = None
         self.bridge_shoulder_targets = None
         self.reason = reason
@@ -174,6 +176,10 @@ class HoldFloor:
                 else np.asarray(root_translation, dtype=np.float32).reshape(3).copy())
         if self.world_reference_y is not None:
             root[1] -= self.world_reference_y
+        if (self.action in ("sidebridge_left", "sidebridge_right")
+                and self.contact_reference_y and self.sidebridge_pose is not None):
+            from production.sidebridge_contact import ground_sidebridge
+            return ground_sidebridge(root, self.sidebridge_pose, self.action, self, self.sidebridge_weight)
         return root
 
     def bridge_shoulder_height(self, local: np.ndarray) -> float:

@@ -138,7 +138,7 @@ MAX_ELEVATION_DEG = 25.0    # bone elevation is heading-free: the user is not in
 
 def elevation_error(label: str, bone: np.ndarray, measured: np.ndarray) -> float:
     """|elevation(measured bone axis) - elevation(template bone axis)| in degrees (yaw-invariant)."""
-    axis = BONE_AXES[label]
+    axis = _bone_axis(label)
     el = lambda v: np.degrees(np.arcsin(np.clip(v[1], -1.0, 1.0)))
     return float(abs(el(measured @ axis) - el(bone @ axis)))
 
@@ -202,6 +202,14 @@ def diagnose_hold(samples: np.ndarray, labels, template: dict) -> dict:
             "elevationErrorDeg": {k: round(v, 1) for k, v in elevation.items()}}
 
 
+# At side rest the elbow raises the chest while the forearm and shanks stay level.
+_SIDE_REST_INCLINE = Rotation.from_euler("x", -24.0, degrees=True).as_matrix()
+_SIDE_REST_WAIST = {
+    "sidebridge_left": _SIDE_REST_INCLINE @ _frame((0, -1, 0), (0, 0, 1), (-1, 0, 0)),
+    "sidebridge_right": _SIDE_REST_INCLINE @ _frame((0, 1, 0), (0, 0, 1), (1, 0, 0)),
+}
+
+
 def fit_calibrator(calibrator, samples, action: str, start_pose: str):
     """Live and replay entry point: fit the limb corrections from the raw `samples` of the start hold
     and commit them to `calibrator` (headings/corrections) only if every limb passes.
@@ -219,6 +227,8 @@ def fit_calibrator(calibrator, samples, action: str, start_pose: str):
         detail = "; ".join(diagnostic.get("failures") or [diagnostic.get("reason", "unknown")])
         return False, (f"start pose fit ({action}/{start_pose}): 未找到符合起始姿势的稳定0.5秒；"
                        f"最佳窗口末帧={diagnostic.get('windowEnd', '-')}; {detail}")
+    if start_pose == "side_rest" and action in _SIDE_REST_WAIST:
+        template = {**template, "waist": _SIDE_REST_WAIST[action]}
     fitted, rejected = fit(
         template,
         holds,
@@ -244,10 +254,14 @@ def head_yaw(waist: np.ndarray) -> np.ndarray:
     return _yaw(float(np.arctan2(spine[0], spine[2])))
 
 
+def _bone_axis(label: str) -> np.ndarray:
+    return np.array([0., 1., 0.]) if label == "waist" else BONE_AXES[label]
+
+
 def swing_twist_deg(label: str, mount: np.ndarray):
     """Split a sensor-frame correction into the swing of the bone axis (changes where the bone points)
     and the twist about it (palm orientation only)."""
-    axis = BONE_AXES[label]
+    axis = _bone_axis(label)
     swing = _rotation_between(axis, mount @ axis)
     return _angle_deg(swing), _angle_deg(swing.T @ mount)
 
@@ -271,7 +285,7 @@ def fit(template: dict, holds: dict, waist: np.ndarray, free_twist=frozenset(), 
             continue
         target = facing @ bone
         measured = holds[label]
-        axis = BONE_AXES[label]
+        axis = _bone_axis(label)
         want, have = target @ axis, measured @ axis
         if label in free_twist:
             heading = np.eye(3)

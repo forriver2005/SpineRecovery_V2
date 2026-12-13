@@ -46,10 +46,8 @@ Rule (measured = calibrated sensor orientations of the output's frame, as postpr
 3. support arm: forearm = measurement; the upper arm is turned so the forearm's lowest surface
    point lies on the floor, the floor being the lowest surface point of the support leg and hip.
    The elbow bend follows from the geometry.
-4. spine: the chest has no sensor.  When even a vertical upper arm cannot reach the floor (the network
-   carries the shoulders up with the lifted pelvis), spine1-3 bend toward the support side until the
-   shoulder is one near-vertical upper arm above the forearm -- the forearm holds the shoulders while
-   the hips lift.
+4. spine: the chest has no sensor.  Bend spine1-3 to keep the shoulder above the planted elbow
+   when the network drops the chest at rest or carries the shoulder too high during a lift.
 5. head: not of interest (user) -- neck and head continue the spine in one line.
 Start template (as dead bug / bird dog use their start pose): in the start hold the hip, the support
 leg and the forearm all lie on the mat.  A straight leg then slopes down from the hip to the foot
@@ -86,7 +84,8 @@ SNAP_STILL_DEG = 1.5            # rise range within SNAP_WINDOW_S that counts as
 SNAP_WINDOW_S = 0.5
 SNAP_TIME_CONSTANT_S = 0.4
 MAX_DRIFT_DEG = 10.0
-SUPPORT_UPPER_ARM_DEG = 80.0    # upper arm elevation (below horizontal) the spine bend aims for
+MIN_SUPPORT_UPPER_ARM_DEG = 70.0  # keep the elbow within 20 degrees of vertical under the shoulder
+SUPPORT_UPPER_ARM_DEG = 80.0      # leave reach for the forearm to stay planted during a lift
 MAX_SPINE_BEND_DEG = 35.0
 SPINE = (3, 6, 9)
 TOP_ARM_ABOVE_HIP_M = 0.08      # the top arm lies on the side of the hip, not through it
@@ -105,6 +104,16 @@ SIDES = {   # support side -> joints / labels
 
 def _ramp(x, lo, hi):
     return float(np.clip((x - lo) / (hi - lo), 0.0, 1.0))
+
+
+def ground_sidebridge(root, local, action, floor, weight):
+    """Keep the rendered forearm and shank on the calibrated mat when the thigh lifts."""
+    if weight > 0.0:
+        heights = floor.contact_heights(action, local)
+        # The network's translation tracks the uncorrected elbow and knee. Only replace Y.
+        support = min(heights["hand"], heights["shank"])
+        root[1] += weight * (-support - root[1])
+    return root
 
 
 def _rotation_between(a, b):
@@ -208,6 +217,10 @@ class SideBridgeContact:
         self._rises = []
         self.lifted = False
         self.peak = 0.0
+
+    def resume_from_hold(self, pose):
+        """Keep established side support across the model reset without reusing sensor baselines."""
+        self.weight = _ramp(-self.cfg["sign"] * float(pose[0, 1, 0]), *GATE_ROLL)
 
     def _positions(self, g):
         p = np.zeros((24, 3))
@@ -402,16 +415,21 @@ class SideBridgeContact:
             _b, verts = self.forearm_region
             drop = float((verts @ forearm.T)[:, 1].min())
             length = float(np.linalg.norm(self.offsets[cfg["elbow"]]))
-            reach = length * math.sin(math.radians(SUPPORT_UPPER_ARM_DEG))
             g0 = np.asarray(_globals(new))
-            floor = self._lowest(g0, self._positions(g0), self.floor_region)
-            target = floor - drop + reach  # spine-independent
+            p0 = self._positions(g0)
+            elbow_y = self._lowest(g0, p0, self.floor_region) - drop
+            shoulder_y = p0[cfg["sh"], 1]
+            # Use the actual upper-arm length. Leave valid support alone between the two limits.
+            target = float(np.clip(shoulder_y,
+                                   elbow_y + length * math.sin(math.radians(MIN_SUPPORT_UPPER_ARM_DEG)),
+                                   elbow_y + length * math.sin(math.radians(SUPPORT_UPPER_ARM_DEG))))
             def excess(pose):
                 return self._positions(np.asarray(_globals(pose)))[cfg["sh"], 1] - target
             bend = 0.0
-            start = excess(new)
-            if start > 0:
-                sign = 1.0 if excess(self._with_spine_bend(new, 5.0)) < start else -1.0
+            start = shoulder_y - target
+            if abs(start) > 1e-6:
+                change = excess(self._with_spine_bend(new, 5.0)) - start
+                sign = 1.0 if start * change < 0 else -1.0
                 root = _root(lambda d: excess(self._with_spine_bend(new, sign * d)), 0.0, MAX_SPINE_BEND_DEG)
                 bend = sign * (MAX_SPINE_BEND_DEG if root is None else root)
                 new = self._with_spine_bend(new, bend)

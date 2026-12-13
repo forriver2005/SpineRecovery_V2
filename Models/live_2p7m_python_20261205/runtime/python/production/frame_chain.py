@@ -77,6 +77,9 @@ class LegChain:
         """Activate action start constraints and seed any matching contact calibration."""
         # 1. Enable the shared constraint for the accepted action and pose.
         self.start_pose.activate(action, start_pose)
+        if (action in SIDEBRIDGE_ACTIONS and start_pose == "side_rest"
+                and hold_outputs is not None and len(hold_outputs)):
+            self.sidebridge[SIDEBRIDGE_ACTIONS[action]].resume_from_hold(hold_outputs[-1])
         # 2. Seed the action-specific contact reference when its hold was accepted.
         if action == "birddog" and start_pose == "quadruped":
             # WHY: the accepted hold, not a later movement frame, establishes all four supports.
@@ -270,9 +273,12 @@ def postprocess_output(output, calibrator, lag, labels, arm_prior_enabled, model
         output = torch.from_numpy(local).to(output)
         leg_diag["curlup"] = contact
     if action_id in SIDEBRIDGE_ACTIONS and legs is not None:
-        # Side bridge only (sidebridge_contact.py): legs straight, support forearm on the floor.
+        # Side bridge only: bent knees and support forearm on the floor.
         local, contact = legs.sidebridge[SIDEBRIDGE_ACTIONS[action_id]].apply(
             output.detach().numpy().astype(np.float64), dt, measured=measured, labels=labels)
+        # This runtime calls grounded_root without passing the corrected pose.
+        legs.hold_floor.sidebridge_pose = local if measured is not None else None
+        legs.hold_floor.sidebridge_weight = contact["weight"] if measured is not None else 0.0
         output = torch.from_numpy(local).to(output)
         leg_diag["sidebridge"] = contact
     if action_id == "lyingcat" and legs is not None:

@@ -81,6 +81,10 @@ class LegChain:
         self.start_pose.activate(action, start_pose)
         if hold_outputs is not None and len(hold_outputs):
             self.last_valid_output = np.asarray(hold_outputs[-1], dtype=np.float64).copy()
+            if action in SIDEBRIDGE_ACTIONS and start_pose == "side_rest":
+                # The first prediction defines world floor height. Keep the planted forearm
+                # from the accepted hold instead of fading contact in again over that frame.
+                self.sidebridge[SIDEBRIDGE_ACTIONS[action]].resume_from_hold(self.last_valid_output)
         if action == "lyingcat" and hold_outputs is not None and len(hold_outputs):
             self.lyingcat.last_pose = np.asarray(hold_outputs[-1], dtype=np.float64).copy()
         # 2. Seed the action-specific contact reference when its hold was accepted.
@@ -287,9 +291,11 @@ def postprocess_output(output, calibrator, lag, labels, arm_prior_enabled, model
         output = torch.from_numpy(local).to(output)
         leg_diag["curlup"] = contact
     if action_id in SIDEBRIDGE_ACTIONS and legs is not None:
-        # Side bridge only (sidebridge_contact.py): legs straight, support forearm on the floor.
+        # Side bridge only: bent knees and support forearm on the floor.
         local, contact = legs.sidebridge[SIDEBRIDGE_ACTIONS[action_id]].apply(
             output.detach().numpy().astype(np.float64), dt, measured=measured, labels=labels)
+        # The lifted pelvis is pitched by the solver. Use its original side-lying gate.
+        legs.hold_floor.sidebridge_weight = contact["weight"] if measured is not None else 0.0
         output = torch.from_numpy(local).to(output)
         leg_diag["sidebridge"] = contact
     if action_id == "lyingcat" and legs is not None:

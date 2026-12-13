@@ -16,7 +16,6 @@ public sealed class JsonGamingUiController : MonoBehaviour
     private TMP_Text progressText;
     private Button startButton;
     private bool started;
-    private string selectedLevel = "standard";
 
     public void Initialize(
         JsonCoachGamingController gamingController,
@@ -32,9 +31,7 @@ public sealed class JsonGamingUiController : MonoBehaviour
         actionNameText = FindText("ActionName");
         progressText = FindText("Progress");
 
-        BindDifficultyButton("Simple", "simple");
-        BindDifficultyButton("Standard", "standard");
-        BindDifficultyButton("Hard", "hard");
+        DeadBugStartMenuController.HideGameDifficultyButtons(startMenuCanvas);
 
         // 查找并绑定开始按钮（可能有多个不同名称）
         startButton = FindButton("StartTraining");
@@ -104,6 +101,7 @@ public sealed class JsonGamingUiController : MonoBehaviour
         }
 
         started = true;
+        string selectedLevel = SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPrescriptionDifficulty ?? "standard";
         SpineFlowTrainingSession.BeginGameTraining(selectedLevel);
         startMenuCanvas?.SetActive(false);
         endMenuCanvas?.SetActive(false);
@@ -111,15 +109,6 @@ public sealed class JsonGamingUiController : MonoBehaviour
 
         Debug.Log($"[JsonGamingUiController] 开始游戏，难度：{selectedLevel}");
         controller.PlayAction();
-    }
-
-    private void BindDifficultyButton(string objectName, string level)
-    {
-        Button button = FindButton(objectName);
-        if (button != null)
-        {
-            ReplaceListeners(button, () => selectedLevel = level);
-        }
     }
 
     private void HandleCheckpointStarted(JsonGamingCheckpointInfo info)

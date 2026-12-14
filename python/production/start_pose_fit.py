@@ -123,8 +123,12 @@ TEMPLATES = {
 # the unconditional start-pose reset; the checked fit above never corrects the waist.
 _WAIST_QUADRUPED = _frame((1, 0, 0), (0, 0, 1), (0, -1, 0))      # trunk level, chest down
 _WAIST_SUPINE = _frame((-1, 0, 0), (0, 0, 1), (0, 1, 0))         # on the back, chest up
-_WAIST_SIDE_LEFT_DOWN = _frame((0, -1, 0), (0, 0, 1), (-1, 0, 0))
-_WAIST_SIDE_RIGHT_DOWN = _frame((0, 1, 0), (0, 0, 1), (1, 0, 0))
+# At rest the elbow props the chest up while the hip stays on the mat.
+# The measured spine elevation is about asin(0.40) (see sidebridge_contact).
+# Tilt only the waist in the head-up direction, keeping the forearm and shanks level.
+_SIDE_REST_INCLINE = Rotation.from_euler("x", -24.0, degrees=True).as_matrix()
+_WAIST_SIDE_LEFT_DOWN = _SIDE_REST_INCLINE @ _frame((0, -1, 0), (0, 0, 1), (-1, 0, 0))
+_WAIST_SIDE_RIGHT_DOWN = _SIDE_REST_INCLINE @ _frame((0, 1, 0), (0, 0, 1), (1, 0, 0))
 WAIST_TEMPLATES = {
     ("sidebridge_left", "side_rest"): _WAIST_SIDE_LEFT_DOWN,
     ("sidebridge_right", "side_rest"): _WAIST_SIDE_RIGHT_DOWN,

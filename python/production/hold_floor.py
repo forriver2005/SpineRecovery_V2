@@ -89,6 +89,7 @@ class HoldFloor:
         self.bridge_shoulder_targets = None
         self.reason = reason
         self.rebase_pending = False
+        self.sidebridge_weight = 0.0
 
     def _vertex_heights(self, local: np.ndarray, selected=None) -> np.ndarray:
         """Skin selected contact vertices and return their model-local heights."""
@@ -160,6 +161,13 @@ class HoldFloor:
         self.action = action
         self.rebase_pending = True
 
+    def arm_first_frame(self, action: str) -> None:
+        """Arm floor grounding from the first valid post-rebase frame (e.g. replay without hold_outputs)."""
+        self.reset("armed first frame")
+        if action in CONTACT_REGIONS:
+            self.action = action
+            self.rebase_pending = True
+
     def use_reference(self, action: str, reference_y: float | None,
                       world_reference_y: float | None = None) -> None:
         """Share the primary model's physical floor with a comparison model."""
@@ -180,10 +188,15 @@ class HoldFloor:
         if (self.rebase_pending and local is not None and self.action in CONTACT_REGIONS
                 and not np.allclose(local, np.eye(3)[None], atol=1e-5)):
             heights = self.contact_heights(self.action, np.asarray(local))
-            self.world_reference_y = float(np.median(list(heights.values()))) + float(root[1])
+            plane = min(heights.values()) if self.action == "crunch" else float(np.median(list(heights.values())))
+            self.world_reference_y = float(plane) + float(root[1])
             self.rebase_pending = False
         if self.world_reference_y is not None:
             root[1] -= self.world_reference_y
+        if (self.action in ("sidebridge_left", "sidebridge_right") and local is not None
+                and self.contact_reference_y):
+            from production.sidebridge_contact import ground_sidebridge
+            return ground_sidebridge(root, local, self.action, self, self.sidebridge_weight)
         return root
 
     def bridge_shoulder_height(self, local: np.ndarray) -> float:

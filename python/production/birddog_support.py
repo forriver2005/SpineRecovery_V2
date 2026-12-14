@@ -2,7 +2,7 @@
 import numpy as np
 
 SIDES = (("left", "ls", 1, 4, 7), ("right", "rs", 2, 5, 8))
-STILL_SECONDS = 0.25
+STILL_SECONDS = 0.12
 MAX_SENSOR_AGE_S = 0.10
 MAX_ANGULAR_SPEED_DEG_S = 15.0
 MAX_LINEAR_ACCEL_M_S2 = 0.65
@@ -92,7 +92,7 @@ class KneeSupportEvidence:
             duration = sum(item[0] for item in history)
             points = np.array([item[1] for item in history])
             excursion = float(np.max(np.linalg.norm(points[:, None] - points[None, :], axis=2)))
-            settled = duration >= STILL_SECONDS - 1e-6 and excursion <= 0.012
+            settled = duration >= STILL_SECONDS - 1e-6 and excursion <= 0.006
             if planted[knee] or captured:
                 self.flight.pop(side, None)
                 sensor['moving'] = False
@@ -113,7 +113,7 @@ class KneeSupportEvidence:
             candidate = bent and stable and returning and settled
             if flight is not None:
                 flight['confirm'] = flight['confirm'] + dt if candidate else 0.
-            allowed[side] = bool(captured or (candidate and flight['confirm'] >= STILL_SECONDS))
+            allowed[side] = bool(captured or candidate)
             reason = ('accepted hold' if captured else 'already planted' if planted[knee]
                       else 'missing/stale IMU' if not fresh else 'knee not bent'
                       if not bent else 'return not observed' if not returning

@@ -6,8 +6,8 @@ from production.arm_prior import PARENTS, _globals
 
 CHAINS = ((20, (16, 18, 20, 22)), (21, (17, 19, 21, 23)),
           (4, (1, 4, 7, 10)), (5, (2, 5, 8, 11)))
-MAX_ANGULAR_SPEED = np.deg2rad(360.)
-MAX_POINT_SPEED = 1.5
+MAX_ANGULAR_SPEED = np.deg2rad(540.)
+MAX_POINT_SPEED = 2.5
 
 
 class BirdDogTransitions:
@@ -32,6 +32,10 @@ class BirdDogTransitions:
         limited = []
         for contact, chain in CHAINS:
             planted = body.planted[contact]
+            if not planted:
+                # Never rate-limit lifted/reaching limbs so they track the model with zero lag.
+                self.settling.discard(contact)
+                continue
             stable = planted and self.locked.get(contact, False) and contact not in self.settling
             # A planted knee's thigh determines the support position. Keep it
             # exactly as solved; smoothing its distal joints cannot move the knee.

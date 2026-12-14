@@ -23,7 +23,13 @@ THIGH_BEARING_RAMP_M = (0.06, 0.18)
 THIGH_BEARING_RATE_DEG_PER_S = 240.0
 # A raised knee is identified from the network's left/right knee separation,
 # not a shank-angle or acceleration lift/landing classifier.
-KNEE_RELEASE_RAMP_M = (0.05, 0.12)
+KNEE_RELEASE_RAMP_M = (0.03, 0.08)
+TRUNK_JOINTS = (0, 3, 6, 9)
+TRUNK_HOLD_PULL = 0.25
+TRUNK_SMOOTH_TAU_S = 0.12
+PLANTED_SHANK_HOLD = 0.85
+PIN_ENGAGE_RATE_PER_S = 6.0
+PIN_RELEASE_RATE_PER_S = 8.0
 # Bound the one-time root-height calibration if the model predicts an implausible shoulder.
 MAX_ROOT_DROP_M = 0.20
 SUPPORTS = (("leftPalm", 20, HAND_CONTACT_M),
@@ -96,6 +102,7 @@ class BirdDogFloor:
         self.thigh_horizontal = {}
         self.anchors = None
         self.planted = {joint: False for joint in ANCHOR_JOINTS}
+        self.pin_weights = {joint: 0.0 for joint in ANCHOR_JOINTS}
         self.previous_world_positions = None
         self.previous_output_globals = None
         self.previous_knee_y = None
@@ -104,6 +111,9 @@ class BirdDogFloor:
         self.registration_offset = np.zeros(3, dtype=np.float64)
         self.registration_reference = np.zeros(3, dtype=np.float64)
         self.root_position_locked = False
+        self.trunk_reference = None
+        self.trunk_smoothed = None
+        self.planted_shank_globals = {}
         self.knee_evidence = KneeSupportEvidence()
         self.output_transitions = BirdDogTransitions()
         self.hands.reset(reason)
@@ -123,11 +133,15 @@ class BirdDogFloor:
         # captured from the first corrected output after this hold.
         self.anchors = None
         self.planted = {joint: False for joint in ANCHOR_JOINTS}
+        self.pin_weights = {joint: 0.0 for joint in ANCHOR_JOINTS}
         self.previous_world_positions = None
         self.previous_knee_y = None
         self.releasing_knees = set()
         self.registration_yaw = 0.0
         self.registration_offset = np.zeros(3, dtype=np.float64)
+        self.trunk_reference = None
+        self.trunk_smoothed = None
+        self.planted_shank_globals = {}
         self.hands.calibrate_quadruped_start_pose()
         if hold_outputs is None:
             return
@@ -162,33 +176,26 @@ class BirdDogFloor:
             self.hands._flatten_hands(corrected)
             corrected_holds.append(corrected)
             positions = self._positions(_globals(corrected))
-            # WHY: The stationary quadruped hold says all four supports touch
-            # one floor, although the five-IMU model can predict non-coplanar
-            # contacts. The robust centre of all four heights defines that floor.
-            floor_samples.append(float(np.median([
+            # Use the lowest support surface of the accepted hold as the ground plane
+            # so the body rests on y=0 without forcing knees and palms onto an artificial
+            # common height that bends elbows or tilts thighs.
+            floor_samples.append(float(min(
                 positions[20, 1] - HAND_CONTACT_M,
                 positions[21, 1] - HAND_CONTACT_M,
                 positions[4, 1] - KNEE_CONTACT_M,
                 positions[5, 1] - KNEE_CONTACT_M,
-            ])))
+            )))
         self.floor_reference_y = float(np.median(floor_samples))
-        reach_deficits = []
-        for corrected in corrected_holds:
-            globals_ = _globals(corrected)
-            positions = self._positions(globals_)
-            for _side, upper, forearm, wrist in ARMS:
-                upper_length = float(np.linalg.norm(self.offsets[forearm]))
-                forearm_y = float((globals_[forearm] @ self.offsets[wrist])[1])
-                lowest_surface = float(positions[upper, 1] - upper_length
-                                       + forearm_y - HAND_CONTACT_M)
-                reach_deficits.append(lowest_surface - self.floor_reference_y)
-        # WHY: Fix the allowance once from held shoulders. Frame-by-frame
-        # accumulation made the body visibly sink after calibration.
-        self.root_drop_m = min(MAX_ROOT_DROP_M, max(0.0, float(np.percentile(
-            reach_deficits, 95))))
+        self.root_drop_m = 0.0
         self.knee_hold_y = np.median(
             np.asarray([self._positions(globals_)[[4, 5], 1]
                         for globals_ in globals_by_frame]), axis=0)
+        from scipy.spatial.transform import Rotation
+        self.trunk_reference = {
+            joint: Rotation.from_matrix(poses[:, joint]).mean().as_matrix()
+            for joint in TRUNK_JOINTS
+        }
+        self.trunk_smoothed = {joint: rot.copy() for joint, rot in self.trunk_reference.items()}
 
     def _positions(self, globals_):
         """Compute SMPL joint positions from unmodified local rotations."""
@@ -337,12 +344,30 @@ class BirdDogFloor:
             return
         axis = reach / distance
         distance = float(np.clip(distance, abs(a - b) + 1e-6, a + b - 1e-6))
+        hip = 1 if upper == 16 else 2
+        anatomical = positions[hip] - shoulder
+        anatomical = anatomical - float(anatomical @ axis) * axis
+        anat_norm = float(np.linalg.norm(anatomical))
+        if anat_norm > 1e-6:
+            anatomical /= anat_norm
+        else:
+            basis = np.eye(3)[np.argmin(np.abs(axis))]
+            anatomical = basis - (basis @ axis) * axis
+            anatomical /= max(float(np.linalg.norm(anatomical)), 1e-9)
         bend = elbow - shoulder
         pole = bend - float(bend @ axis) * axis
-        if np.linalg.norm(pole) < 1e-6:
-            basis = np.eye(3)[np.argmin(np.abs(axis))]
-            pole = basis - (basis @ axis) * axis
-        pole /= np.linalg.norm(pole)
+        pole_norm = float(np.linalg.norm(pole))
+        # When the arm is nearly straight, bend-plane noise flips 180 deg;
+        # smoothly anchor the pole to the anatomical backward (toward-hip) direction.
+        blend = float(np.clip((pole_norm - 0.03) / 0.07, 0.0, 1.0))
+        if pole_norm > 1e-6:
+            pole_dir = pole / pole_norm
+            if float(pole_dir @ anatomical) < -0.2:
+                pole_dir = anatomical
+            pole = blend * pole_dir + (1.0 - blend) * anatomical
+        else:
+            pole = anatomical
+        pole /= max(float(np.linalg.norm(pole)), 1e-9)
         cosine = float(np.clip((a * a + distance * distance - b * b) / (2 * a * distance), -1.0, 1.0))
         new_elbow = shoulder + a * (cosine * axis + np.sqrt(1 - cosine * cosine) * pole)
         new_wrist = shoulder + distance * axis
@@ -374,8 +399,8 @@ class BirdDogFloor:
             if captured and joint in (4, 5):
                 landing.append(joint)
                 continue
-            lifting = (joint in (4, 5) and rise[joint - 4] > 0.015
-                       and velocity[joint - 4] > 0.04)
+            lifting = (joint in (4, 5) and rise[joint - 4] > 0.012
+                       and velocity[joint - 4] > 0.025)
             if joint in (20, 21):
                 lifting = self.hands.arm_up['left' if joint == 20 else 'right']
             if strengths[joint] < 0.5 or lifting:
@@ -417,34 +442,33 @@ class BirdDogFloor:
                 target = previous[joint].copy()
             self.anchors[joint] = target
             self.planted[joint] = True
+            if joint in (4, 5):
+                if not hasattr(self, "planted_shank_globals"):
+                    self.planted_shank_globals = {}
+                self.planted_shank_globals[joint] = _globals(pose)[joint].copy()
             self.releasing_knees.discard(joint)
 
     def _capture_initial_supports(self, pose):
-        """Place the raw hold footprint on the fixed floor before any limb fitting.
-
-        Raising knees by swinging thighs at a fixed pelvis height amplifies tiny
-        horizontal bearings into a wide stance. Preserve the accepted footprint
-        and let the root reachability solve choose the required body height.
-        """
+        """Anchor each support at its natural calibrated 3-D position without distorting the start pose."""
         positions = self._positions(_globals(pose))
-        floor = self.floor_reference_y + self.root_drop_m
         self.anchors = {}
-        for _name, joint, depth in SUPPORTS:
-            target = positions[joint].copy()
-            target[1] = floor + depth
-            self.anchors[joint] = target
+        g0 = _globals(pose)
+        for _name, joint, _depth in SUPPORTS:
+            self.anchors[joint] = positions[joint].copy()
             self.planted[joint] = True
-        self.registration_offset = np.array([
-            0., floor + KNEE_CONTACT_M - np.mean(positions[[4, 5], 1]), 0.])
-        self._pin_to_anchors(pose, {joint: 1. for joint in ANCHOR_JOINTS})
+            self.pin_weights[joint] = 1.0
+            if joint in (4, 5):
+                self.planted_shank_globals[joint] = g0[joint].copy()
+        self.registration_offset = np.zeros(3, dtype=np.float64)
         self.registration_reference = self.registration_offset.copy()
         self.root_position_locked = True
 
     def _pin_to_anchors(self, pose, strengths, temporary_joints=()):
-        """Solve root reachability, then enforce full 3-D contact constraints."""
+        """Solve root reachability, then smoothly enforce 3-D contact constraints."""
         from scipy.optimize import least_squares
+        from scipy.spatial.transform import Rotation
 
-        active = [j for j in ANCHOR_JOINTS if strengths[j] > 0.5]
+        active = [j for j in ANCHOR_JOINTS if strengths[j] > 1e-3]
         if not active:
             return
         positions = self._positions(_globals(pose))
@@ -479,16 +503,30 @@ class BirdDogFloor:
                                                     max_nfev=60, ftol=1e-10,
                                                     xtol=1e-10, gtol=1e-10).x
         for joint in active:
+            weight = float(np.clip(strengths[joint], 0.0, 1.0))
             target = self.anchors[joint] - self.registration_offset
             if joint in (20, 21):
-                self._two_bone_reach(pose, joint - 4, joint - 2, joint, target)
+                solved = pose.copy()
+                self._two_bone_reach(solved, joint - 4, joint - 2, joint, target)
+                if weight >= 0.999:
+                    pose[joint - 4] = solved[joint - 4]
+                    pose[joint - 2] = solved[joint - 2]
+                    pose[joint] = solved[joint]
+                else:
+                    for j in (joint - 4, joint - 2, joint):
+                        delta = Rotation.from_matrix(pose[j].T @ solved[j]).as_rotvec()
+                        pose[j] = pose[j] @ Rotation.from_rotvec(delta * weight).as_matrix()
             else:
                 thigh = joint - 3
                 g = _globals(pose)
                 positions = self._positions(g)
                 keep = g[joint].copy()
-                new = _rotation_between(g[thigh] @ self.offsets[joint],
-                                        target - positions[thigh]) @ g[thigh]
+                full_swing = _rotation_between(g[thigh] @ self.offsets[joint],
+                                               target - positions[thigh])
+                if weight < 0.999:
+                    rotvec = Rotation.from_matrix(full_swing).as_rotvec()
+                    full_swing = Rotation.from_rotvec(rotvec * weight).as_matrix()
+                new = full_swing @ g[thigh]
                 pose[thigh] = g[PARENTS[thigh]].T @ new
                 pose[joint] = new.T @ keep
         if temporary_joints and not self.root_position_locked:
@@ -546,24 +584,19 @@ class BirdDogFloor:
                 continue
             g = _globals(pose)
             points = self._positions(g)
-            if knee not in landing and points[knee, 1] >= floor + KNEE_CONTACT_M:
+            if points[knee, 1] >= floor + KNEE_CONTACT_M:
                 continue
             original = g[thigh].copy()
             shank = g[knee].copy()
-            self._aim_bone_height(pose, thigh, knee, floor + KNEE_CONTACT_M)
+            self._aim_bone_height(
+                pose, thigh, knee, floor + KNEE_CONTACT_M,
+                horizontal_hint=self.thigh_horizontal.get(thigh))
             corrected = _globals(pose)[thigh]
             swing = Rotation.from_matrix(corrected @ original.T).as_rotvec()
             angle = np.linalg.norm(swing)
             limit = np.deg2rad(10.)
-            if knee not in landing and angle > limit:
+            if angle > limit:
                 corrected = Rotation.from_rotvec(swing * (limit / angle)).as_matrix() @ original
-            if knee in landing and self.previous_output_globals is not None:
-                previous = self.previous_output_globals[thigh]
-                swing = Rotation.from_matrix(corrected @ previous.T).as_rotvec()
-                angle = np.linalg.norm(swing)
-                step = np.deg2rad(80.) * max(dt, 0.)
-                if angle > step:
-                    corrected = Rotation.from_rotvec(swing * (step / angle)).as_matrix() @ previous
             pose[thigh] = g[PARENTS[thigh]].T @ corrected
             pose[knee] = corrected.T @ shank
 
@@ -637,6 +670,49 @@ class BirdDogFloor:
                                           positions[hand, 1] + deficit)
         return self._mesh_surface_heights(pose)
 
+    def _stabilize_trunk(self, pose, gate, dt):
+        """Dampen involuntary torso wobble while preserving world orientation of limbs."""
+        if self.trunk_reference is None or gate < 0.5:
+            return
+        from scipy.spatial.transform import Rotation
+        raw_g = _globals(pose)
+        pull = TRUNK_HOLD_PULL * gate
+        alpha = 1.0 if dt <= 0.0 or TRUNK_SMOOTH_TAU_S <= 0.0 else 1.0 - np.exp(-dt / TRUNK_SMOOTH_TAU_S)
+        if self.trunk_smoothed is None:
+            self.trunk_smoothed = {joint: pose[joint].copy() for joint in TRUNK_JOINTS}
+        for joint in TRUNK_JOINTS:
+            ref = self.trunk_reference[joint]
+            delta = Rotation.from_matrix(ref.T @ pose[joint]).as_rotvec()
+            steadied = ref @ Rotation.from_rotvec(delta * (1.0 - pull)).as_matrix()
+            prev = self.trunk_smoothed[joint]
+            step = Rotation.from_matrix(prev.T @ steadied).as_rotvec()
+            smoothed = prev @ Rotation.from_rotvec(step * alpha).as_matrix()
+            self.trunk_smoothed[joint] = smoothed
+            pose[joint] = smoothed
+        # Preserve each limb's world orientation so trunk stabilization never pulls
+        # lifted arms or legs downward.
+        new_g = _globals(pose)
+        for limb_root in (1, 2, 16, 17):
+            pose[limb_root] = new_g[PARENTS[limb_root]].T @ raw_g[limb_root]
+
+    def _lock_planted_shanks(self, pose):
+        """Keep planted support shanks steady on the mat instead of wobbling."""
+        from scipy.spatial.transform import Rotation
+        saved = getattr(self, "planted_shank_globals", None)
+        if not saved:
+            return
+        for knee in (4, 5):
+            weight = float(self.pin_weights.get(knee, 0.0)) * PLANTED_SHANK_HOLD
+            if weight <= 1e-3:
+                continue
+            target_g = saved.get(knee)
+            if target_g is None:
+                continue
+            g = _globals(pose)
+            delta = Rotation.from_matrix(g[knee].T @ target_g).as_rotvec()
+            new_g = g[knee] @ Rotation.from_rotvec(delta * weight).as_matrix()
+            pose[knee] = g[PARENTS[knee]].T @ new_g
+
     def apply(self, local, dt):
         """Correct planted hands, fit support heights, and report fixed-floor errors."""
         pose = np.asarray(local, dtype=np.float64).copy()
@@ -675,6 +751,9 @@ class BirdDogFloor:
             self.hands._apply_calibrated_forearms(pose)
             self.hands._straighten_arms(pose)
         self.hands._flatten_hands(pose)
+        # Stabilize torso wobble before solving support anchors so planted
+        # hands and knees stay pinned cleanly to the mat.
+        self._stabilize_trunk(pose, gate, dt)
         knee_weights = self._knee_weights(raw_positions)
         strengths = self._anchor_strengths(knee_weights, gate)
         landing = []
@@ -689,19 +768,24 @@ class BirdDogFloor:
             knee_weights = {side: weight if self.planted[joint] or joint in landing else 0.
                             for side, joint, weight in (('left', 4, knee_weights['left']),
                                                        ('right', 5, knee_weights['right']))}
-        knee_weights = self._fit_supports(pose, knee_weights, dt)
+        if not self.root_position_locked:
+            knee_weights = self._fit_supports(pose, knee_weights, dt)
         self._prevent_distal_penetration(pose)
         mesh_surface = self._prevent_mesh_penetration(pose)
         if self.floor_reference_y is not None:
-            # Resolve the already planted supports before choosing a new world point.
-            strengths = {joint: float(self.planted[joint]) for joint in ANCHOR_JOINTS}
-            self._pin_to_anchors(pose, strengths)
-            self._resolve_free_knee_penetration(pose, strengths, landing, dt)
             if landing:
                 self._capture_landings(pose, landing, captured)
-                strengths = {joint: float(self.planted[joint]) for joint in ANCHOR_JOINTS}
-                self._pin_to_anchors(pose, strengths)
-            self._ease_released_knees(pose, strengths, dt)
+            # Smoothly ramp per-limb pin weights so engage/release never snaps in one frame.
+            for joint in ANCHOR_JOINTS:
+                target_w = 1.0 if (self.planted[joint] and self.anchors is not None and joint in self.anchors) else 0.0
+                prev_w = self.pin_weights.get(joint, 0.0)
+                rate = PIN_ENGAGE_RATE_PER_S if target_w > prev_w else PIN_RELEASE_RATE_PER_S
+                step = rate * max(dt, 0.0)
+                self.pin_weights[joint] = prev_w + float(np.clip(target_w - prev_w, -step, step))
+            strengths = {joint: self.pin_weights[joint] for joint in ANCHOR_JOINTS}
+            self._pin_to_anchors(pose, strengths)
+            self._resolve_free_knee_penetration(pose, strengths, landing, dt)
+            self._lock_planted_shanks(pose)
             # Only distal collision corrections may follow the positional solve.
             self._prevent_distal_penetration(pose)
         positions = self._positions(_globals(pose))

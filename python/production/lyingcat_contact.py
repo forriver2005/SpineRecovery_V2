@@ -357,12 +357,7 @@ class LyingCatContact:
         neutral_weight = 1.0 if self.neutral_target_deg is not None else support
         self.neutral_applied_deg = neutral_weight * self.neutral_offset_deg
         self.roll_applied_deg = neutral_weight * self.roll_offset_deg
-        if abs(self.neutral_applied_deg) < 1e-6 and abs(self.roll_applied_deg) < 1e-6:
-            return
         g = _globals(local)
-        head = self._headward(g, self._positions(g))
-        axis = np.cross(UP, head)                       # +angle about it pitches headward DOWN
-        keep = {joint: g[joint].copy() for joint in (18, 19)}
         if self.neutral_pitch:
             self.sensor_delta_deg = self._spine1_pitch(g) - float(np.mean(self.neutral_pitch))
         else:
@@ -371,6 +366,11 @@ class LyingCatContact:
             (LUMBAR_MOTION_GAIN - 1.0) * self.sensor_delta_deg,
             -MAX_LUMBAR_GAIN_EXTRA_DEG, MAX_LUMBAR_GAIN_EXTRA_DEG))
         effective_offset = self.neutral_applied_deg - self.lumbar_gain_extra_deg
+        if abs(effective_offset) < 1e-6 and abs(self.roll_applied_deg) < 1e-6:
+            return
+        head = self._headward(g, self._positions(g))
+        axis = np.cross(UP, head)                       # +angle about it pitches headward DOWN
+        keep = {joint: g[joint].copy() for joint in (18, 19)}
         new3 = _axis_rotation(axis, -effective_offset) @ g[3]
         # roll about the head direction; its sign sets which way the lateral axis rises
         side = 1.0 if float(np.cross(head, new3[:, 0])[1]) >= 0.0 else -1.0
@@ -379,17 +379,17 @@ class LyingCatContact:
         self._restore(local, keep)
 
     def _capture_neutral(self, local, dt):
-        """During the first NEUTRAL_CAPTURE_S of stable support: the offset that puts the spine1 bone on
-        the line spine1 joint -> shoulder midpoint (a straight back) for the waist reading held then."""
+        """Record the neutral waist pitch and roll right after reset without adding a fake hump.
+
+        The start-pose reset already aligns the waist to the flat quadruped template, where SMPL's
+        rest spine1->spine2 bone naturally dips ~11 deg below the shoulder chord; forcing it onto
+        the chord pitched spine1 up and spine2/3 down, pre-arching the back by ~17 deg at reset.
+        """
         if self.neutral_target_deg is not None or self.stable_s <= 0.0:
             return
         g = _globals(local)
-        p = self._positions(g)
-        head = self._headward(g, p)
-        chord = 0.5 * (p[16] + p[17]) - p[3]
-        chord = float(chord @ head) * head + chord[1] * UP          # sagittal part
         unshifted = self._spine1_pitch(g) - self.neutral_applied_deg
-        self.neutral_samples.append(_elevation(chord) - unshifted)
+        self.neutral_samples.append(0.0)
         self.neutral_pitch.append(unshifted)
         # a level trunk in the neutral hold: the waist sensor's side tilt then is mounting (2026-11-23:
         # worn at the front 044239/044417 read 9-14 deg, spine3 roll then sat on its 15 deg cap)

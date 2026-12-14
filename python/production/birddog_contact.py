@@ -26,11 +26,11 @@ TRUNK_GATE_RAMP = (35.0, 50.0)       # |spine1 axis elevation|: four-point below
 WEIGHT_RATE_PER_S = 2.0              # slower support transitions reduce visible foot jitter
 ARM_SUPPORT_RAMP = (40.0, 55.0)      # forearm -elevation: <=40 deg reaching, >=55 deg on the mat
 ARM_PLANT_DEG = 60.0                 # forearm at least this steep: planted, (re)capture its baseline
-ARM_RISE_RAMP = (5.0, 12.0)          # forearm rise above its planted elevation: >=12 deg reaching
+ARM_RISE_RAMP = (3.0, 8.0)          # forearm rise above its planted elevation: >=8 deg reaching
 ARM_CREEP_DEG = 3.0
 ARM_BASELINE_TIME_CONSTANT_S = 2.0
-ARM_WEIGHT_RATE_PER_S = 2.0          # avoid torso snaps as support confidence changes
-ARM_REPLANT_S = 1.0                  # lifted arm steep again this long: planted (fallback)
+ARM_WEIGHT_RATE_PER_S = 10.0         # fast release/replant without 0.5s lag
+ARM_REPLANT_S = 0.25                 # lifted arm steep again this long: planted (fallback)
 MAX_ROLL_DEG = 8.0                   # modest leveling; preserve the network trunk pose
 MAX_SPINE_DEG = 12.0                 # contact fit must not overpower a good prediction
 SPINE_TIME_CONSTANT_S = 0.25         # ease contact correction to reduce whole-body wobble

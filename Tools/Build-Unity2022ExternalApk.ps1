@@ -2,11 +2,16 @@ param(
     [Parameter(Mandatory = $true)] [string]$GradleProject,
     [Parameter(Mandatory = $true)] [string]$OutputApk,
     [string]$JavaHome = $env:JAVA_HOME,
+    [string]$Hospital,
+    [string]$HospitalRoot,
     [ValidateSet('Debug', 'Release')] [string]$Configuration = 'Debug'
 )
 
 $ErrorActionPreference = 'Stop'
 $projectPath = (Resolve-Path -LiteralPath $GradleProject).Path
+. (Join-Path $PSScriptRoot 'HospitalBrand.ps1')
+$brand = Resolve-MobileHospital -Root $HospitalRoot -Hospital $Hospital
+Write-MobileHospitalAsset -GradleProject $projectPath -Brand $brand
 $wrapperPath = Join-Path $PSScriptRoot 'GradleWrapper'
 $nativeSource = Join-Path (Split-Path $PSScriptRoot -Parent) 'NativeAndroid\mobileData'
 if (!(Test-Path -LiteralPath (Join-Path $JavaHome 'bin\java.exe'))) {

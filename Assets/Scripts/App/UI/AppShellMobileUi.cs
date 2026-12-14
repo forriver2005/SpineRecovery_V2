@@ -230,6 +230,7 @@ namespace SpineRecovery.App
 
             var workstation = QuestionnaireUi.Card(adminContent, 20, 222, 350, 168);
             MobileUi.Text(workstation, "医生端", 20, 16, 310, 32, 20, true);
+            HospitalLogo.Place(workstation, 294, 16, 36);
             string name = NativeMobileService.Available
                 ? NativeMobileService.Call<string>("workstationName") : "请在 Android 设备上扫码绑定";
             MobileUi.Text(workstation, name, 20, 50, 310, 44, 15, false, QuestionnaireUi.Muted);

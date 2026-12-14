@@ -1,5 +1,11 @@
 # SpineRecovery_V2
 
+## 独立构建 Android APK
+
+只需检出本仓库并拉取 Git LFS 资源。构建工具及命令见 [APK 打包说明](Tools/Build-5IMUV7.md)。医院配置和透明院徽保存在 [branding/hospitals](branding/hospitals/)。
+
+在 PowerShell 7 中运行 `./Tools/Build-5IMUV7.ps1 -ListHospitals` 查看可选医院。打包时加 `-ChooseHospital` 交互选择，或加 `-Hospital puh3` 指定医院。省略医院参数生成通用版。
+
 ## 当前游戏
 
 主要游戏场景如下。

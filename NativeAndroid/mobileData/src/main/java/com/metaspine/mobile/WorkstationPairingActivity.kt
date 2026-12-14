@@ -22,6 +22,7 @@ class WorkstationPairingActivity : Activity() {
     private lateinit var status: TextView
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var busy = false
+    private val brand by lazy { HospitalBrand(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +49,9 @@ class WorkstationPairingActivity : Activity() {
                 camera.pause()
                 try {
                     val code = PairingCode.parse(result.text)
-                    AlertDialog.Builder(this@WorkstationPairingActivity).setTitle("绑定 ${code.binding.hospitalName}")
+                    val icon = brand.icon(this@WorkstationPairingActivity, code.binding)
+                    AlertDialog.Builder(this@WorkstationPairingActivity).setIcon(icon)
+                        .setTitle(if (icon != null) "绑定医生端" else "绑定 ${code.binding.hospitalName}")
                         .setMessage("本机将连接此医生工作站。更换工作站时，原工作站的账号与缓存会独立保留。")
                         .setNegativeButton("取消") { _, _ -> scan() }
                         .setPositiveButton("确认绑定") { _, _ -> bind(code) }.show()
@@ -58,15 +61,17 @@ class WorkstationPairingActivity : Activity() {
     }
     private fun bind(code: PairingCode) {
         busy = true
-        status.text = "正在连接 ${code.binding.hospitalName}…"
+        status.text = if (brand.matches(code.binding)) "正在连接医生端…" else "正在连接 ${code.binding.hospitalName}…"
         scope.launch {
             try {
                 val access = withContext(Dispatchers.IO) { LocalServerDiscovery.redeem(applicationContext, code) }
                 UnifiedMobileBridge.acceptWorkstation(access)
                 val binding = access.binding
-                status.text = "绑定成功：${binding.hospitalName}。返回训练端即可注册或登录。"
-                AlertDialog.Builder(this@WorkstationPairingActivity).setTitle("绑定成功")
-                    .setMessage("${binding.hospitalName}\n授权编号 ${access.phoneId.takeLast(8)}\n请返回训练端注册或登录。")
+                val icon = brand.icon(this@WorkstationPairingActivity, binding)
+                val hospital = if (icon == null) binding.hospitalName + "\n" else ""
+                status.text = "绑定成功"
+                AlertDialog.Builder(this@WorkstationPairingActivity).setIcon(icon).setTitle("绑定成功")
+                    .setMessage("${hospital}授权编号 ${access.phoneId.takeLast(8)}\n请返回训练端注册或登录。")
                     .setPositiveButton("返回训练端") { _, _ -> finish() }.show()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { status.text = error.message ?: "绑定失败，请检查 Wi-Fi 后重新扫描" }

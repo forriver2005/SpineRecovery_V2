@@ -15,11 +15,11 @@ namespace SpineRecovery.App
     {
         internal enum MonthlyEntryStatus
         {
-            /// <summary>No assignment issued: row is greyed out and not tappable.</summary>
+            /// <summary>Mobile service unavailable.</summary>
             Disabled,
-            /// <summary>Pending assignment the patient has not opened yet: 「新」 hint.</summary>
+            /// <summary>A verified task is available.</summary>
             New,
-            /// <summary>Pending assignment already opened: still fillable this month.</summary>
+            /// <summary>No known pending tasks.</summary>
             Open,
         }
 
@@ -46,7 +46,6 @@ namespace SpineRecovery.App
             Pending,
             Done,
             Info,
-            New,
         }
 
         private sealed class Badge
@@ -66,10 +65,6 @@ namespace SpineRecovery.App
                     case BadgeKind.Info:
                         Fill.color = TileFill;
                         Caption.color = InfoText;
-                        break;
-                    case BadgeKind.New:
-                        Fill.color = QuestionnaireUi.DangerFill;
-                        Caption.color = QuestionnaireUi.DangerText;
                         break;
                     default:
                         Fill.color = QuestionnaireUi.BadgeFill;
@@ -116,7 +111,6 @@ namespace SpineRecovery.App
         private Badge trackerBadge;
         private Badge monthlyBadge;
         private RowRefs monthlyRow;
-        private Image monthlyNewDot;
         private string shownName = "";
 
         /// <summary>Free-form status line under the list (training launch errors, save confirmations).</summary>
@@ -140,26 +134,25 @@ namespace SpineRecovery.App
             RectTransform card = QuestionnaireUi.Card(root, 20f, 267f, CardWidth, 204f);
             BuildRow(card, 0, "追踪器连接与校准", "训练前先连接并校准传感器", DrawTracker, actions.OpenTracker, 56f, out trackerBadge);
             BuildRow(card, 1, "训练历史", "查看每次训练的记录", DrawClock, actions.OpenHistory, 0f, out _);
-            monthlyRow = BuildRow(card, 2, "月度问卷", "每月一次，了解恢复情况", DrawClipboard, actions.OpenMonthly, 68f, out monthlyBadge);
+            monthlyRow = BuildRow(card, 2, "月度问卷", "", DrawClipboard, actions.OpenMonthly, 68f, out monthlyBadge);
             for (int i = 0; i < 2; i++)
             {
                 QuestionnaireUi.Box(card, "Divider", QuestionnaireUi.Divider, 0.5f, 0f,
                     RowsTop + RowHeight * (i + 1) - 0.5f, CardWidth, 1f);
             }
-            monthlyNewDot = QuestionnaireUi.Box(card, "MonthlyNewDot", QuestionnaireUi.DangerText, 6f,
-                333f, RowsTop + RowHeight * 2f + 6f, 12f, 12f);
-            monthlyNewDot.gameObject.SetActive(false);
 
             Message = QuestionnaireUi.Label(root, "", 13, QuestionnaireUi.Muted, TextAnchor.UpperLeft,
                 FontStyle.Normal, 20f, 487f, 350f, 60f);
 
             RectTransform footer = QuestionnaireUi.Footer(root, 68f);
+            footer.anchoredPosition = new Vector2(0, -root.anchoredPosition.y);
             Button logout = QuestionnaireUi.MakeButton(footer, "Logout", Color.clear, 0.5f, 115f, 12f, 160f, 44f,
                 actions.Logout);
             QuestionnaireUi.Label(logout.transform, "退出登录", 15, QuestionnaireUi.Muted, TextAnchor.MiddleCenter,
                 FontStyle.Normal, 0f, 0f, 160f, 44f);
 
             QuestionnaireUi.Header(root, "训练首页", null);
+            HospitalLogo.Place(root, 334, 10, 36);
             return panel;
         }
 
@@ -184,23 +177,20 @@ namespace SpineRecovery.App
 
         private void ApplyMonthlyStatus(MonthlyEntryStatus status)
         {
-            if (monthlyRow == null || monthlyBadge == null || monthlyNewDot == null) return;
+            if (monthlyRow == null || monthlyBadge == null) return;
             switch (status)
             {
                 case MonthlyEntryStatus.Disabled:
                     SetMonthlyEnabled(false);
-                    monthlyNewDot.gameObject.SetActive(false);
                     monthlyBadge.Hide();
                     break;
                 case MonthlyEntryStatus.New:
                     SetMonthlyEnabled(true);
-                    monthlyNewDot.gameObject.SetActive(true);
-                    monthlyBadge.Set("新", BadgeKind.New);
+                    monthlyBadge.Set("待填写", BadgeKind.Info);
                     break;
                 default:
                     SetMonthlyEnabled(true);
-                    monthlyNewDot.gameObject.SetActive(false);
-                    monthlyBadge.Set("本月待填", BadgeKind.Info);
+                    monthlyBadge.Hide();
                     break;
             }
         }
@@ -258,7 +248,7 @@ namespace SpineRecovery.App
 
             float titleWidth = (badgeWidth > 0f ? BadgeRight - badgeWidth - 6f : 270f) - 72.5f;
             Text titleLabel = QuestionnaireUi.Label(row.transform, title, 17, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 72.5f, 12f, titleWidth, 22f);
+                FontStyle.Bold, 72.5f, string.IsNullOrEmpty(subtitle) ? 21f : 12f, titleWidth, 22f);
             Text subtitleLabel = QuestionnaireUi.Label(row.transform, subtitle, 13, QuestionnaireUi.Muted, TextAnchor.MiddleLeft,
                 FontStyle.Normal, 72.5f, 36f, titleWidth, 18f);
 

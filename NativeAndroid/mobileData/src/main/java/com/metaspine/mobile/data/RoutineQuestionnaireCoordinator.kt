@@ -58,7 +58,7 @@ class RoutineQuestionnaireCoordinator(
                 if (row.receiptAt == null && now() >= row.retryAt) sendReceipt(scope, credential, row, current)
             }
             nextRefreshAt = 0; refreshAttempts = 0
-            RoutineRefresh(store.read(scope), "已刷新。获取回执不代表已填写；未确认任务与草稿会继续保留。", true)
+            RoutineRefresh(store.read(scope), "", true)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             if (!current()) return@withLock RoutineRefresh(emptyList(), "账号已切换", false)

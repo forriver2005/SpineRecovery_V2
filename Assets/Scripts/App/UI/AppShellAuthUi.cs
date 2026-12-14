@@ -85,6 +85,7 @@ namespace SpineRecovery.App
             AuthText(content, "MetaSpine", 20, 102, 350, 36, 26, true, QuestionnaireUi.Ink, TextAnchor.MiddleCenter);
             AuthText(content, "腰椎康复系统", 20, 142, 350, 28, 15, false, QuestionnaireUi.Muted, TextAnchor.MiddleCenter);
             card = QuestionnaireUi.Box(content, "AuthCard", Color.white, 24, 20, 198, 350, 580).rectTransform;
+            HospitalLogo.Place(card, 286, 22, 40);
             return content;
         }
 

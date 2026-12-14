@@ -62,7 +62,12 @@ object UnifiedMobileBridge {
         foreground()
     }
 
-    @JvmStatic fun workstationName(): String = LocalServerDiscovery.binding?.hospitalName ?: "未绑定医生端"
+    private val brand by lazy { HospitalBrand(application) }
+    @JvmStatic fun hospitalLogo(): String = brand.logo()
+    @JvmStatic fun showHospitalLogo(): Boolean = brand.matches(LocalServerDiscovery.binding)
+    @JvmStatic fun workstationName(): String = LocalServerDiscovery.binding?.let {
+        if (brand.matches(it)) "已绑定" else it.hospitalName
+    } ?: "未绑定医生端"
     @JvmStatic fun workstationBound(): Boolean = LocalServerDiscovery.binding != null
     @JvmStatic fun openWorkstationScanner(host: android.app.Activity, target: String) {
         check(users.activeAccountId() == null) { "请先退出患者账号再更换工作站" }
@@ -83,7 +88,8 @@ object UnifiedMobileBridge {
         WorkstationBinding.save(application, access)
         LocalServerDiscovery.initialize(application)
         initializeStores()
-        unityMessage("OnWorkstationBound", "已绑定：${access.binding.hospitalName}，请注册或登录")
+        unityMessage("OnWorkstationBound", if (brand.matches(access.binding)) "绑定成功，请注册或登录"
+            else "已绑定：${access.binding.hospitalName}，请注册或登录")
     }
 
     @JvmStatic fun authenticate(account: String, password: String): Boolean = false

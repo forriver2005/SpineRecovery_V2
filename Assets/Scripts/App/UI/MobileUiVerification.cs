@@ -24,9 +24,10 @@ namespace SpineRecovery.App
         private static MemoryUsers users;
 
         public static void RunAdmin() => RunChecks(true);
+        public static void RunRoutine() => RunChecks(false, true);
         public static void Run() => RunChecks(false);
 
-        private static void RunChecks(bool adminOnly)
+        private static void RunChecks(bool adminOnly, bool routineOnly = false)
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("Run in an isolated batch editor.");
             checks.Clear();
@@ -59,6 +60,20 @@ namespace SpineRecovery.App
             try
             {
                 if (adminOnly) { VerifyAdmin(app); return; }
+                if (routineOnly)
+                {
+                    VerifyRoutine();
+                    var login = (GameObject)Call(shell, "CreateLoginPanel", canvas.transform);
+                    Render(login, "hospital-login");
+                    Check(login.transform.GetComponentsInChildren<Image>().Any(i => i.name == "BrandMark"), "MetaSpine is retained");
+                    login.SetActive(false);
+                    var home = (GameObject)Call(shell, "CreateHomePanel", canvas.transform);
+                    Render(home, "hospital-home");
+                    Check(!Texts(home).Any(t => t.text.Contains("本月待填")), "No unverified pending status");
+                    File.WriteAllLines(Path.Combine(output, "routine-checks.txt"), checks);
+                    Debug.Log("MOBILE_ROUTINE_PASS " + checks.Count);
+                    return;
+                }
                 VerifyAssets();
                 VerifyHistory();
                 VerifyIntake();
@@ -216,7 +231,8 @@ namespace SpineRecovery.App
             Set(shell, "routineTasks", JsonUtility.FromJson(json, listType));
             Call(shell, "RenderRoutineQuestion");
             Render(panel, "questionnaire-list");
-            Button(panel, "开始 / 继续填写").onClick.Invoke();
+            Check(!Texts(panel).Any(t => t.text.Contains("草稿")), "No instructional banner on the task list");
+            Button(panel, "填写").onClick.Invoke();
             Render(panel, "questionnaire-form");
             Call(shell, "SubmitServerRoutine", 1L);
             Check(Get<Text>(shell, "routineMessage").text.Contains("必填"), "Required unanswered questions block submission");
@@ -233,6 +249,7 @@ namespace SpineRecovery.App
             Set(shell, "routineTaskIndex", 1);
             Call(shell, "RenderRoutineQuestion");
             Check(Get<Text>(shell, "routinePrimaryLabel").text == "返回问卷列表", "Completed questionnaire is read-only with a return action");
+            Check(!Texts(panel).Any(t => t.text.Contains("感谢")), "Completed form shows one completion status");
             Render(panel, "questionnaire-completed"); panel.SetActive(false);
             var symptoms = new[] { "跳痛", "刺痛", "刀割痛", "锐痛", "疼痛牵扯感", "绞痛", "热灼痛", "持续固定痛", "胀痛", "触痛", "撕裂痛", "软弱无力", "厌烦", "害怕", "受罪、惩罚感" };
             string severity = "[{\"value\":\"none\",\"label\":\"无\"},{\"value\":\"mild\",\"label\":\"轻\"},{\"value\":\"medium\",\"label\":\"中\"},{\"value\":\"severe\",\"label\":\"重\"}]";
@@ -254,6 +271,12 @@ namespace SpineRecovery.App
         private static void Render(GameObject panel, string name, int width = 390, int height = 844, bool bottom = false)
         {
             panel.SetActive(true);
+            // Batch editor rendering does not invoke play-mode OnEnable callbacks.
+            foreach (var crest in panel.GetComponentsInChildren<HospitalLogo>())
+            {
+                Call(crest, "OnEnable");
+                Check(crest.GetComponent<RawImage>().texture != null, "Hospital crest renders on " + name);
+            }
             var texture = new RenderTexture(width * 2, height * 2, 24);
             camera.targetTexture = texture;
             camera.aspect = (float)width / height;

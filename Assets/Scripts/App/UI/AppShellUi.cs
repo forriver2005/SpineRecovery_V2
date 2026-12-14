@@ -327,8 +327,9 @@ namespace SpineRecovery.App
             UserSession session = bootstrap != null && bootstrap.State != null ? bootstrap.State.Session : null;
             if (session == null) return new HomeScreen.State { Name = "" };
 
-            HomeScreen.MonthlyEntryStatus monthlyStatus = NativeMobileService.Available
-                ? HomeScreen.MonthlyEntryStatus.Open : HomeScreen.MonthlyEntryStatus.Disabled;
+            var monthlyStatus = !NativeMobileService.Available ? HomeScreen.MonthlyEntryStatus.Disabled :
+                routineTasks?.items?.Any(RoutineEditable) == true ? HomeScreen.MonthlyEntryStatus.New :
+                HomeScreen.MonthlyEntryStatus.Open;
             return new HomeScreen.State
             {
                 Name = session.accountId,
@@ -1491,6 +1492,11 @@ namespace SpineRecovery.App
 
         private void RefreshPainSelectionUi(string[] keys, string[] labels)
         {
+            if (intakePainSlider != null)
+            {
+                intakePainSlider.interactable = !string.IsNullOrEmpty(selectedPainPart);
+                intakePainSlider.SetValueWithoutNotify(selectedPain);
+            }
             List<string> selectedLabels = new List<string>();
             for (int i = 0; i < painPartButtons.Length; i++)
             {

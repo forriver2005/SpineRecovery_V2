@@ -1,11 +1,20 @@
 param(
-    [Parameter(Mandatory = $true)] [string]$UnityExe,
+    [string]$UnityExe,
+    [string]$Hospital,
+    [switch]$ChooseHospital,
+    [switch]$ListHospitals,
+    [string]$HospitalRoot,
     [string]$JavaHome = $env:JAVA_HOME,
     [string]$OutputApk = 'Builds/5IMU.apk',
     [string]$Handoff
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'HospitalBrand.ps1')
+$brand = Resolve-MobileHospital -Root $HospitalRoot -Hospital $Hospital -ChooseHospital:$ChooseHospital -ListHospitals:$ListHospitals
+if ($ListHospitals) { return }
+if (!$UnityExe) { throw 'Specify -UnityExe to build an APK.' }
+if ($brand -and !$PSBoundParameters.ContainsKey('OutputApk')) { $OutputApk = "Builds/5IMU-$($brand.id).apk" }
 $unity = (Resolve-Path -LiteralPath $UnityExe).Path
 if (!$JavaHome -or !(Test-Path -LiteralPath (Join-Path $JavaHome 'bin/java.exe'))) { throw 'Set JAVA_HOME or pass -JavaHome with a JDK 17 or newer.' }
 $project = Split-Path -Parent $PSScriptRoot
@@ -34,4 +43,4 @@ try {
     $env:SPINE_APK_OUTPUT = $previousOutput
     $env:SPINE_GRADLE_EXPORT = $previousExport
 }
-& (Join-Path $PSScriptRoot 'Build-Unity2022ExternalApk.ps1') -GradleProject $gradle -OutputApk $output -JavaHome $JavaHome
+& (Join-Path $PSScriptRoot 'Build-Unity2022ExternalApk.ps1') -GradleProject $gradle -OutputApk $output -JavaHome $JavaHome -Hospital $brand.id -HospitalRoot $HospitalRoot

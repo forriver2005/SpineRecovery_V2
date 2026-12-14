@@ -55,7 +55,7 @@ namespace SpineRecovery.App
             routineMessage = MobileUi.Text(footer, "", 20, 72, 350, 48, 12, false, QuestionnaireUi.Muted, TextAnchor.UpperLeft);
             MobileUi.Header(root, "月度问卷", () =>
             {
-                if (routineTaskIndex >= 0) { routineTaskIndex = -1; RenderRoutineQuestion(); }
+                if (routineTaskIndex >= 0) { ReturnToRoutineList(); }
                 else bootstrap.Router.Navigate(AppRoute.Home);
             });
             RenderRoutineQuestion();
@@ -76,12 +76,12 @@ namespace SpineRecovery.App
         {
             if (bootstrap.State.Session == null || routineLoading || routineSubmitting) return;
             if (routineSaving || routineSaves.Count > 0 || routineSaveErrors.Count > 0)
-            { routineMessage.text = "请先保存当前答案；保存失败时可点击重试。"; return; }
+            { routineMessage.text = routineSaveErrors.Count > 0 ? "保存失败，请重试" : ""; return; }
             routineLoading = true;
             int epoch = routineEpoch;
             string account = bootstrap.State.Session.accountId;
-            routineMessage.text = "正在获取医生安排的问卷…";
-            UpdateRoutinePrimary();
+            routineMessage.text = "";
+            RenderRoutineQuestion();
             NativeMobileService.Instance.Request("routineRefresh", new NativeRequest { accountId = account }, reply =>
             {
                 if (epoch != routineEpoch || bootstrap.State.Session?.accountId != account) return;
@@ -89,6 +89,7 @@ namespace SpineRecovery.App
                 if (!reply.ok) { routineMessage.text = reply.error; RenderRoutineQuestion(); return; }
                 var list = MobileUi.ReadJson<RoutineList>(reply.dataJson);
                 if (list == null) { routineMessage.text = "问卷暂时无法读取，请重试。"; UpdateRoutinePrimary(); return; }
+                list.items = list.items?.Where(t => t != null).OrderBy(t => RoutineEditable(t) ? 0 : 1).ToArray();
                 routineTasks = list; routineTaskIndex = -1;
                 routineMessage.text = list.message ?? "";
                 RenderRoutineQuestion();
@@ -111,17 +112,25 @@ namespace SpineRecovery.App
             var current = CurrentRoutineTask;
             if (current == null) RefreshServerRoutine();
             else if (RoutineEditable(current)) SubmitServerRoutine(current.taskId);
-            else { routineTaskIndex = -1; RenderRoutineQuestion(); }
+            else ReturnToRoutineList();
+        }
+
+        private void ReturnToRoutineList()
+        {
+            routineTaskIndex = -1;
+            if (routineSaveErrors.Count == 0) routineMessage.text = "";
+            RenderRoutineQuestion();
         }
 
         private void UpdateRoutinePrimary()
         {
             if (routinePrimary == null) return;
             bool busy = routineLoading || routineSaving || routineSubmitting || routineSaves.Count > 0;
-            routinePrimary.interactable = !busy;
-            routinePrimaryLabel.text = routineLoading ? "正在加载…" : routineSubmitting ? "正在提交…" : busy ? "正在保存答案…" :
-                routineSaveErrors.Count > 0 ? "重试保存答案" : CurrentRoutineTask == null ? "刷新问卷" :
-                RoutineEditable(CurrentRoutineTask) ? "完成并提交" : "返回问卷列表";
+            routinePrimary.interactable = !busy && !(RoutineEditable(CurrentRoutineTask) &&
+                (CurrentRoutineTask.questions?.Length ?? 0) == 0 && routineSaveErrors.Count == 0);
+            routinePrimaryLabel.text = routineLoading ? "加载中…" : routineSubmitting ? "提交中…" : busy ? "保存中…" :
+                routineSaveErrors.Count > 0 ? "重试保存" : CurrentRoutineTask == null ? "刷新问卷" :
+                RoutineEditable(CurrentRoutineTask) ? "提交问卷" : "返回问卷列表";
         }
 
         private void RenderRoutineQuestion()
@@ -136,30 +145,29 @@ namespace SpineRecovery.App
 
         private void RenderRoutineList()
         {
-            MobileUi.Text(routineBody, "每月了解恢复情况", 20, 20, 350, 34, 24, true, QuestionnaireUi.Accent);
-            MobileUi.Text(routineBody, "按照医生的安排填写，答案会自动保存为草稿", 20, 65, 350, 44, 13, false, QuestionnaireUi.Muted);
             var tasks = routineTasks?.items ?? Array.Empty<RoutineTask>();
-            float y = 128;
+            float y = 20;
             if (tasks.Length == 0)
             {
-                var card = QuestionnaireUi.Card(routineBody, 20, y, 350, 216);
-                MobileUi.Asset(card, "HistoryClock", 147, 24, 56, 56);
-                MobileUi.Text(card, routineTasks == null ? "查看医生安排的问卷" : "暂无待填写问卷", 20, 100, 310, 30, 18, true, null, TextAnchor.MiddleCenter);
-                MobileUi.Text(card, "医生安排后，点击下方刷新即可查看。", 20, 145, 310, 48, 14, false, QuestionnaireUi.Muted, TextAnchor.MiddleCenter);
-                y += 240;
+                if (!routineLoading && string.IsNullOrEmpty(routineMessage.text))
+                    MobileUi.Text(routineBody, "暂无待填问卷", 20, 120, 350, 32, 17, false, QuestionnaireUi.Muted, TextAnchor.MiddleCenter);
+                y += 172;
             }
             for (int i = 0; i < tasks.Length; i++)
             {
                 var task = tasks[i];
                 if (task == null) continue;
                 int index = i;
-                var card = QuestionnaireUi.Card(routineBody, 20, y, 350, 156);
+                var card = QuestionnaireUi.Card(routineBody, 20, y, 350, 110);
                 bool done = !string.IsNullOrEmpty(task.completedAt), editable = RoutineEditable(task);
-                MobileUi.Text(card, task.name, 20, 16, 310, 48, 17, true);
-                MobileUi.Text(card, done ? "已完成 · " + MobileUi.Date(task.completedAt) : editable ? "待填写 · " + (task.questions?.Length ?? 0) + " 题" : "暂不可填写 · 刷新后查看状态", 20, 68, 310, 24, 13, false, QuestionnaireUi.Muted);
-                QuestionnaireUi.PillButton(card, done ? "查看已填答案" : editable ? "开始 / 继续填写" : "查看详情", 20, 104, 310, 40, false,
+                int answered = task.questions?.Count(q => q != null && HasRoutineAnswer(q)) ?? 0;
+                MobileUi.Text(card, task.name, 18, 10, 216, 56, 17, true);
+                MobileUi.Text(card, done ? "已完成 · " + MobileUi.Date(task.completedAt) : editable ?
+                    (answered > 0 ? $"已填 {answered} / {task.questions.Length} 题" : $"{task.questions?.Length ?? 0} 题") :
+                    "暂不可填", 18, 68, 216, 24, 13, false, QuestionnaireUi.Muted);
+                QuestionnaireUi.PillButton(card, done ? "查看" : editable ? (answered > 0 ? "继续" : "填写") : "详情", 244, 33, 88, 44, editable,
                     () => { routineTaskIndex = index; routineMessage.text = ""; RenderRoutineQuestion(); });
-                y += 172;
+                y += 124;
             }
             MobileUi.Height(routineBody, y + 20);
         }
@@ -170,21 +178,24 @@ namespace SpineRecovery.App
             bool completed = !string.IsNullOrEmpty(task.completedAt);
             var questions = (task.questions ?? Array.Empty<RoutineQuestion>()).Where(q => q != null).ToArray();
             int count = questions.Count(HasRoutineAnswer);
-            MobileUi.Text(routineBody, "月度评估", 20, 20, 250, 24, 14, true, QuestionnaireUi.Accent);
-            routineProgressLabel = MobileUi.Text(routineBody, completed ? "已完成" : count + " / " + questions.Length, 280, 20, 90, 24, 14, true, QuestionnaireUi.Accent, TextAnchor.MiddleRight);
-            QuestionnaireUi.Box(routineBody, "ProgressTrack", QuestionnaireUi.Divider, 4, 20, 54, 350, 8);
-            routineProgressBar = QuestionnaireUi.Box(routineBody, "Progress", QuestionnaireUi.Accent, 4, 20, 54, completed ? 350 : 350f * count / Math.Max(1, questions.Length), 8);
-            routineProgressBar.gameObject.SetActive(completed || count > 0);
-            MobileUi.Text(routineBody, task.name, 20, 80, 350, 62, 22, true, QuestionnaireUi.Accent);
-            MobileUi.Text(routineBody, editable ? "请按实际情况选择，标有 * 的项目为必填" : !string.IsNullOrEmpty(task.completedAt) ? "已完成 · " + MobileUi.Date(task.completedAt) : task.problem ?? "暂不可填写，请返回列表刷新。",
-                20, 148, 350, 48, 13, false, QuestionnaireUi.Muted);
-            float y = 212;
-            if (completed)
+            MobileUi.Text(routineBody, task.name, 20, 14, 350, 60, 20, true, QuestionnaireUi.Ink);
+            float y = 82;
+            if (editable)
             {
-                var success = QuestionnaireUi.Card(routineBody, 20, y, 350, 146);
-                MobileUi.Text(success, "已完成本次评估", 20, 20, 310, 32, 19, true, QuestionnaireUi.Accent);
-                MobileUi.Text(success, "你的回答已提交。感谢认真记录恢复情况，可返回列表查看其他问卷。", 20, 65, 310, 60, 14, false, QuestionnaireUi.Muted);
-                y += 162;
+                if (questions.Any(q => q.required))
+                    MobileUi.Text(routineBody, "* 必填", 20, 76, 220, 24, 13, false, QuestionnaireUi.Muted);
+                routineProgressLabel = MobileUi.Text(routineBody, count + " / " + questions.Length, 280, 76, 90, 24, 14, true, QuestionnaireUi.Accent, TextAnchor.MiddleRight);
+                QuestionnaireUi.Box(routineBody, "ProgressTrack", QuestionnaireUi.Divider, 4, 20, 108, 350, 8);
+                routineProgressBar = QuestionnaireUi.Box(routineBody, "Progress", QuestionnaireUi.Accent, 4, 20, 108, 350f * count / Math.Max(1, questions.Length), 8);
+                routineProgressBar.gameObject.SetActive(count > 0);
+                y = 132;
+            }
+            else
+            {
+                string status = completed ? "已完成 · " + MobileUi.Date(task.completedAt) :
+                    string.IsNullOrEmpty(task.problem) ? "暂不可填，请返回列表刷新" : task.problem;
+                var label = MobileUi.Text(routineBody, status, 20, y, 350, 80, 14, false, QuestionnaireUi.Muted, TextAnchor.UpperLeft);
+                y += Mathf.Max(30, label.preferredHeight / 3f) + 16;
             }
             for (int questionIndex = 0; questionIndex < questions.Length; questionIndex++)
             {
@@ -193,18 +204,17 @@ namespace SpineRecovery.App
                 {
                     int end = questionIndex + 1;
                     while (end < questions.Length && CompactRoutineOptions(questions[end]) && (questions[end].prompt?.Length ?? 0) <= 10) end++;
-                    var group = QuestionnaireUi.Card(routineBody, 20, y, 350, 60 + (end - questionIndex) * 64);
-                    MobileUi.Text(group, "选择符合你的情况", 20, 14, 310, 28, 17, true);
+                    var group = QuestionnaireUi.Card(routineBody, 20, y, 350, 16 + (end - questionIndex) * 64);
                     for (int index = questionIndex; index < end; index++)
                     {
                         var row = new GameObject("SeverityRow", typeof(RectTransform)).GetComponent<RectTransform>();
                         row.SetParent(group, false);
-                        QuestionnaireUi.Place(row, 0, 54 + (index - questionIndex) * 64, 350, 64);
+                        QuestionnaireUi.Place(row, 0, 14 + (index - questionIndex) * 64, 350, 64);
                         var item = questions[index];
                         MobileUi.Text(row, item.prompt + (item.required ? " *" : ""), 20, 0, 98, 50, 14, true);
                         RenderRoutineAnswer(task, item, row, 0, editable, 126, 204);
                     }
-                    y += 76 + (end - questionIndex) * 64;
+                    y += 32 + (end - questionIndex) * 64;
                     questionIndex = end - 1;
                     continue;
                 }
@@ -216,7 +226,7 @@ namespace SpineRecovery.App
                 RenderRoutineAnswer(task, q, card, promptHeight + 28, editable);
                 y += promptHeight + answerHeight + 58;
             }
-            if (questions.Length == 0 && !completed) MobileUi.Text(routineBody, "这份问卷暂无题目，请刷新后再试。", 20, y, 350, 60, 14, false, QuestionnaireUi.Muted);
+            if (questions.Length == 0 && editable) MobileUi.Text(routineBody, "这份问卷暂无题目，请刷新后再试。", 20, y, 350, 60, 14, false, QuestionnaireUi.Muted);
             MobileUi.Height(routineBody, y + 80);
         }
 
@@ -347,7 +357,7 @@ namespace SpineRecovery.App
             var pending = routineSaves.Dequeue();
             routineSaving = true;
             int epoch = routineEpoch;
-            routineMessage.text = "正在保存草稿…";
+            routineMessage.text = "";
             UpdateRoutinePrimary();
             NativeMobileService.Instance.Request("routineAnswer", pending.Request, reply =>
             {
@@ -359,7 +369,7 @@ namespace SpineRecovery.App
                     var owner = (routineTasks?.items ?? Array.Empty<RoutineTask>()).FirstOrDefault(t => t != null && t.taskId == pending.Request.taskId);
                     if (owner != null) routineSaveErrors[pending.Question] = owner;
                 }
-                routineMessage.text = routineSaveErrors.Count > 0 ? "部分答案保存失败，请点击重试。" : "草稿已保存，可稍后继续填写。";
+                routineMessage.text = routineSaveErrors.Count > 0 ? "保存失败，请重试" : "";
                 DrainRoutineSaves();
             });
         }
@@ -374,7 +384,7 @@ namespace SpineRecovery.App
             routineSubmitting = true;
             int epoch = routineEpoch;
             string account = bootstrap.State.Session.accountId;
-            routineMessage.text = "正在提交问卷…";
+            routineMessage.text = "";
             float offset = routineBody.anchoredPosition.y;
             RenderRoutineQuestion(); routineBody.anchoredPosition = new Vector2(0, offset);
             NativeMobileService.Instance.Request("routineSubmit", new NativeRequest { accountId = account, taskId = taskId }, reply =>
@@ -386,7 +396,7 @@ namespace SpineRecovery.App
                 if (list == null) { routineMessage.text = "提交结果暂时无法读取，请刷新确认。"; UpdateRoutinePrimary(); return; }
                 routineTasks = list;
                 routineTaskIndex = Array.FindIndex(list.items ?? Array.Empty<RoutineTask>(), t => t != null && t.taskId == taskId);
-                routineMessage.text = list.message ?? "问卷已提交。";
+                routineMessage.text = !string.IsNullOrEmpty(CurrentRoutineTask?.completedAt) ? "" : list.message ?? "";
                 RenderRoutineQuestion();
             });
         }

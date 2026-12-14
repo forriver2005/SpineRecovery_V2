@@ -39,11 +39,11 @@ public struct LyingCatPose
         pose.KneeAngle = 0.5f * (pose.LeftKneeAngle + pose.RightKneeAngle);
         pose.ArmAngle = 0.5f * (pose.LeftElbowAngle + pose.RightElbowAngle);
         pose.ShoulderTilt = Mathf.Abs(Vector3.Dot(ls.position-rs.position, up)) / torso;
-        pose.Supported = Mathf.Abs(Vector3.Dot((shoulders-hips.position).normalized, up)) < 0.93f &&
-            Vector3.Dot(ls.position-lh.position, up) > 0.06f*torso &&
-            Vector3.Dot(rs.position-rh.position, up) > 0.06f*torso &&
-            Vector3.Dot(hips.position-lk.position, up) > 0.05f*torso &&
-            Vector3.Dot(hips.position-rk.position, up) > 0.05f*torso;
+        pose.Supported = Mathf.Abs(Vector3.Dot((shoulders-hips.position).normalized, up)) < 0.96f &&
+            Vector3.Dot(ls.position-lh.position, up) > 0.035f*torso &&
+            Vector3.Dot(rs.position-rh.position, up) > 0.035f*torso &&
+            Vector3.Dot(hips.position-lk.position, up) > 0.025f*torso &&
+            Vector3.Dot(hips.position-rk.position, up) > 0.025f*torso;
         return true;
     }
 }
@@ -125,7 +125,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         user = trackedUser;
         restReference = restPose;
         holdReference = holdPose;
-        calibrated = Mathf.Abs(holdPose.SpineBend - restPose.SpineBend) > 0.08f;
+        calibrated = Mathf.Abs(holdPose.SpineBend - restPose.SpineBend) > 0.04f;
         tracker = FindTracker();
         constraint = user != null ? user.GetComponent<LyingCatAnatomicalConstraint>() : null;
         ApplyDifficultyProfile(DifficultyMode);
@@ -165,7 +165,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         if (!calibrated || worldUp.sqrMagnitude < 0.0001f ||
             !LyingCatPose.TryCapture(avatar, out LyingCatPose pose)) return false;
         return pose.Supported && GetProgress(pose) <= restProgress + 0.08f &&
-            Mathf.Abs(pose.KneeAngle - restReference.KneeAngle) <= 52f;
+            Mathf.Abs(pose.KneeAngle - restReference.KneeAngle) <= 70f;
     }
 
     public void SetDifficultyMode(HipThrustDifficultyMode mode)
@@ -181,19 +181,19 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         switch (mode)
         {
             case HipThrustDifficultyMode.Easy:
-                startProgress = 0.02f; enterProgress = 0.32f; exitProgress = 0.28f; restProgress = 0.30f;
-                minimumQuality = 22f; tolerance = 2.40f; targetHoldSeconds = 0.30f; maximumStableSpeed = 0.50f;
-                minimumPartQuality = 16f;
+                startProgress = 0.012f; enterProgress = 0.085f; exitProgress = 0.055f; restProgress = 0.077f;
+                minimumQuality = 10f; tolerance = 3.50f; targetHoldSeconds = 0.12f; maximumStableSpeed = 1.00f;
+                minimumPartQuality = 6f;
                 break;
             case HipThrustDifficultyMode.Hard:
-                startProgress = 0.03f; enterProgress = 0.50f; exitProgress = 0.43f; restProgress = 0.42f;
-                minimumQuality = 40f; tolerance = 1.45f; targetHoldSeconds = 0.75f; maximumStableSpeed = 0.30f;
-                minimumPartQuality = 30f;
+                startProgress = 0.020f; enterProgress = 0.140f; exitProgress = 0.088f; restProgress = 0.100f;
+                minimumQuality = 21f; tolerance = 2.30f; targetHoldSeconds = 0.30f; maximumStableSpeed = 0.65f;
+                minimumPartQuality = 14f;
                 break;
             default:
-                startProgress = 0.025f; enterProgress = 0.40f; exitProgress = 0.35f; restProgress = 0.36f;
-                minimumQuality = 30f; tolerance = 1.90f; targetHoldSeconds = 0.50f; maximumStableSpeed = 0.40f;
-                minimumPartQuality = 22f;
+                startProgress = 0.015f; enterProgress = 0.100f; exitProgress = 0.065f; restProgress = 0.085f;
+                minimumQuality = 15f; tolerance = 2.90f; targetHoldSeconds = 0.18f; maximumStableSpeed = 0.80f;
+                minimumPartQuality = 9f;
                 break;
         }
     }
@@ -254,7 +254,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
 
         if (!preparationSeen)
         {
-            preparationSeen = Confirm(HipThrustPhase.WaitingForRaise, CurrentProgress <= restProgress, dt, 0.05f);
+            preparationSeen = Confirm(HipThrustPhase.WaitingForRaise, CurrentProgress <= restProgress, dt, 0.025f);
             if (preparationSeen) restBaselineProgress = CurrentProgress;
             CurrentLiveComparisonScore = 0f;
             LiveScoreChanged?.Invoke(0f);
@@ -279,16 +279,16 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                 // Depart from the observed A baseline, including a partial A.
                 // A stationary pose in the expanded rest zone never auto-starts.
                 restBaselineProgress = Mathf.Min(restBaselineProgress, CurrentProgress);
-                float minimumDeparture = DifficultyMode == HipThrustDifficultyMode.Easy ? 0.05f :
-                    DifficultyMode == HipThrustDifficultyMode.Hard ? 0.08f : 0.06f;
+                float minimumDeparture = DifficultyMode == HipThrustDifficultyMode.Easy ? 0.040f :
+                    DifficultyMode == HipThrustDifficultyMode.Hard ? 0.060f : 0.050f;
                 float departureProgress = Mathf.Max(minimumDeparture, restBaselineProgress + startProgress);
-                if (Confirm(HipThrustPhase.Raising, CurrentProgress >= departureProgress && signedProgressSpeed > 0.008f, dt, 0.03f))
+                if (Confirm(HipThrustPhase.Raising, CurrentProgress >= departureProgress && signedProgressSpeed > 0.004f, dt, 0.02f))
                     ChangePhase(HipThrustPhase.Raising);
                 break;
             case HipThrustPhase.Raising:
                 if (CurrentProgress >= enterProgress)
                 {
-                    if (Confirm(HipThrustPhase.Holding, true, dt, 0.04f))
+                    if (Confirm(HipThrustPhase.Holding, true, dt, 0.035f))
                         ChangePhase(HipThrustPhase.Holding);
                 }
                 // A return trend can re-enter the wider A zone; continued
@@ -296,7 +296,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                 else if (Confirm(HipThrustPhase.WaitingForRaise,
                     CurrentProgress <= restProgress && (signedProgressSpeed < -0.015f ||
                     (phaseSeconds > 0.35f && Mathf.Abs(signedProgressSpeed) < 0.02f && progressSpeed < 0.04f)),
-                    dt, 0.05f)) ResetRound();
+                    dt, 0.025f)) ResetRound();
                 break;
             case HipThrustPhase.Holding:
                 peakProgress = Mathf.Max(peakProgress, CurrentProgress);
@@ -312,9 +312,9 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                 }
                 // Notice an intentional return near B, without waiting until
                 // the user has crossed most of the full A/B span.
-                bool returning = signedProgressSpeed < -0.025f && peakProgress - CurrentProgress >= 0.04f;
-                if (Confirm(HipThrustPhase.Lowering, phaseSeconds >= 0.06f &&
-                    (CurrentProgress <= exitProgress || returning), dt, 0.05f))
+                bool returning = signedProgressSpeed < -0.012f && peakProgress - CurrentProgress >= 0.020f;
+                if (Confirm(HipThrustPhase.Lowering, phaseSeconds >= 0.035f &&
+                    (CurrentProgress <= exitProgress || returning), dt, 0.025f))
                 {
                     CompleteRound();
                     ChangePhase(HipThrustPhase.Lowering);
@@ -322,17 +322,17 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                 break;
             case HipThrustPhase.Lowering:
                 troughProgress = Mathf.Min(troughProgress, CurrentProgress);
-                if (phaseSeconds >= 0.06f && CurrentProgress <= restProgress)
+                if (phaseSeconds >= 0.035f && CurrentProgress <= restProgress)
                 {
-                    if (Confirm(HipThrustPhase.WaitingForRaise, true, dt, 0.05f))
+                    if (Confirm(HipThrustPhase.WaitingForRaise, true, dt, 0.025f))
                     {
                         CommitRound();
                         ResetRound();
                     }
                 }
                 else if (Confirm(HipThrustPhase.Raising,
-                    CurrentProgress >= enterProgress && CurrentProgress >= troughProgress + 0.03f &&
-                    signedProgressSpeed > 0.02f, dt, 0.05f)) ChangePhase(HipThrustPhase.Raising);
+                    CurrentProgress >= enterProgress && CurrentProgress >= troughProgress + 0.029f &&
+                    signedProgressSpeed > 0.010f, dt, 0.025f)) ChangePhase(HipThrustPhase.Raising);
                 break;
         }
     }

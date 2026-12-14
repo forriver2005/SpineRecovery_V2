@@ -19,7 +19,7 @@ public sealed class RecordedHoldPreparation : MonoBehaviour
         if(reference==null||!DeadBugGamingPoseScorer.FloorOrientation(patient,out float actualFront,out float actualTilt))return false;
         if(Kind==RecordedActionHoldScoring.ActionKind.Crunch||Kind==RecordedActionHoldScoring.ActionKind.LyingCat)
         {
-            if(actualFront*front<=0||Mathf.Abs(actualTilt)>.93f)return false;
+            if(actualFront*front<=0||Mathf.Abs(actualTilt)>.96f)return false;
         }
         else if(Mathf.Abs(actualTilt-tilt)>.35f||Mathf.Abs(actualFront-front)>.45f||actualFront*front<0)return false;
         // Preparation is a relaxed support posture, not an exact copy of the actor's limb angles.

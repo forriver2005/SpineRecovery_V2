@@ -3,7 +3,7 @@ using UnityEngine;
 /// <summary>Fresh-frame, stable relaxed-pose admission for the crunch game, independent of hidden practice UI.</summary>
 public sealed class CrunchPreparationCalibration
 {
-    const float StableSeconds=0.75f;
+    const float StableSeconds=0.35f;
     Animator patient;AvatarMotionSource source;float referenceFront;int lastPacket;
     float stable,lastObserved;Quaternion[] previous;
     static readonly HumanBodyBones[] Bones={HumanBodyBones.Hips,HumanBodyBones.Chest,HumanBodyBones.LeftUpperLeg,HumanBodyBones.RightUpperLeg};
@@ -35,7 +35,7 @@ public sealed class CrunchPreparationCalibration
         bool posture=RelaxedPreparation.IsSupineBentKnee(patient)&&DeadBugGamingPoseScorer.FloorOrientation(patient,out float front,out _)&&front*referenceFront>0;
         if(!posture){stable=0;previous=null;Status="请仰卧屈膝、放松上背；双臂可自然放置";return;}
         bool still=previous!=null;var rotations=new Quaternion[Bones.Length];
-        for(int i=0;i<Bones.Length;i++){var b=patient.GetBoneTransform(Bones[i]);rotations[i]=b!=null?b.localRotation:Quaternion.identity;if(previous!=null&&Quaternion.Angle(previous[i],rotations[i])>10f)still=false;}
+        for(int i=0;i<Bones.Length;i++){var b=patient.GetBoneTransform(Bones[i]);rotations[i]=b!=null?b.localRotation:Quaternion.identity;if(previous!=null&&Quaternion.Angle(previous[i],rotations[i])>16f)still=false;}
         previous=rotations;stable=still?stable+dt:0;
         Status=still?$"正在校准 {Progress:P0} · 保持放松":"检测到移动，请保持稳定";
         if(stable>=StableSeconds){Ready=true;Running=false;Status="校准完成，可以开始训练";}

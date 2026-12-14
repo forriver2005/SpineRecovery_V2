@@ -64,8 +64,8 @@ public static class LumbarCoachMode
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
-            feedbackEnterMin = 0.45f, feedbackEnterMax = 1.40f, feedbackReleaseMin = 0.35f, feedbackReleaseMax = 1.50f, feedbackStableSeconds = 0.11f,
-            readyProgress = 0.08f, relaxedProgress = 0.40f, tiltTolerance = 52f, hipTolerance = 85f, scoreLeniency = 2.7f, axisMinimumDegrees = 3f, hapticMinimumSeconds = 0.07f,
+            feedbackEnterMin = 0.075f, feedbackEnterMax = 1.65f, feedbackReleaseMin = 0.045f, feedbackReleaseMax = 1.80f, feedbackStableSeconds = 0.055f,
+            readyProgress = 0.020f, relaxedProgress = 0.055f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.035f,
             scoringBones = Join(Torso, Legs, new[] { HumanBodyBones.LeftUpperArm,
                 HumanBodyBones.RightUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm }),
             movementBones = TrunkMotion
@@ -83,8 +83,8 @@ public static class LumbarCoachMode
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
-            feedbackEnterMin = 0.48f, feedbackEnterMax = 1.35f, feedbackReleaseMin = 0.38f, feedbackReleaseMax = 1.45f, feedbackStableSeconds = 0.10f,
-            readyProgress = 0.08f, relaxedProgress = 0.42f, tiltTolerance = 52f, hipTolerance = 85f, scoreLeniency = 2.7f, axisMinimumDegrees = 3f, hapticMinimumSeconds = 0.06f,
+            feedbackEnterMin = 0.080f, feedbackEnterMax = 1.60f, feedbackReleaseMin = 0.050f, feedbackReleaseMax = 1.75f, feedbackStableSeconds = 0.050f,
+            readyProgress = 0.025f, relaxedProgress = 0.060f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.030f,
             scoringBones = Join(Torso, Legs), movementBones = TrunkMotion
         },
         CreateSideBridgeProfile(true)

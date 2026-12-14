@@ -49,6 +49,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     private bool running;
     private bool autoRetryAvailable = true;
     private bool resumeGuidance;
+    private bool waitingForReadyVoice;
     private bool resumingTraining;
 
     internal static void PrepareGame(GameWorkoutScene game, FiveImuVmcSession source, string modelAction,
@@ -184,6 +185,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     {
         if (completed == null) return;
         guide.SetPreparationVisible(!paused);
+        if (waitingForReadyVoice) return;
         if (paused)
         {
             resumeGuidance = running;
@@ -204,7 +206,11 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         Destroy(this);
     }
 
-    internal void RestartOnResume() => resumeGuidance = true;
+    internal void RestartOnResume()
+    {
+        resumeGuidance = true;
+        if (waitingForReadyVoice) InterruptAttempt();
+    }
 
     private void InterruptAttempt()
     {
@@ -215,6 +221,8 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
 
     private static async Task CancelAttempt(CancellationTokenSource attempt, ClientWebSocket connection, Task start)
     {
+        // Publish interruption before Cancel can run Begin's cleanup inline.
+        await Task.Yield();
         try
         {
             if (start != null && connection?.State == WebSocketState.Open)
@@ -370,7 +378,20 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                 phase.text = resumingTraining ? "动作校准完成，继续训练" : "准备好了";
                 message.text = string.Empty;
                 lifetime.CancelAfter(Timeout.Infinite);
-                await WaitForVoice(resumingTraining ? "resume" : "ready", token);
+                if (guide != null)
+                {
+                    // The pose session is live. Pause the ready cue with the lesson clock and
+                    // allow a fresh frame to arrive if input was frozen at the end of the cue.
+                    waitingForReadyVoice = true;
+                    float readyAt = Time.time + PlayCalibrationVoice("ready");
+                    while (MobileCoachControls.IsPaused || Time.time < readyAt ||
+                           (!poseSource.HasAppliedPose && Time.time < readyAt + 0.5f))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        await Task.Yield();
+                    }
+                }
+                else await WaitForVoice(resumingTraining ? "resume" : "ready", token);
                 token.ThrowIfCancellationRequested();
                 if (interruption != null) return;
                 if (!poseSource.HasAppliedPose)
@@ -404,6 +425,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         }
         finally
         {
+            waitingForReadyVoice = false;
             if (interruption != null) await interruption;
             socket?.Dispose(); socket = null;
             startCommand = null;

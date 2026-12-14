@@ -48,16 +48,26 @@ internal static class CoachPreparationPreview
         using (var backend = new KeyframeCoachMotionBackend(animator, motion))
             backend.ReturnIdle();
 
-        if (CoachingActionLibrary.TryGetPracticeViewDirection(animator, scene.name, Vector3.up, out var view) &&
-            PracticeSessionController.TryCalculateYawAlignmentDegrees(view, Vector3.back, Vector3.up, out float yaw))
-            model.transform.rotation = Quaternion.AngleAxis(yaw, Vector3.up) * model.transform.rotation;
+        // Use the same original rig as the lesson without posing the saved scene objects.
+        var reference = Object.Instantiate(Resources.Load<GameObject>("ReplayAvatars/female"));
+        try
+        {
+            var source = reference.GetComponent<Animator>();
+            if (CoachingActionLibrary.TryGetPracticeViewDirection(source, motion, out var view) &&
+                PracticeSessionController.TryGetBodyHeadwardDirection(source, out var target) &&
+                PracticeSessionController.TryGetBodyHeadwardDirection(animator, out var actual) &&
+                PracticeSessionController.TryCalculateYawAlignmentDegrees(actual, target, Vector3.up, out float yaw))
+                model.transform.rotation = Quaternion.Inverse(Quaternion.LookRotation(-view, Vector3.up)) *
+                    Quaternion.AngleAxis(yaw, Vector3.up) * model.transform.rotation;
+        }
+        finally { Object.DestroyImmediate(reference); }
 
         // Fit the posed mesh rather than the imported T-pose bounds. Keep the scene camera untouched.
         var bounds = new Bounds(animator.GetBoneTransform(HumanBodyBones.Hips).position, Vector3.zero);
         var mesh = new Mesh();
         foreach (var renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>())
         {
-            renderer.BakeMesh(mesh);
+            renderer.BakeMesh(mesh, true);
             foreach (var vertex in mesh.vertices)
                 bounds.Encapsulate(renderer.transform.TransformPoint(vertex));
         }

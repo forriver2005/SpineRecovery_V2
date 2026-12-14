@@ -53,6 +53,21 @@ public class ViewFollowGroup : MonoBehaviour
         if (IsPracticeScene())
         {
             ResolvePracticeSession();
+            Quaternion headRotation = lockPitchAndRoll
+                ? GetYawOnlyRotation(head)
+                : head.rotation;
+            Vector3 unpitchedPosition = CalculatePracticePresentationPosition(
+                head.localToWorldMatrix,
+                verticalOffset,
+                distance);
+            if (practiceSession != null && practiceSession.LibraryPitch is float pitch)
+            {
+                // The session adds pitch only after tracking and scoring have sampled the pose.
+                currentOverheadPitchDegrees = pitch;
+                transform.SetPositionAndRotation(unpitchedPosition, headRotation);
+                return;
+            }
+
             float targetOverheadPitch =
                 practiceSession != null &&
                 practiceSession.IsLyingOverheadPresentationActive
@@ -65,13 +80,6 @@ public class ViewFollowGroup : MonoBehaviour
                 overheadTransitionSeconds,
                 Time.unscaledDeltaTime);
 
-            Quaternion headRotation = lockPitchAndRoll
-                ? GetYawOnlyRotation(head)
-                : head.rotation;
-            Vector3 unpitchedPosition = CalculatePracticePresentationPosition(
-                head.localToWorldMatrix,
-                verticalOffset,
-                distance);
             Quaternion presentationRotation =
                 CalculatePracticePresentationRotation(
                     headRotation,
@@ -189,6 +197,14 @@ public class ViewFollowGroup : MonoBehaviour
                 break;
             }
         }
+    }
+
+    // Both slots see the library ray regardless of their horizontal separation.
+    internal void CalculateLibraryView(Animator coach, Vector3 view, out float pitch, out float yaw)
+    {
+        Vector3 ray = coach.transform.localRotation * view;
+        pitch = Mathf.Asin(Mathf.Clamp(ray.y, -1f, 1f)) * Mathf.Rad2Deg;
+        yaw = Vector3.SignedAngle(Vector3.ProjectOnPlane(ray, Vector3.up), Vector3.back, Vector3.up);
     }
 
     public static Quaternion CalculatePracticePresentationRotation(

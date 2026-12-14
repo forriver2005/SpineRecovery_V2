@@ -195,6 +195,7 @@ public static class LumbarCoachMode
         CoachMotionFrame[] up = Slice(recorded.segments[0].frames, profile.from, profile.peak);
         CoachMotionFrame[] down = Slice(recorded.segments[0].frames, profile.returnFrom, profile.to);
         if (up.Length < 2 || down.Length < 2) return null;
+        var libraryPreparation = profile.rightSupport ? Copy(up[0], 0f) : null;
         if (profile.rightSupport)
             MirrorSideBridge(up, down);
         CoachMotionFrame.AlignSegmentEndpoints(
@@ -206,6 +207,8 @@ public static class LumbarCoachMode
         return new CoachMotionPackage
         {
             actionId = profile.actionId, displayName = profile.displayName,
+            libraryFirstFrame = recorded.segments[0].frames[0],
+            libraryPreparationFrame = libraryPreparation,
             packageId = "clip_" + profile.clip + (profile.rightSupport ? "_right_teaching" : "_teaching"), packageVersion = "1",
             sourceClipName = recorded.sourceClipName, fps = recorded.fps, setCount = 1,
             segments = new[]

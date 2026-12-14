@@ -22,7 +22,7 @@ public sealed class HipThrustCoachMode : MonoBehaviour
         }
 
         CoachMotionPackage package = SpineFlowTrainingSession.CachedMotionPackage;
-        if (package == null || !IsHipThrust(package.actionId) ||
+        if (package?.libraryFirstFrame == null || !IsHipThrust(package.actionId) ||
             package.packageId != "clip_26_teaching")
         {
             package = LoadPracticePackage();
@@ -115,6 +115,7 @@ public sealed class HipThrustCoachMode : MonoBehaviour
         return new CoachMotionPackage
         {
             actionId = "hip_thrust",
+            libraryFirstFrame = frames[0],
             packageId = "clip_26_teaching",
             packageVersion = "2",
             displayName = "臀桥",

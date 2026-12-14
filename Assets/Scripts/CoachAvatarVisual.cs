@@ -77,7 +77,7 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
         LateUpdate();
     }
 
-    private static Material[] ApplyStudioMaterials(GameObject model)
+    internal static Material[] ApplyStudioMaterials(GameObject model)
     {
         var shader = Resources.Load<Shader>("CoachAvatars/CoachStudio");
         var replacements = new Dictionary<Material, Material>();

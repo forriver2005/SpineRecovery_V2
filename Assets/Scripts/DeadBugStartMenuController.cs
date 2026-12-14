@@ -10,20 +10,6 @@ public class DeadBugStartMenuController : MonoBehaviour
 {
     public const float PracticeControlTopY = 350f;
     public const float PracticeControlVerticalSpacing = 175f;
-    private static bool showPracticeControlsOnNextLoad;
-    private static bool showPracticeStartOnNextLoad;
-
-    public static void ShowPracticeStartOnNextLoad()
-    {
-        showPracticeControlsOnNextLoad = false;
-        showPracticeStartOnNextLoad = true;
-    }
-
-    public static void ShowPracticeControlsOnNextLoad()
-    {
-        showPracticeStartOnNextLoad = false;
-        showPracticeControlsOnNextLoad = true;
-    }
     public event Action TrainingStarted;
     public Func<bool> TrainingStartAllowed { get; set; }
     public Func<string> TrainingStartBlockedReason { get; set; }
@@ -113,27 +99,35 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void Awake()
     {
+        ResolvePracticeCoachController();
+        ResolvePracticeSessionController();
+        ConfigurePracticeActionMenu();
+        if (practiceCoachController != null)
+        {
+            practiceCoachController.OnAllComplete += ShowEndMenu;
+        }
+
+        // Current lessons start automatically. The host is the active PracticeSession,
+        // so it must never be used as a menu root or hidden during playback.
+        if (PracticeSessionController.IsCurrentCoachScene(gameObject.scene.name))
+        {
+            SetPracticeActionMenuCanvasVisible(false);
+            SelectDifficulty(defaultDifficulty);
+            return;
+        }
+
         if (menuRoot == null)
         {
             menuRoot = gameObject;
         }
 
-        ResolvePracticeCoachController();
-        ResolvePracticeSessionController();
-        ConfigurePracticeActionMenu();
         ResolveTimesText();
         ResolveGamingCanvasRoot();
         ResolveEndMenuRoot();
         SpineFlowTrainingSession.PracticeStartConfirmationReset +=
             HandlePracticeStartConfirmationReset;
         SpineFlowTrainingSession.MobileSessionAccepted += RefreshTrainingVolumeText;
-        bool returningFromActionLibrary = IsPracticeCoachMode &&
-            showPracticeControlsOnNextLoad;
-        if (returningFromActionLibrary) showPracticeControlsOnNextLoad = false;
-        InitializePresentation(
-            showPracticeStartOnNextLoad || (!returningFromActionLibrary &&
-            SpineFlowTrainingSession.ShouldShowPracticeStartConfirmation));
-        showPracticeStartOnNextLoad = false;
+        InitializePresentation(SpineFlowTrainingSession.ShouldShowPracticeStartConfirmation);
 
         if (endMenuRoot != null)
         {
@@ -168,13 +162,6 @@ public class DeadBugStartMenuController : MonoBehaviour
         if (coachActionController != null)
         {
             coachActionController.ActionCompleted += ShowEndMenu;
-        }
-
-        ResolvePracticeCoachController();
-
-        if (practiceCoachController != null)
-        {
-            practiceCoachController.OnAllComplete += ShowEndMenu;
         }
 
         if (sideFeedback == null)
@@ -458,8 +445,7 @@ public class DeadBugStartMenuController : MonoBehaviour
         }
     }
 
-    // StartMenuCanvas is inactive during practice. The persistent practice
-    // controller must drive this gate; this component cannot rely on Update.
+    // The practice controller drives completion on the lesson clock.
     public void UpdatePracticeCompletionGate(float deltaTime)
     {
         // The final score popup and a spoken completion cue can finish in
@@ -647,12 +633,9 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public void ShowMenu()
     {
+        if (menuRoot == null) return;
         RefreshTrainingVolumeText();
-
-        if (menuRoot != null)
-        {
-            menuRoot.SetActive(true);
-        }
+        menuRoot.SetActive(true);
 
         HideWorldContentForMenu();
         if (IsPracticeCoachMode)
@@ -955,7 +938,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
         if (SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null)
         {
-            SpineRecovery.App.TrainingPauseMenu.ShowCoach(this, GetComponentInChildren<TMP_Text>(true)?.font);
+            SpineRecovery.App.TrainingPauseMenu.ShowCoach(this, practiceActionMenu?.GetComponentInChildren<TMP_Text>(true)?.font);
             return true;
         }
 

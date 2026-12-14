@@ -15,7 +15,7 @@ public sealed class CoachAvatarPicker : MonoBehaviour
           "CoachAvatars/Coach09_FemaleAthlete", "CoachAvatars/Coach10_Boxer" };
     public static IReadOnlyList<string> ModelPaths => ModelFiles;
     private static readonly string[] Labels = { "Rain", "Snow", "Female Athlete", "Boxer" };
-    private static int Selection
+    internal static int Selection
     {
         get
         {

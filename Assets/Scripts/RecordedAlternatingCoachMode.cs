@@ -19,15 +19,21 @@ public static class RecordedAlternatingCoachMode
     public static bool IsRecordedScene(string name) => IsDeadBugScene(name) ||
         name == CoachModeNavigation.BirdDogCoachScene || name == CoachModeNavigation.MaleBirdDogCoachScene;
 
+    internal static CoachMotionPackage LoadPracticePackage(string scene)
+    {
+        bool deadBug = IsDeadBugScene(scene);
+        var source = Resources.Load<TextAsset>(deadBug ? "ActionLibrary/Motions/clip_29" : "CoachMotions/BirdDogRecordedSides");
+        string json = source?.text;
+        if (string.IsNullOrEmpty(json)) return null;
+        var recording = JsonUtility.FromJson<CoachMotionPackage>(json);
+        return recording.segments.Length == 1 ? Build(recording, deadBug) : recording;
+    }
+
     private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         if (!IsRecordedScene(scene.name)) return;
-        bool deadBug = IsDeadBugScene(scene.name);
-        var source = Resources.Load<TextAsset>(deadBug ? "ActionLibrary/Motions/clip_29" : "CoachMotions/BirdDogRecordedSides");
-        string json = source?.text;
-        if (string.IsNullOrEmpty(json)) return;
-        var recording = JsonUtility.FromJson<CoachMotionPackage>(json);
-        var package = recording.segments.Length == 1 ? Build(recording, deadBug) : recording;
+        var package = LoadPracticePackage(scene.name);
+        if (package == null) return;
         SpineFlowTrainingSession.CacheMotionPackage(package);
         foreach (var root in scene.GetRootGameObjects())
         {

@@ -146,14 +146,19 @@ public static class LumbarCoachMode
         SceneManager.sceneLoaded += OnSceneLoaded;
     }
 
+    internal static CoachMotionPackage LoadPracticePackage(LumbarCoachProfile profile)
+    {
+        TextAsset source = Resources.Load<TextAsset>("ActionLibrary/Motions/clip_" + profile.clip);
+        string json = source?.text;
+        var recorded = string.IsNullOrEmpty(json) ? null : JsonUtility.FromJson<CoachMotionPackage>(json);
+        return recorded?.segments?.Length == 1 ? BuildPackage(profile, recorded) : recorded;
+    }
+
     private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         LumbarCoachProfile profile = ForScene(scene.name);
         if (profile == null) return;
-        TextAsset source = Resources.Load<TextAsset>("ActionLibrary/Motions/clip_" + profile.clip);
-        string json = source?.text;
-        var recorded = string.IsNullOrEmpty(json) ? null : JsonUtility.FromJson<CoachMotionPackage>(json);
-        var package = recorded?.segments?.Length == 1 ? BuildPackage(profile, recorded) : recorded;
+        var package = LoadPracticePackage(profile);
         if (package == null || !package.IsValid(out _))
         {
             Debug.LogError($"{profile.displayName}教练录制不可用。");

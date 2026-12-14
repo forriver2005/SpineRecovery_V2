@@ -388,7 +388,6 @@ public sealed class CoachingActionLibrary : MonoBehaviour
         retainedPracticeScene = default;
         retainedPracticeRoots = null;
         retainedRootActiveStates = null;
-        DeadBugStartMenuController.ShowPracticeStartOnNextLoad();
         SceneLoadingOverlay.Load(destination, LoadSceneMode.Single);
     }
 
@@ -603,7 +602,6 @@ public sealed class CoachingActionLibrary : MonoBehaviour
         }
 
         returnScene = null;
-        DeadBugStartMenuController.ShowPracticeControlsOnNextLoad();
         SceneManager.LoadScene(destination);
     }
 

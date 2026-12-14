@@ -121,8 +121,8 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         user = trackedUser;
         restReference = restPose;
         holdReference = holdPose;
-        calibrated = Mathf.Abs(holdPose.Lift - restPose.Lift) > 0.025f ||
-            Mathf.Abs(holdPose.CurlAngle - restPose.CurlAngle) > 5f;
+        calibrated = Mathf.Abs(holdPose.Lift - restPose.Lift) > 0.014f ||
+            Mathf.Abs(holdPose.CurlAngle - restPose.CurlAngle) > 3f;
         tracker = FindTracker();
         ApplyDifficultyProfile(DifficultyMode);
     }
@@ -132,12 +132,17 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         if (!calibrated || user == null || !user.isHuman) return false;
         active = true;
         TrackingAvailable = false;
+        ResetForNextRepetition();
+        SessionStarted?.Invoke(int.MaxValue);
+        return true;
+    }
+
+    public void ResetForNextRepetition()
+    {
         missingSeconds = 0f;
         HasCompletedRound = false;
         LastRoundScore = 0f;
         ResetRound();
-        SessionStarted?.Invoke(int.MaxValue);
-        return true;
     }
 
     public void CancelSession()
@@ -160,10 +165,10 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         // A crunch starts supine with bent knees. It does not require the
         // overhead hands of Dead Bug or the support geometry of Bird Dog.
         return Mathf.Abs(Vector3.Dot((shoulders - hips.position).normalized, poseUp)) <=
-                Mathf.Sin(35f * Mathf.Deg2Rad) &&
+                Mathf.Sin(48f * Mathf.Deg2Rad) &&
             GetProgress(pose) <= restProgress + 0.08f &&
-            Mathf.Abs(pose.KneeAngle - restReference.KneeAngle) <= 35f &&
-            pose.ShoulderTilt <= 0.16f;
+            Mathf.Abs(pose.KneeAngle - restReference.KneeAngle) <= 52f &&
+            pose.ShoulderTilt <= 0.25f;
     }
 
     public void SetDifficultyMode(HipThrustDifficultyMode mode)
@@ -179,19 +184,19 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         switch (mode)
         {
             case HipThrustDifficultyMode.Easy:
-                startProgress = 0.08f; enterProgress = 0.46f; exitProgress = 0.34f; restProgress = 0.22f;
-                minimumQuality = 42f; tolerance = 1.55f; targetHoldSeconds = 0.8f; maximumStableSpeed = 0.75f;
-                minimumPartQuality = 35f;
+                startProgress = 0.04f; enterProgress = 0.30f; exitProgress = 0.27f; restProgress = 0.25f;
+                minimumQuality = 22f; tolerance = 2.40f; targetHoldSeconds = 0.40f; maximumStableSpeed = 1.30f;
+                minimumPartQuality = 16f;
                 break;
             case HipThrustDifficultyMode.Hard:
-                startProgress = 0.16f; enterProgress = 0.78f; exitProgress = 0.62f; restProgress = 0.28f;
-                minimumQuality = 72f; tolerance = 0.88f; targetHoldSeconds = 2.0f; maximumStableSpeed = 0.38f;
-                minimumPartQuality = 55f;
+                startProgress = 0.08f; enterProgress = 0.50f; exitProgress = 0.43f; restProgress = 0.38f;
+                minimumQuality = 40f; tolerance = 1.45f; targetHoldSeconds = 1.00f; maximumStableSpeed = 0.75f;
+                minimumPartQuality = 30f;
                 break;
             default:
-                startProgress = 0.12f; enterProgress = 0.62f; exitProgress = 0.48f; restProgress = 0.26f;
-                minimumQuality = 58f; tolerance = 1.18f; targetHoldSeconds = 1.3f; maximumStableSpeed = 0.52f;
-                minimumPartQuality = 45f;
+                startProgress = 0.06f; enterProgress = 0.39f; exitProgress = 0.34f; restProgress = 0.30f;
+                minimumQuality = 30f; tolerance = 1.90f; targetHoldSeconds = 0.65f; maximumStableSpeed = 1.00f;
+                minimumPartQuality = 22f;
                 break;
         }
     }
@@ -236,7 +241,7 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
 
         if (!preparationSeen)
         {
-            preparationSeen = Confirm(HipThrustPhase.WaitingForRaise, CurrentProgress <= restProgress, dt, .10f);
+            preparationSeen = Confirm(HipThrustPhase.WaitingForRaise, CurrentProgress <= restProgress, dt, .05f);
             if (preparationSeen) restBaselineProgress = CurrentProgress;
             return;
         }
@@ -259,21 +264,21 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
                 // fresh upward movement so that this wider A zone cannot
                 // immediately start another raise while the user is resting.
                 restBaselineProgress = Mathf.Min(restBaselineProgress, CurrentProgress);
-                float departureProgress = Mathf.Max(startProgress, restBaselineProgress + 0.04f);
-                if (Confirm(HipThrustPhase.Raising, CurrentProgress >= departureProgress, dt, 0.08f))
+                float departureProgress = Mathf.Max(startProgress, restBaselineProgress + 0.02f);
+                if (Confirm(HipThrustPhase.Raising, CurrentProgress >= departureProgress, dt, 0.04f))
                     ChangePhase(HipThrustPhase.Raising);
                 break;
             case HipThrustPhase.Raising:
                 if (CurrentProgress >= enterProgress)
                 {
-                    if (Confirm(HipThrustPhase.Holding, true, dt, 0.10f))
+                    if (Confirm(HipThrustPhase.Holding, true, dt, 0.05f))
                         ChangePhase(HipThrustPhase.Holding);
                 }
                 // Returning to A during an aborted raise requires a genuinely
                 // relaxed pose. restProgress is only for the B-to-A descent;
                 // using it here would immediately cancel a newly started raise.
                 else if (Confirm(HipThrustPhase.WaitingForRaise,
-                    CurrentProgress <= startProgress * 0.5f, dt, 0.10f)) ResetRound();
+                    CurrentProgress <= startProgress * 0.5f, dt, 0.05f)) ResetRound();
                 break;
             case HipThrustPhase.Holding:
                 // A high torso average cannot compensate for a severely
@@ -290,7 +295,7 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
                     stabilityTotal += StabilityQuality;
                     validSamples++;
                 }
-                if (Confirm(HipThrustPhase.Lowering, CurrentProgress <= exitProgress, dt, 0.10f))
+                if (Confirm(HipThrustPhase.Lowering, CurrentProgress <= exitProgress, dt, 0.05f))
                 {
                     CompleteRound();
                     ChangePhase(HipThrustPhase.Lowering);
@@ -299,10 +304,10 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
             case HipThrustPhase.Lowering:
                 if (CurrentProgress <= restProgress)
                 {
-                    if (Confirm(HipThrustPhase.WaitingForRaise, true, dt, 0.10f)) ResetRound();
+                    if (Confirm(HipThrustPhase.WaitingForRaise, true, dt, 0.05f)) ResetRound();
                 }
                 else if (Confirm(HipThrustPhase.Raising,
-                    CurrentProgress >= enterProgress, dt, 0.08f)) ChangePhase(HipThrustPhase.Raising);
+                    CurrentProgress >= enterProgress, dt, 0.04f)) ChangePhase(HipThrustPhase.Raising);
                 break;
         }
     }

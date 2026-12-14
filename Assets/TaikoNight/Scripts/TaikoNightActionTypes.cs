@@ -24,6 +24,7 @@ public interface ITaikoHoldScorer
     float LastRoundScore { get; }
     event System.Action<float> RoundCompleted;
     bool BeginContinuousSession();
+    void ResetForNextRepetition();
     void CancelSession();
     void SetDifficultyMode(HipThrustDifficultyMode mode);
 }

@@ -8080,9 +8080,9 @@ MonoBehaviour:
     lowerLegWeight: 0.35
     headWeight: 0.08
   minimumTrackedBones: 8
-  calibrationStableDuration: 0.5
-  calibrationSampleDuration: 1.2
-  calibrationMotionLimit: 45
+  calibrationStableDuration: 0.25
+  calibrationSampleDuration: 0.7
+  calibrationMotionLimit: 75
   allowedMovingBoneFraction: 0.4
   autoCalibrateOnStart: 1
   disableCalibrationForFlowTest: 0

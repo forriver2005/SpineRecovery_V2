@@ -52,7 +52,7 @@ namespace TaikoNight
             if(tracked&&validPosture)FinalScore.ObserveMovement(i,new Vector2(progress,progress),atRest,atTop,end>=lower);
             FinalScore.ObservePart(i,FinalTrainingScore.Part.Lift,Part(0,top),tracked,scorer.CurrentLiveComparisonScore);
             FinalScore.ObservePart(i,FinalTrainingScore.Part.Lower,Part(lower,finish),tracked,scorer.CurrentLiveComparisonScore);
-            FinalScore.ObservePart(i,FinalTrainingScore.Part.Target,Part(top,lower),tracked,atTop?Mathf.Min(quality,100*Mathf.InverseLerp(.4f,.9f,progress)):0);
+            FinalScore.ObservePart(i,FinalTrainingScore.Part.Target,Part(top,lower),tracked,atTop?Mathf.Min(quality,100*Mathf.InverseLerp(.20f,.60f,progress)):0);
             double w=FinalScore.Attempts[i].plan.endpoint;
             finalReturns[i].Add(Part(finish-w,finish),tracked&&validPosture&&atRest?100:0,tracked);
             if(end>=finish-1e-5)FinalScore.SetEndpoint(i,false,finalReturns[i],w);
@@ -62,6 +62,12 @@ namespace TaikoNight
             int i=completedRepetitions;
             FinalScore.RecordHit(roundHit);roundHit=false;
             if(i>=0&&i<FinalScore.Planned)FinalScore.SetEndpoint(i,false,finalReturns[i],FinalScore.Attempts[i].plan.endpoint);
+            // A delayed return from this note must never complete the next note.
+            if (i + 1 < FinalScore.Planned)
+            {
+                scorer.ResetForNextRepetition();
+                lastCompletedScore = 0f;
+            }
         }
         void ShowFinalResult()
         {

@@ -193,6 +193,9 @@ public sealed class RhythmModeController : MonoBehaviour
         }
 
         ClearNotes();
+        // A new song clock starts at zero, so hit times from the previous set are invalid.
+        for (int i = 0; i < lastLaneHitTimes.Length; i++)
+            lastLaneHitTimes[i] = double.NegativeInfinity;
         songClock.StartClock();
         running = true;
         layout.SetVisible(true);

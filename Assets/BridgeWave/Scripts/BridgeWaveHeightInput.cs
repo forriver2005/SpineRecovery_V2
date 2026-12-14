@@ -19,6 +19,7 @@ namespace BridgeWave
         public bool Fresh { get; private set; }
         internal bool UsesFiveImu => FiveImuVmcSession.UsesModel(gameObject.scene);
         readonly HipThrustHoldGeometry geometry = new HipThrustHoldGeometry();
+        internal HipThrustHoldGeometry Geometry => geometry;
         bool targetsReady;
 
         void Start()

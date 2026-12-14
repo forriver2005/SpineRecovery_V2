@@ -8,6 +8,8 @@ import javax.sound.sampled.AudioInputStream;
 
 /** Runs with javac/java outside Unity. Virtual clock uses the packaged WAV frame lengths. */
 public final class CalibrationTimingTest implements CalibrationTiming.Host {
+    private static final int RETURN_SECONDS = 10;
+    private static final int RETURN_MS = RETURN_SECONDS * 1000;
     private final CalibrationTiming timing = new CalibrationTiming(this);
     private final List<String> speech = new ArrayList<>();
     private int now, samples, returns, lastDigit;
@@ -31,7 +33,7 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         int length = duration(clip);
         check(length > 100);
         if (clip.equals("calibration_end")) {
-            check(done == null && length < 5000);
+            check(done == null && length < RETURN_MS);
         } else if (done == null) {
             check(length < 1000);
             if (!clip.endsWith("3")) check(now - lastDigit == 1000);
@@ -84,17 +86,17 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
                 speech.clear();
                 hints.clear();
                 timing.captured(true, () -> timing.preview(verify, true));
-                for (int seconds = 5; seconds > 0; seconds--) {
-                    check(returns == 0 && now - captured == (5 - seconds) * 1000);
-                    check(hints.get(5 - seconds).equals(seconds + " 秒后自动返回首页"));
+                for (int seconds = RETURN_SECONDS; seconds > 0; seconds--) {
+                    check(returns == 0 && now - captured == (RETURN_SECONDS - seconds) * 1000);
+                    check(hints.get(RETURN_SECONDS - seconds).equals(seconds + " 秒后自动返回首页"));
                     tick();
                 }
-                check(returns == 1 && now - captured == 5000 && pending == null);
-                check(speech.equals(List.of("calibration_end")) && hints.size() == 5);
+                check(returns == 1 && now - captured == RETURN_MS && pending == null);
+                check(speech.equals(List.of("calibration_end")) && hints.size() == RETURN_SECONDS);
             }
             System.out.println(name + " sampled at " + captured + " ms");
         }
-        System.out.println(mode + " PASS, automatic return 5000 ms after final capture");
+        System.out.println(mode + " PASS, automatic return " + RETURN_MS + " ms after final capture");
         // Resuming does not restart the timer or repeat the completion voice.
         speech.clear();
         int start = now;
@@ -103,10 +105,10 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         now += 2350;
         timing.resumeReturn();
         drain();
-        check(now - start == 5000 && returns == 2 && speech.equals(List.of("calibration_end")));
+        check(now - start == RETURN_MS && returns == 2 && speech.equals(List.of("calibration_end")));
         timing.preview(verify, true);
         pending = null;
-        now += 6000;
+        now += RETURN_MS + 1000;
         timing.resumeReturn();
         check(returns == 3 && pending == null);
         // Between prescription items the preview still requires explicit confirmation.

@@ -41,6 +41,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
         sideBridge.Rule.HoldingCorrectly?"姿势达标 · 有效保持中":
         sideBridge.Rule.Phase==SideBridgeHoldRule.Stage.Lowering?"请完全放下后计次":"请按教练调整抬起幅度和姿势";
     readonly HipThrustHoldGeometry geometry = new HipThrustHoldGeometry();
+    internal HipThrustHoldGeometry Geometry => geometry;
     readonly HipThrustHoldGeometry coachGeometry = new HipThrustHoldGeometry();
     AvatarMotionSource motion;
     int lastCounter;
@@ -136,6 +137,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
                 valid=valid&&HipThrustHoldGeometry.HasSupineSupport(pose,geometry.holdTarget);
                 if(valid)
                 {
+                    geometry.CorrectSetOffset(pose);
                     Progress=geometry.CalculateProgress(pose); Quality=geometry.CalculatePoseQuality(pose,geometry.holdTarget,true);
                     if(geometry.TryMeasurePose(transport.CoachAnimator,out var expected))
                     {

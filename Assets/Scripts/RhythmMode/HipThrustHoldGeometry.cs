@@ -11,6 +11,7 @@ public sealed class HipThrustHoldGeometry
         public float leftHipAngle,rightHipAngle,leftKneeAngle,rightKneeAngle,bridgeLiftRatio;
         public bool hasBridgeLift,valid;
         public float bodyFrontUp,torsoVertical,torsoLift;
+        internal float leftFlexion, rightFlexion;
     }
     sealed class QualityRule
     {
@@ -27,6 +28,95 @@ public sealed class HipThrustHoldGeometry
         pose.torsoVertical<.7f&&Mathf.Abs(pose.bodyFrontUp)>.35f&&pose.bodyFrontUp*target.bodyFrontUp>0;
     public float currentLeftLegQuality,currentRightLegQuality,currentTorsoQuality;
     float liftStart, holdStart;
+
+    // A strap can move between sets. Keep the model calibration and recorded
+    // excursion intact. Only compare stable samples during the game countdown.
+    TargetPose firstRest, setRest;
+    int observedSet = -1, calibrationId, lastSequence = -1, stableSamples;
+    float stableSince, lastSampleAt, initialLift;
+    bool sampled;
+    float liftAngleOffset;
+    readonly Quaternion[] legOffsets = new Quaternion[scoredLegBones.Length];
+
+    internal void ObservePreparation(Animator patient, int completedSets)
+    {
+        if (observedSet != completedSets)
+        {
+            observedSet = completedSets;
+            stableSamples = 0;
+            setRest = null;
+            sampled = false;
+            lastSequence = -1;
+        }
+        if (patient == null || !FiveImuVmcSession.TryGetBridgeSample(patient.gameObject.scene, out int id, out int sequence))
+        {
+            stableSamples = 0;
+            setRest = null;
+            sampled = false;
+            return;
+        }
+        if (id != calibrationId)
+        {
+            calibrationId = id;
+            firstRest = setRest = null;
+            sampled = false;
+            stableSamples = 0;
+            lastSequence = -1;
+        }
+        if (sequence == lastSequence) return;
+        lastSequence = sequence;
+        float now = Time.unscaledTime;
+        float lift = MeasureLift(patient);
+        if (stableSamples == 0 || now - lastSampleAt > .15f || Mathf.Abs(lift - initialLift) > .025f)
+        {
+            stableSince = now;
+            stableSamples = 0;
+            initialLift = lift;
+            setRest = null;
+            sampled = false;
+        }
+        lastSampleAt = now;
+        if (++stableSamples < 6 || now - stableSince < .25f || sampled) return;
+        sampled = true;
+        if (!TryMeasurePose(patient,out var pose) || !pose.hasBridgeLift ||
+            Mathf.Abs(pose.bodyFrontUp) < .65f || pose.torsoVertical > .55f) return;
+        if (completedSets == 0)
+        {
+            if (Mathf.Abs(lift) <= .30f) firstRest = pose;
+            return;
+        }
+        if (firstRest == null || !HasSupineSupport(pose,firstRest)) return;
+        float delta = lift - firstRest.torsoLift;
+        // Ignore ordinary variation and large changes of posture. Never
+        // learn a new peak or adjust the reference during a repetition.
+        if (Mathf.Abs(delta) < .12f || Mathf.Abs(delta) > .32f ||
+            (delta > 0 ? lift < .40f : lift > .08f)) return;
+        liftAngleOffset = Elevation(lift) - Elevation(firstRest.torsoLift);
+        for (int i=0; i<scoredLegBones.Length; i++)
+        {
+            var bone = scoredLegBones[i];
+            legOffsets[i] = Quaternion.FromToRotation(pose.directions[bone],firstRest.directions[bone]);
+        }
+        setRest = pose;
+    }
+
+    static float Elevation(float lift) => Mathf.Asin(Mathf.Clamp(lift,-1,1));
+    float CorrectLift(float lift) => setRest == null ? lift : Mathf.Sin(Elevation(lift) - liftAngleOffset);
+
+    internal void CorrectSetOffset(TargetPose pose)
+    {
+        if (setRest == null) return;
+        pose.torsoLift = CorrectLift(pose.torsoLift);
+        pose.bridgeLiftRatio -= setRest.bridgeLiftRatio - firstRest.bridgeLiftRatio;
+        // Hip extension can cross straight (180 degrees). Preserve its sign
+        // until the change from the starting pose has been applied.
+        pose.leftHipAngle = 180 - Mathf.Abs(firstRest.leftFlexion + pose.leftFlexion - setRest.leftFlexion);
+        pose.rightHipAngle = 180 - Mathf.Abs(firstRest.rightFlexion + pose.rightFlexion - setRest.rightFlexion);
+        pose.leftKneeAngle -= setRest.leftKneeAngle - firstRest.leftKneeAngle;
+        pose.rightKneeAngle -= setRest.rightKneeAngle - firstRest.rightKneeAngle;
+        for (int i=0; i<scoredLegBones.Length; i++)
+            pose.directions[scoredLegBones[i]] = legOffsets[i] * pose.directions[scoredLegBones[i]];
+    }
 
     // Sample the same recording on each avatar. The start of the plateau is the
     // game's 100% mark. Keep the recorded peak as the pose quality target.
@@ -91,7 +181,7 @@ public sealed class HipThrustHoldGeometry
     float DynamicProgress(float lift) => Mathf.InverseLerp(liftStart, holdStart, lift);
 
     // The curve needs only the lift, without capturing a full scoring pose every frame.
-    internal float ReadProgress(Animator patient) => DynamicProgress(MeasureLift(patient));
+    internal float ReadProgress(Animator patient) => DynamicProgress(CorrectLift(MeasureLift(patient)));
 
     public float CalculateProgress(TargetPose pose)
     {
@@ -253,6 +343,8 @@ public sealed class HipThrustHoldGeometry
         Vector3 ankleMidpoint = 0.5f *
             (leftAnkle.position + rightAnkle.position);
         Vector3 ankleAxis = rightAnkle.position - leftAnkle.position;
+        pose.leftFlexion = Vector3.SignedAngle(-torso,leftKnee.position-hips.position,ankleAxis);
+        pose.rightFlexion = Vector3.SignedAngle(-torso,rightKnee.position-hips.position,ankleAxis);
         Vector3 torsoToFeet = ankleMidpoint - chest.position;
         Vector3 supportPlaneNormal = Vector3.Cross(ankleAxis, torsoToFeet);
         float bodySpan = torsoToFeet.magnitude;

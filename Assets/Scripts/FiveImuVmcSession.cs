@@ -133,6 +133,15 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         return instance != null && instance.trainingScene == scene && instance.lifetime != null;
     }
 
+    internal static bool TryGetBridgeSample(Scene scene, out int calibration, out int sequence)
+    {
+        calibration = sequence = 0;
+        if (!HasCalibration(scene) || instance.action != "hipthrust" || !instance.HasAppliedPose) return false;
+        calibration = instance.calibrationSessionId;
+        sequence = instance.newestFrame;
+        return true;
+    }
+
     internal static CoachCalibrationPanel BeginCoachPreparation(PracticeSessionController coach,
         CoachFlowPresentation guide, Action<bool> showUser, Action onComplete)
     {

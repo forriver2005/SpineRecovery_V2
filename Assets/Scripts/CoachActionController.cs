@@ -531,6 +531,7 @@ public class CoachActionController : MonoBehaviour
 
     private IEnumerator PlaySegmentedDeadBug(DifficultyProfile profile)
     {
+        CompletedActionRepetitions = 0;
         // deadbug_start is only the coach moving from standing to lying down.
         // Do not open the scoring session until that transition has finished.
         yield return PlaySegmentToEnd(startSegmentState, 1f);
@@ -538,7 +539,7 @@ public class CoachActionController : MonoBehaviour
         int pairCount = Mathf.Min(upSegmentStates.Length, downSegmentStates.Length);
         int safeLoopCount = Mathf.Max(1, profile.loopCount);
         int totalRepetitions = SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true
-            ? SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1).TotalRepetitions
+            ? PrescriptionGameSets.GameVolume(1, 1).TotalRepetitions
             : prescribedRepetitions>0?prescribedRepetitions:safeLoopCount*pairCount;
         safeLoopCount=Mathf.CeilToInt(totalRepetitions/(float)pairCount);
         int totalScoredSegments = Mathf.Max(1, totalRepetitions * 2);
@@ -547,7 +548,6 @@ public class CoachActionController : MonoBehaviour
         for(int i=0;i<AssessmentDurations.Length;i++)
             AssessmentDurations[i]=SegmentSeconds(upSegmentStates[i%pairCount],profile.upSpeed)+
                 SegmentSeconds(downSegmentStates[i%pairCount],profile.downSpeed);
-        CompletedActionRepetitions = 0;
         int completedScoredSegments = 0;
 
         ScoringSessionStarted?.Invoke();

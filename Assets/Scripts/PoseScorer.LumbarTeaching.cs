@@ -17,6 +17,7 @@ public partial class PoseScorer
     private bool lumbarPositiveHighlightCandidateActive;
     private bool lumbarPositiveHighlightConfirmed;
     private float lumbarPositiveHighlightStableSeconds;
+    private float flexionPreparationSeconds;
     private bool UsesLumbarTeaching => lumbarTeachingProfile != null;
     private bool UsesShortTeaching => UsesHipThrustTeaching || UsesLumbarTeaching;
     private IReadOnlyList<HumanBodyBones> EffectiveGuidanceBones =>
@@ -62,17 +63,22 @@ public partial class PoseScorer
             !guidanceInputIsFresh ||
             !HasPositiveTargetTracking(BodyPart.Torso) ||
             HasHardPoseConstraint() ||
-            !torsoDiagnostic.isValid ||
-            (!torsoDiagnostic.shouldClear && lumbarTeachingProfile.actionId != "cat_camel" &&
-             lumbarTeachingProfile.actionId != "curl_up") ||
+            // At segment start the coach may still be in the rest pose, so
+            // corrective diagnostics have no active axes until the hold.
+            (!lumbarTeachingProfile.UsesTrunkFlexion &&
+             (!torsoDiagnostic.isValid || !torsoDiagnostic.shouldClear)) ||
+            (!lumbarTeachingEvidence.HasBaseline &&
+             !lumbarTeachingEvidence.RecoverFlexionBaseline(userAnimator, coachAnimator)) ||
             !lumbarTeachingEvidence.TryGetProgress(userAnimator, out float progress))
         {
             ResetLumbarPositiveHighlightCandidate();
             return false;
         }
 
-        bool isInsideEnterBand = progress >= lumbarTeachingProfile.feedbackEnterMin && progress <= lumbarTeachingProfile.feedbackEnterMax;
-        return ConfirmLumbarPositiveTarget(isInsideEnterBand, Time.deltaTime);
+        bool holding = lumbarTeachingProfile.UsesTrunkFlexion && lumbarPositiveHighlightConfirmed;
+        float min = holding ? lumbarTeachingProfile.feedbackReleaseMin : lumbarTeachingProfile.feedbackEnterMin;
+        float max = holding ? lumbarTeachingProfile.feedbackReleaseMax : lumbarTeachingProfile.feedbackEnterMax;
+        return ConfirmLumbarPositiveTarget(progress >= min && progress <= max, Time.deltaTime);
     }
 
     private bool ConfirmLumbarPositiveTarget(bool isInsideEnterBand, float deltaTime)
@@ -258,6 +264,21 @@ public partial class PoseScorer
 
     private void CaptureTeachingPreparation()
     {
+        // Let the initial tracking pose settle briefly, then freeze the reference
+        // before the user begins to move. Never follow the bend during a rep.
+        if (UsesLumbarTeaching && lumbarTeachingProfile.UsesTrunkFlexion)
+        {
+            if (currentSegmentInfo.segmentKind != TrainingSegmentKind.Preparation ||
+                !guidanceInputIsFresh || HasHardPoseConstraint() || !HasPositiveTargetTracking(BodyPart.Torso))
+                return;
+            if (!lumbarTeachingEvidence.HasBaseline) flexionPreparationSeconds = 0f;
+            if (flexionPreparationSeconds < 0.3f && lumbarTeachingEvidence.Sample(userAnimator, coachAnimator, out _))
+            {
+                lumbarTeachingEvidence.CaptureBaseline();
+                flexionPreparationSeconds += Mathf.Min(Time.deltaTime, 0.1f);
+            }
+            return;
+        }
         if (!UsesShortTeaching ||
             (UsesLumbarTeaching && lumbarTeachingEvidence.HasBaseline) ||
             (UsesHipThrustTeaching && hasHipThrustRestPose) ||

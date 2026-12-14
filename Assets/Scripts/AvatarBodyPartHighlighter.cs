@@ -572,10 +572,10 @@ public sealed class AvatarBodyPartHighlighter : MonoBehaviour
             float depth = Vector3.Dot(offset, forward) / trunkLength;
             region[i] = torsoArea switch
             {
-                TorsoHighlightArea.Abdomen => height >= 0.14f && height <= 0.63f &&
-                    Mathf.Abs(across) <= 0.33f && depth >= 0.035f,
-                TorsoHighlightArea.Back => height >= 0.17f && height <= 0.90f &&
-                    Mathf.Abs(across) <= 0.29f && depth <= -0.035f,
+                TorsoHighlightArea.Abdomen => height >= 0.12f && height <= 0.65f &&
+                    depth >= -0.035f,
+                TorsoHighlightArea.Back => height >= 0.15f && height <= 0.90f &&
+                    depth <= -0.065f,
                 _ => height >= 0.10f && height <= 0.65f &&
                     (torsoArea == TorsoHighlightArea.LeftWaist ? -across : across) >= 0.16f
             };

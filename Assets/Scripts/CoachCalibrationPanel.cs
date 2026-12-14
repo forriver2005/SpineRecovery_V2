@@ -49,6 +49,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     private bool running;
     private bool autoRetryAvailable = true;
     private bool resumeGuidance;
+    private bool resumingTraining;
 
     internal static void PrepareGame(GameWorkoutScene game, FiveImuVmcSession source, string modelAction,
         GameFiveImuControls controls, TMP_Text title, TMP_Text hint)
@@ -65,6 +66,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         panel.message = hint;
         panel.completed = onComplete;
         panel.Initialize(source, modelAction);
+        panel.resumingTraining = whilePaused;
         panel.calibrationVoice.ignoreListenerPause = whilePaused;
         panel.Begin();
         return panel;
@@ -365,10 +367,10 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                 }
                 if (this == null || interruption != null) return;
                 showUser?.Invoke(true);
-                phase.text = "准备好了";
+                phase.text = resumingTraining ? "动作校准完成，继续训练" : "准备好了";
                 message.text = string.Empty;
                 lifetime.CancelAfter(Timeout.Infinite);
-                await WaitForVoice("ready", token);
+                await WaitForVoice(resumingTraining ? "resume" : "ready", token);
                 token.ThrowIfCancellationRequested();
                 if (interruption != null) return;
                 if (!poseSource.HasAppliedPose)

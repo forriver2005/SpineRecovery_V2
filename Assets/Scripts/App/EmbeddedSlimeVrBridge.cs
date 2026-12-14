@@ -8,6 +8,18 @@ namespace SpineRecovery.App
     /// </summary>
     public static class EmbeddedSlimeVrBridge
     {
+        internal static readonly string[] ImuRoles = {
+            "body:left_hand", "body:right_hand", "body:left_lower_leg", "body:right_lower_leg", "body:waist" };
+        internal static readonly string[] ImuNames = { "左手腕", "右手腕", "左小腿", "右小腿", "腰部" };
+
+        internal static SlimeVrHapticTrackerSnapshot ConnectedImu(SlimeVrHapticTrackerSnapshot[] trackers, int index)
+        {
+            if (trackers != null)
+                foreach (var tracker in trackers)
+                    if (tracker != null && tracker.connected && tracker.bodyPosition == ImuRoles[index]) return tracker;
+            return null;
+        }
+
         [System.Serializable]
         public sealed class RuntimeState
         {
@@ -187,8 +199,7 @@ namespace SpineRecovery.App
                     bool mounted = snapshot.Call<string>("getMountingMethod") == "AUTOMATIC" ||
                         snapshot.Call<bool>("getManualMountingConfigured") || snapshot.Call<bool>("getSavedMountingEnabled");
                     if (!mounted) return false;
-                    var required = new System.Collections.Generic.HashSet<string> {
-                        "body:left_hand", "body:right_hand", "body:left_lower_leg", "body:right_lower_leg", "body:waist" };
+                    var required = new System.Collections.Generic.HashSet<string>(ImuRoles);
                     for (int i = 0; i < trackers.Call<int>("size"); i++)
                         using (var tracker = trackers.Call<AndroidJavaObject>("get", i))
                         {

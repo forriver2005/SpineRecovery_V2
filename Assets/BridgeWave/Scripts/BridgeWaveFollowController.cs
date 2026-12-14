@@ -137,7 +137,9 @@ namespace BridgeWave
         }
         void LateUpdate()
         {
-            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape)) TogglePause();
+            // The training modal owns resume during IMU recovery. This game uses unscaled time.
+            if (Time.timeScale > 0f && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape)))
+                TogglePause();
             input.Read();
             if (State == RunState.Countdown)
             {

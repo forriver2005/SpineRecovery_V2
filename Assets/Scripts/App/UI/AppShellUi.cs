@@ -44,8 +44,6 @@ namespace SpineRecovery.App
         public bool IsActionCalibrationPending => calibrationAttempt?.SessionId != null;
         public string ActionCalibrationMessage { get; private set; }
         private float nextTrackerStatusRefresh, nextCalibrationImuRefresh;
-        private static readonly string[] CalibrationRoles = {
-            "body:left_hand", "body:right_hand", "body:left_lower_leg", "body:right_lower_leg", "body:waist" };
         private readonly Text[] imuNames = new Text[5], imuStates = new Text[5], imuBatteries = new Text[5];
         private readonly Image[] imuDots = new Image[5];
         private Text imuSummary;
@@ -1006,13 +1004,12 @@ namespace SpineRecovery.App
                 FontStyle.Bold, 18f, 12f, 180f, 32f);
             imuSummary = QuestionnaireUi.Label(sensors, "0 / 5 在线", 15, QuestionnaireUi.Accent,
                 TextAnchor.MiddleRight, FontStyle.Bold, 198f, 12f, 134f, 32f);
-            string[] names = { "左手腕", "右手腕", "左小腿", "右小腿", "腰部" };
-            for (int i = 0; i < CalibrationRoles.Length; i++)
+            for (int i = 0; i < EmbeddedSlimeVrBridge.ImuRoles.Length; i++)
             {
                 float y = 52f + i * 49f;
                 QuestionnaireUi.Box(sensors, "Divider", QuestionnaireUi.Divider, 0f, 18f, y, 314f, 1f);
                 imuDots[i] = QuestionnaireUi.Box(sensors, "Signal", QuestionnaireUi.Muted, 5f, 19f, y + 20f, 10f, 10f);
-                imuNames[i] = QuestionnaireUi.Label(sensors, names[i], 16, QuestionnaireUi.Muted,
+                imuNames[i] = QuestionnaireUi.Label(sensors, EmbeddedSlimeVrBridge.ImuNames[i], 16, QuestionnaireUi.Muted,
                     TextAnchor.MiddleLeft, FontStyle.Bold, 42f, y, 98f, 49f);
                 imuBatteries[i] = QuestionnaireUi.Label(sensors, "", 14, QuestionnaireUi.Muted,
                     TextAnchor.MiddleRight, FontStyle.Normal, 139f, y, 108f, 49f);
@@ -1041,9 +1038,9 @@ namespace SpineRecovery.App
         {
             int connected = 0;
             Color green = new Color(.055f, .47f, .34f);
-            for (int i = 0; i < CalibrationRoles.Length; i++)
+            for (int i = 0; i < EmbeddedSlimeVrBridge.ImuRoles.Length; i++)
             {
-                var live = trackers?.FirstOrDefault(t => t != null && t.connected && t.bodyPosition == CalibrationRoles[i]);
+                var live = EmbeddedSlimeVrBridge.ConnectedImu(trackers, i);
                 bool online = live != null;
                 if (online) connected++;
                 imuNames[i].color = online ? QuestionnaireUi.Ink : QuestionnaireUi.Muted;

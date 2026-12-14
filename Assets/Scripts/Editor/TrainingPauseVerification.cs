@@ -184,11 +184,55 @@ public static class TrainingPauseVerification
                 "Game remains paused when the action receiver is unavailable");
             Buttons(menu).Single(b => b.name == "返回暂停菜单").onClick.Invoke();
             Check(Buttons(menu).Any(b => b.name == "继续训练"), "Calibration failure leaves game controls available");
+            VerifyImuInterruption(game, menu);
         }
         finally
         {
             Call(menu, "Close");
         }
+    }
+
+    private static void VerifyImuInterruption(GameWorkoutScene game, TrainingPauseMenu menu)
+    {
+        var state = new EmbeddedSlimeVrBridge.RuntimeState {
+            serverReady = true,
+            trackers = new[] { "left_hand", "right_hand", "left_lower_leg", "right_lower_leg", "waist", "left_hand" }
+                .Select(role => new SlimeVrHapticTrackerSnapshot { bodyPosition = "body:" + role, connected = true }).ToArray()
+        };
+        var provider = typeof(TrainingPauseMenu).GetProperty("EditorImuState", Private);
+        provider.SetValue(null, new Func<EmbeddedSlimeVrBridge.RuntimeState>(() => state));
+        try
+        {
+            typeof(GameWorkoutScene).GetField("usesFiveImu", Private).SetValue(game, true);
+            state.trackers[4].connected = false;
+            Check((bool)Call(menu, "CheckImus"), "Ignore missing IMUs outside active play");
+            Call(menu, "Close");
+            typeof(HipThrustTaikoController).GetField("paused", Private).SetValue(game.taiko, false);
+            Set(game, "IsPlaying", true);
+            Call(menu, "Update");
+            Check(Time.timeScale == 0 && AudioListener.pause && !Buttons(menu).Any(b => b.name == "继续训练"),
+                "Missing IMU automatically pauses even during a countdown without a running game clock");
+            Button Reconnect() => Buttons(menu).Single(b => b.name == "重新校准");
+            Check(!Reconnect().interactable, "Duplicate wrist cannot replace a disconnected waist");
+            state.trackers[4].connected = true;
+            Call(menu, "CheckImus");
+            Check(Reconnect().interactable && Time.timeScale == 0 && AudioListener.pause,
+                "All roles online enables recalibration without automatic resume");
+            Call(menu, "Resume");
+            Check(Time.timeScale == 0 && AudioListener.pause, "Resume cannot bypass required calibration after reconnect");
+            state.serverReady = false;
+            Reconnect().onClick.Invoke();
+            Check(!Reconnect().interactable, "Recheck connection at click even before next poll");
+            Buttons(menu).Single(b => b.name == "结束训练").onClick.Invoke();
+            state.serverReady = true;
+            Call(menu, "CheckImus");
+            Buttons(menu).Single(b => b.name == "取消").onClick.Invoke();
+            Check(Reconnect().interactable && !Buttons(menu).Any(b => b.name == "继续训练"),
+                "Cancel exit returns to updated IMU status and still requires calibration");
+            Check(Resources.Load<AudioClip>("CoachLessons/Coach_calibration_guide_resume") != null,
+                "Resume calibration has a dedicated audio clip");
+        }
+        finally { provider.SetValue(null, null); }
     }
 
     private static Button[] Buttons(TrainingPauseMenu menu) => ((RectTransform)typeof(TrainingPauseMenu)

@@ -5,9 +5,10 @@ using UnityEngine.UI;
 namespace SpineRecovery.App
 {
     // One pause flow for phone-launched coaches and every game adapter.
-    public sealed class TrainingPauseMenu : MonoBehaviour
+    public sealed partial class TrainingPauseMenu : MonoBehaviour
     {
         private GameWorkoutScene game;
+        private MobileCoachControls coach;
         private TMP_FontAsset font;
         private GameObject root;
         private RectTransform card;
@@ -17,10 +18,8 @@ namespace SpineRecovery.App
         private float previousTimeScale;
         private bool previousAudioPause;
         private TrainingSessionService Training => AppBootstrap.Instance?.Training;
-        private bool IsPaused => game == null ? MobileCoachControls.IsPaused :
-            game.bridgeWave != null ? game.bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Paused :
-            game.taikoNightAction != null ? TaikoNight.TaikoNightPracticeClock.IsPaused :
-            game.taiko != null ? game.taiko.IsPaused : game.coach != null && game.coach.IsActionPaused;
+        // Some game adapters cannot toggle their own pause during countdown or a pose hold.
+        private bool IsPaused => game == null ? MobileCoachControls.IsPaused : game.IsPaused || (imuInterrupted && ownsPause);
 
         public static void Attach(GameWorkoutScene game)
         {
@@ -29,18 +28,25 @@ namespace SpineRecovery.App
             menu.font = game.font;
         }
 
+        internal static TrainingPauseMenu AttachCoach(MobileCoachControls controls, TMP_FontAsset font)
+        {
+            var menu = controls.GetComponent<TrainingPauseMenu>() ?? controls.gameObject.AddComponent<TrainingPauseMenu>();
+            menu.coach = controls;
+            if (font != null) menu.font = font;
+            return menu;
+        }
+
         public static void ShowCoach(DeadBugStartMenuController owner, TMP_FontAsset font)
         {
             // The start menu is inactive during playback. Keep lifecycle callbacks on the pause owner.
-            var host = MobileCoachControls.IsPaused ? MobileCoachControls.PausedOwner.gameObject : owner.gameObject;
-            var menu = host.GetComponent<TrainingPauseMenu>() ?? host.AddComponent<TrainingPauseMenu>();
-            menu.font = font;
-            menu.ShowPause();
+            var controls = MobileCoachControls.PausedOwner ?? owner.GetComponent<MobileCoachControls>();
+            if (controls != null) AttachCoach(controls, font).ShowPause();
         }
 
         private void Update()
         {
             if (leaving || Training?.CurrentPlan == null) return;
+            if (Time.unscaledTime >= nextImuCheck) CheckImus();
             if (IsPaused && root == null) ShowPause();
             else if (!IsPaused && root != null) Close();
         }
@@ -64,6 +70,11 @@ namespace SpineRecovery.App
                 var shade = TutorialUI.Box(root.transform, "遮罩", Vector2.zero, Vector2.zero, new Color(.025f, .055f, .075f, .97f));
                 shade.anchorMin = Vector2.zero; shade.anchorMax = Vector2.one;
                 shade.offsetMin = shade.offsetMax = Vector2.zero;
+            }
+            if (imuInterrupted)
+            {
+                ShowImuStatus();
+                return;
             }
             bool prescribed = Training.IsV2Prescription;
             Page("训练已暂停", calibrationRequired ? "请完成当前动作校准后继续训练" :
@@ -90,7 +101,7 @@ namespace SpineRecovery.App
 
         private void Recalibrate()
         {
-            if (!IsPaused || leaving || calibration != null) return;
+            if (!IsPaused || leaving || calibration != null || !CheckImus()) return;
             // A coach paused during the original preparation already owns the calibration flow.
             var guided = MobileCoachControls.PausedOwner?.Preparation;
             if (game == null && guided != null && guided.IsOpen)
@@ -123,9 +134,11 @@ namespace SpineRecovery.App
                     retryButton.gameObject.SetActive(action != null);
                 }, () =>
                 {
+                    if (!CheckImus()) return;
                     calibration = null;
+                    imuInterrupted = false;
                     calibrationRequired = false;
-                    Resume();
+                    ResumePlayback();
                 }, whilePaused: true);
         }
 
@@ -148,12 +161,20 @@ namespace SpineRecovery.App
             if (paused && calibration != null) ReturnToPause();
         }
 
-        private void Page(string title, string description)
+        private static void RemovePanel(GameObject panel)
         {
-            if (card != null) { card.gameObject.SetActive(false); Destroy(card.gameObject); }
+            panel.SetActive(false);
+            if (Application.isPlaying) Destroy(panel);
+            else DestroyImmediate(panel);
+        }
+
+        private TMP_Text Page(string title, string description)
+        {
+            reconnectButton = null;
+            if (card != null) RemovePanel(card.gameObject);
             card = TutorialUI.Box(root.transform, "暂停选项", Vector2.zero, new Vector2(1060, 880), TutorialUI.Panel);
             TutorialUI.Text(card, font, title, new Vector2(0, 335), new Vector2(960, 70), 48);
-            TutorialUI.Text(card, font, description, new Vector2(0, 250), new Vector2(960, 85), 28);
+            return TutorialUI.Text(card, font, description, new Vector2(0, 250), new Vector2(960, 85), 28);
         }
 
         private void Add(string text, float y, UnityEngine.Events.UnityAction action)
@@ -187,13 +208,24 @@ namespace SpineRecovery.App
 
         private void Resume()
         {
+            if (calibrationRequired || !CheckImus()) return;
+            ResumePlayback();
+        }
+
+        private void ResumePlayback()
+        {
             Close();
             if (!IsPaused) return;
             if (game == null) MobileCoachControls.PausedOwner.SetPaused(false);
-            else if (game.bridgeWave != null) game.bridgeWave.TogglePause();
+            else ToggleGamePause();
+        }
+
+        private void ToggleGamePause()
+        {
+            if (game.bridgeWave != null) game.bridgeWave.TogglePause();
             else if (game.taikoNightAction != null) game.taikoNightAction.TogglePause();
             else if (game.taiko != null) game.taiko.TogglePause();
-            else game.coach.TogglePause();
+            else game.coach?.TogglePause();
         }
 
         private void Leave(System.Action action)
@@ -207,7 +239,7 @@ namespace SpineRecovery.App
         private void Close()
         {
             CancelCalibration();
-            if (root != null) { root.SetActive(false); Destroy(root); root = null; card = null; }
+            if (root != null) { RemovePanel(root); root = null; card = null; }
             if (!ownsPause) return;
             ownsPause = false;
             Time.timeScale = previousTimeScale;

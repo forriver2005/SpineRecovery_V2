@@ -496,50 +496,24 @@ namespace SpineRecovery.App
     /// <summary>Pre-training questionnaire ("准备好了吗？": body map, leg symptoms, 0–10 pain).</summary>
     internal sealed class PreTrainingScreen
     {
-        private sealed class RegionShape
-        {
-            public int Region;
-            public Image Fill;
-            public Image Ring;
-        }
-
-        private const float FooterHeight = 100f;
-        private const float ContentHeight = 1395f;
-        // The body map was measured off a 557px-wide preview of the mockup;
-        // this converts those px into design units.
-        private const float MapScale = 0.7f;
-        private const float MapCenterX = 278f;
-        private const float MapTop = 325f;
+        private const float FooterHeight = 108f;
+        private const float ContentHeight = 1368f;
+        private static readonly Color Blue = new Color32(69, 131, 211, 255);
+        private static readonly Color Grey = new Color32(69, 75, 84, 255);
+        private static readonly Color Muted = new Color32(138, 147, 160, 255);
+        private static readonly Color Ink = new Color32(27, 27, 35, 255);
+        private static readonly Color Pale = new Color32(241, 246, 254, 255);
+        private static readonly Color MapBlue = new Color32(74, 120, 181, 255);
+        private static readonly Color MapActive = new Color32(47, 101, 174, 255);
 
         private static readonly string[] RegionNames =
             { "脊柱正中", "脊柱两旁", "腰椎旁点状", "腰部两侧", "腰背外侧", "臀部上方" };
         private static readonly string[] LegNames = { "没有", "左腿", "右腿", "两条腿" };
 
-        // region index, centre x, centre y, width, height (preview px)
-        private static readonly float[][] ShapeSpecs =
-        {
-            new float[] { 4, 191f, 520.5f, 78f, 301f }, new float[] { 4, 365f, 520.5f, 78f, 301f },
-            new float[] { 0, 278f, 553f, 28f, 280f },
-            new float[] { 1, 241f, 517.5f, 36f, 351f }, new float[] { 1, 315f, 517.5f, 36f, 351f },
-            new float[] { 3, 198f, 618f, 46f, 110f }, new float[] { 3, 358f, 618f, 46f, 110f },
-            new float[] { 2, 241f, 618f, 30f, 30f }, new float[] { 2, 315f, 618f, 30f, 30f },
-            new float[] { 5, 227f, 707f, 59f, 40f }, new float[] { 5, 330f, 707f, 59f, 40f },
-        };
-
-        // region index, centre x, centre y of the number printed on the map
-        private static readonly float[][] NumberSpecs =
-        {
-            new float[] { 0, 278f, 562f },
-            new float[] { 1, 241f, 519f }, new float[] { 1, 315f, 519f },
-            new float[] { 2, 241f, 618f }, new float[] { 2, 315f, 618f },
-            new float[] { 3, 198f, 618f }, new float[] { 3, 358f, 618f },
-            new float[] { 4, 191f, 512f }, new float[] { 4, 365f, 512f },
-            new float[] { 5, 227f, 707f }, new float[] { 5, 330f, 707f },
-        };
-
-        private static readonly Color IdleRing = new Color(0.58f, 0.67f, 0.82f, 0.95f);
-        private static readonly Color SelectedRing = new Color(0.25f, 0.45f, 0.76f, 1f);
-        private static readonly Color SelectedFill = new Color(0.77f, 0.85f, 0.96f, 1f);
+        // Figma 2546:2. LumbarPain is a 3x atlas in 472 × 560 design units.
+        // Torso and icons occupy the top row. Selected regions sit 220 units right of idle.
+        private readonly List<(int region, RawImage image, Text number, Rect idle)> shapes = new();
+        private Texture2D atlas;
 
         private readonly bool[] regionSelected = new bool[6];
         private readonly Button[] regionButtons = new Button[6];
@@ -547,7 +521,7 @@ namespace SpineRecovery.App
         private readonly Button[] symptomButtons = new Button[3];
         private string symptomChange;
         private readonly Text[] tickLabels = new Text[11];
-        private readonly List<RegionShape> shapes = new List<RegionShape>();
+
 
         private Action<PreTrainingAnswers> onSubmit;
         private Func<string> startCaption;
@@ -564,6 +538,7 @@ namespace SpineRecovery.App
         {
             onSubmit = submit;
             startCaption = startButtonCaption;
+            atlas = Resources.Load<Texture2D>("AppUi/Refresh/LumbarPain");
 
             RectTransform root = QuestionnaireUi.CreateScreen(canvasParent, "PreTrainingPanel", Reset, out GameObject panel);
             contentRect = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, FooterHeight, ContentHeight);
@@ -575,7 +550,11 @@ namespace SpineRecovery.App
             Button start = QuestionnaireUi.PillButton(footer, "开始训练", 20f, 24f, 350f, 52f, true, HandleStart);
             startLabel = start.GetComponentInChildren<Text>();
 
-            QuestionnaireUi.Header(root, "腰椎康复系统", onBack);
+            var bar = QuestionnaireUi.Box(root, "Header", QuestionnaireUi.HeaderBackground, 0.5f, 0, 0, 390, 56);
+            QuestionnaireUi.Label(bar.transform, "腰椎康复系统", 17, MapBlue, TextAnchor.MiddleCenter,
+                FontStyle.Bold, 56, 0, 278, 56);
+            var back = QuestionnaireUi.MakeButton(bar.transform, "Back", Color.clear, 1, 10, 6, 44, 44, onBack);
+            Artwork(back.transform, "Arrow", 320, 4, 10, 10, 24, 24);
             Reset();
             return panel;
         }
@@ -585,8 +564,8 @@ namespace SpineRecovery.App
         {
             symptomChange = null;
             foreach (Button button in symptomButtons)
-                QuestionnaireUi.SetChoice(button, false, QuestionnaireUi.Accent,
-                    QuestionnaireUi.SecondaryButton, Color.white, QuestionnaireUi.Accent);
+                QuestionnaireUi.SetChoice(button, false, Blue,
+                    QuestionnaireUi.SecondaryButton, Color.white, Blue);
             for (int i = 0; i < regionSelected.Length; i++) regionSelected[i] = false;
             legIndex = 0;
             if (slider != null) slider.SetValueWithoutNotify(0f);
@@ -604,73 +583,74 @@ namespace SpineRecovery.App
 
         private void BuildContent(RectTransform content)
         {
-            QuestionnaireUi.Label(content, "准备好了吗？", 25, QuestionnaireUi.Accent, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 20f, 22f, 350f, 36f);
-            QuestionnaireUi.Label(content, "开始前确认今天的状态", 14, QuestionnaireUi.Muted, TextAnchor.MiddleLeft,
-                FontStyle.Normal, 20f, 62f, 350f, 20f);
+            QuestionnaireUi.Label(content, "准备好了吗？", 26, Blue, TextAnchor.MiddleLeft,
+                FontStyle.Bold, 20f, 24f, 350f, 36f);
+            QuestionnaireUi.Label(content, "开始前确认今天的状态", 14, Grey, TextAnchor.MiddleLeft,
+                FontStyle.Normal, 20f, 66f, 350f, 20f);
 
-            RectTransform card = QuestionnaireUi.Card(content, 20f, 107f, 350f, 965f);
-            QuestionnaireUi.Label(card, "现在腰哪里疼？有多疼？", 16, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 20f, 22f, 310f, 24f);
+            RectTransform card = QuestionnaireUi.Card(content, 20f, 107f, 350f, 967f);
+            QuestionnaireUi.Label(card, "现在腰哪里疼？有多疼？", 17, Ink, TextAnchor.MiddleLeft,
+                FontStyle.Bold, 20f, 24f, 310f, 24f);
 
             GameObject mapObject = new GameObject("BodyMap", typeof(RectTransform));
             mapObject.transform.SetParent(card, false);
-            RectTransform map = QuestionnaireUi.Place((RectTransform)mapObject.transform, 20f, 64f, 309f, 299f);
+            RectTransform map = QuestionnaireUi.Place((RectTransform)mapObject.transform, 20f, 65f, 310f, 300f);
             BuildBodyMap(map);
 
             for (int i = 0; i < RegionNames.Length; i++)
             {
                 int region = i;
-                float x = 20f + (i % 2) * 158.5f;
+                float x = 20f + (i % 2) * 159f;
                 float y = 381f + (i / 2) * 52f;
-                Button button = QuestionnaireUi.MakeButton(card, "Region" + (i + 1), QuestionnaireUi.OptionBackground,
-                    14f, x, y, 150.5f, 43f, () => ToggleRegion(region));
-                QuestionnaireUi.Label(button.transform, (i + 1) + " " + RegionNames[i], 14, QuestionnaireUi.Ink,
-                    TextAnchor.MiddleLeft, FontStyle.Bold, 14f, 0f, 130f, 43f);
+                Button button = QuestionnaireUi.MakeButton(card, "Region" + (i + 1), Pale,
+                    12f, x, y, 151f, 44f, () => ToggleRegion(region));
+                QuestionnaireUi.Label(button.transform, (i + 1) + " " + RegionNames[i], 14, Ink,
+                    TextAnchor.MiddleLeft, FontStyle.Bold, 10f, 0f, 131f, 44f);
                 regionButtons[i] = button;
             }
-            QuestionnaireUi.Label(card, "可多选 · 背面视角 · 左右两侧编号相同的算同一个部位", 12, QuestionnaireUi.Muted,
+            QuestionnaireUi.Label(card, "可多选 · 背面视角 · 左右两侧编号相同的算同一个部位", 12, Grey,
                 TextAnchor.MiddleLeft, FontStyle.Normal, 20f, 538f, 310f, 16f);
 
-            QuestionnaireUi.Label(card, "腿也疼或发麻吗？", 15, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 20f, 569f, 310f, 22f);
-            QuestionnaireUi.Box(card, "LegBackground", new Color(0.93f, 0.95f, 0.99f), 15f, 20f, 601f, 309f, 46f);
-            float segment = (309f - 8f) / LegNames.Length;
+            QuestionnaireUi.Label(card, "腿也疼或发麻吗？", 15, Ink, TextAnchor.MiddleLeft,
+                FontStyle.Bold, 20f, 571f, 310f, 22f);
+            QuestionnaireUi.Box(card, "LegBackground", new Color(0.93f, 0.95f, 0.99f), 15f, 20f, 601f, 310f, 48f);
+            float segment = (310f - 20f) / LegNames.Length;
             for (int i = 0; i < LegNames.Length; i++)
             {
                 int leg = i;
                 Button button = QuestionnaireUi.MakeButton(card, "Leg" + i, Color.clear, 12f,
-                    24f + i * segment, 605f, segment, 38f, () => SelectLeg(leg));
-                QuestionnaireUi.Label(button.transform, LegNames[i], 14.5f, QuestionnaireUi.Ink,
-                    TextAnchor.MiddleCenter, FontStyle.Bold, 0f, 0f, segment, 38f);
+                    24f + i * (segment + 4f), 605f, segment, 40f, () => SelectLeg(leg));
+                QuestionnaireUi.Label(button.transform, LegNames[i], 14, Ink,
+                    TextAnchor.MiddleCenter, FontStyle.Bold, 0f, 0f, segment, 40f);
                 legButtons[i] = button;
             }
 
-            QuestionnaireUi.Box(card, "Divider", QuestionnaireUi.Divider, 0.5f, 20f, 665f, 309f, 1f);
-            painValue = QuestionnaireUi.Label(card, "0", 42, QuestionnaireUi.Accent, TextAnchor.MiddleCenter,
-                FontStyle.Bold, 20f, 679f, 309f, 50f);
-            painCaption = QuestionnaireUi.Label(card, "无痛", 14, QuestionnaireUi.Muted, TextAnchor.MiddleCenter,
-                FontStyle.Normal, 20f, 729f, 309f, 20f);
+            QuestionnaireUi.Box(card, "Divider", QuestionnaireUi.Divider, 0.5f, 20f, 665f, 310f, 1f);
+            painValue = QuestionnaireUi.Label(card, "0", 40, Blue, TextAnchor.MiddleCenter,
+                FontStyle.Bold, 20f, 679f, 310f, 50f);
+            painCaption = QuestionnaireUi.Label(card, "无痛", 14, Grey, TextAnchor.MiddleCenter,
+                FontStyle.Normal, 20f, 729f, 310f, 20f);
 
-            slider = QuestionnaireUi.PainSlider(card, 20f, 767f, 309f, value => RefreshPain(Mathf.RoundToInt(value)));
+            slider = QuestionnaireUi.PainSlider(card, 10f, 768f, 330f, value => RefreshPain(Mathf.RoundToInt(value)));
             for (int i = 0; i < tickLabels.Length; i++)
             {
-                float centre = 20f + 14f + i * (309f - 28f) / 10f;
-                tickLabels[i] = QuestionnaireUi.Label(card, i.ToString(), 13, QuestionnaireUi.Muted,
+                float centre = 20f + 9f + i * (310f - 18f) / 10f;
+                tickLabels[i] = QuestionnaireUi.Label(card, i.ToString(), 12, Muted,
                     TextAnchor.MiddleCenter, FontStyle.Normal, centre - 12f, 815f, 24f, 18f);
             }
-            QuestionnaireUi.Label(card, "0 无痛", 12.5f, QuestionnaireUi.Muted, TextAnchor.MiddleLeft,
+            QuestionnaireUi.Label(card, "0 无痛", 12f, Grey, TextAnchor.MiddleLeft,
                 FontStyle.Normal, 20f, 848f, 150f, 16f);
-            QuestionnaireUi.Label(card, "10 能想象的最剧烈疼痛", 12.5f, QuestionnaireUi.Muted, TextAnchor.MiddleRight,
+            QuestionnaireUi.Label(card, "10 能想象的最剧烈疼痛", 12f, Grey, TextAnchor.MiddleRight,
                 FontStyle.Normal, 179f, 848f, 150f, 16f);
 
-            Image legend = QuestionnaireUi.Box(card, "Legend", QuestionnaireUi.OptionBackground, 14f, 20f, 882f, 309f, 60f);
+            Image legend = QuestionnaireUi.Box(card, "Legend", Pale, 14f, 20f, 882f, 310f, 60f);
             QuestionnaireUi.Label(legend.transform,
-                "0 无痛 • 1–3 轻度疼痛 • 4–6 中度疼痛 • 7–9 重度疼痛 • 10 能想象的最剧烈疼痛", 12.5f,
-                QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 14f, 0f, 281f, 60f);
+                "0 无痛 · 1–3 轻度疼痛 · 4–6 中度疼痛 · 7–9 重度疼痛 · 10 能想象的最剧烈疼痛", 12.5f,
+                Grey, TextAnchor.MiddleLeft, FontStyle.Normal, 12f, 0f, 286f, 60f);
 
-            RectTransform symptoms = QuestionnaireUi.Card(content, 20f, 1093f, 350f, 132f);
-            QuestionnaireUi.Label(symptoms, "与上次相比，症状有什么变化？", 16, QuestionnaireUi.Ink,
+            // Symptom change remains required by the existing training admission check.
+            RectTransform symptoms = QuestionnaireUi.Card(content, 20f, 1094f, 350f, 116f);
+            QuestionnaireUi.Label(symptoms, "与上次相比，症状有什么变化？", 16, Ink,
                 TextAnchor.MiddleLeft, FontStyle.Bold, 20f, 16f, 310f, 30f);
             string[] captions = { "好转 / 不变", "稍微加重", "明显加重" };
             string[] values = { "stable", "slightly_worse", "worse" };
@@ -678,56 +658,65 @@ namespace SpineRecovery.App
             {
                 int selected = i;
                 symptomButtons[i] = QuestionnaireUi.PillButton(symptoms, captions[i], 20f + i * 106f,
-                    65f, 98f, 44f, false, () =>
+                    55f, 98f, 44f, false, () =>
                     {
                         symptomChange = values[selected];
+                        message.text = "";
                         for (int j = 0; j < symptomButtons.Length; j++)
-                            QuestionnaireUi.SetChoice(symptomButtons[j], j == selected, QuestionnaireUi.Accent,
-                                QuestionnaireUi.SecondaryButton, Color.white, QuestionnaireUi.Accent);
+                            QuestionnaireUi.SetChoice(symptomButtons[j], j == selected, Blue,
+                                QuestionnaireUi.SecondaryButton, Color.white, Blue);
                     });
             }
-            QuestionnaireUi.WarningBox(content,
-                "症状明显加重或疼痛达到 " + QuestionnaireUi.PainStopThreshold + " 分及以上时，今天不进行训练。如果出现大小便异常、会阴部发麻或腿突然没力，请立即就医。",
-                20f, 1245f, 350f, 110f);
+            var warning = QuestionnaireUi.Box(content, "Warning", QuestionnaireUi.DangerBorder, 14, 20, 1230, 350, 98);
+            QuestionnaireUi.Box(warning.transform, "Fill", QuestionnaireUi.DangerFill, 13, 1, 1, 348, 96);
+            Artwork(warning.transform, "Alert", 350, 4, 17, 16, 20, 20);
+            QuestionnaireUi.Label(warning.transform,
+                $"疼痛达到 {QuestionnaireUi.PainStopThreshold} 分及以上或症状明显加重时，\n今天不进行训练。如果出现大小便异常、\n会阴部发麻或腿突然没力，请立即就医。",
+                14, new Color32(147, 0, 10, 255), TextAnchor.MiddleLeft, FontStyle.Normal, 47, 0, 286, 98);
+        }
+
+        private RawImage Artwork(Transform parent, string name, float u, float v, float x, float y, float w, float h)
+        {
+            var image = new GameObject(name, typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+            image.transform.SetParent(parent, false);
+            QuestionnaireUi.Place(image.rectTransform, x, y, w, h);
+            image.texture = atlas;
+            image.uvRect = new Rect(u / 472f, 1 - (v + h) / 560f, w / 472f, h / 560f);
+            image.raycastTarget = false;
+            return image;
         }
 
         private void BuildBodyMap(RectTransform map)
         {
-            float half = map.sizeDelta.x * 0.5f;
-            QuestionnaireUi.Box(map, "Torso", new Color(0.925f, 0.949f, 0.992f), 16f, half - 97f, 0f, 194f, 299f);
-            Image torsoOutline = QuestionnaireUi.Ring(map, "TorsoOutline", new Color(0.40f, 0.55f, 0.80f, 0.9f), 16f, 1.4f);
-            QuestionnaireUi.Place(torsoOutline.rectTransform, half - 97f, 0f, 194f, 299f);
-            QuestionnaireUi.Box(map, "CenterGuide", new Color(0.62f, 0.70f, 0.83f, 0.9f), 0.5f, half - 0.5f, 0f, 1f, 299f);
+            Artwork(map, "Torso", 0, 0, 0, 0, 310, 300);
+            QuestionnaireUi.Label(map, "左", 12, Muted, TextAnchor.MiddleCenter, FontStyle.Bold, 8, 8, 24, 20);
+            QuestionnaireUi.Label(map, "右", 12, Muted, TextAnchor.MiddleCenter, FontStyle.Bold, 278, 8, 24, 20);
 
-            QuestionnaireUi.Label(map, "左", 14, QuestionnaireUi.Muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                0f, 10f, 24f, 20f);
-            QuestionnaireUi.Label(map, "右", 14, QuestionnaireUi.Muted, TextAnchor.MiddleCenter, FontStyle.Normal,
-                285f, 10f, 24f, 20f);
-
-            foreach (float[] spec in ShapeSpecs)
+            void Zone(int number, int u, float x, float y, float width, float height)
             {
-                float width = spec[3] * MapScale;
-                float height = spec[4] * MapScale;
-                float x = half + (spec[1] - MapCenterX) * MapScale - width * 0.5f;
-                float y = (spec[2] - MapTop) * MapScale - height * 0.5f;
-                float radius = Mathf.Min(width, height) * 0.5f;
-                RegionShape shape = new RegionShape
-                {
-                    Region = (int)spec[0],
-                    Fill = QuestionnaireUi.Box(map, "RegionFill", Color.clear, radius, x, y, width, height),
-                };
-                shape.Ring = QuestionnaireUi.Ring(map, "RegionRing", IdleRing, radius, 1.4f);
-                QuestionnaireUi.Place(shape.Ring.rectTransform, x, y, width, height);
-                shapes.Add(shape);
+                var image = Artwork(map, "Zone" + number, u, 304, x, y, width, height);
+                image.raycastTarget = true;
+                var button = image.gameObject.AddComponent<Button>();
+                button.transition = Selectable.Transition.None;
+                button.targetGraphic = image;
+                button.onClick.AddListener(() => ToggleRegion(number - 1));
+                var label = QuestionnaireUi.Label(image.transform, number.ToString(), number == 1 || number == 3 ? 12 : 14,
+                    MapBlue, TextAnchor.MiddleCenter, FontStyle.Bold, 0, 0, width, height);
+                shapes.Add((number - 1, image, label, image.uvRect));
             }
 
-            foreach (float[] spec in NumberSpecs)
-            {
-                float x = half + (spec[1] - MapCenterX) * MapScale - 10f;
-                float y = (spec[2] - MapTop) * MapScale - 9f;
-                QuestionnaireUi.Label(map, ((int)spec[0] + 1).ToString(), 12, new Color(0.28f, 0.40f, 0.66f),
-                    TextAnchor.MiddleCenter, FontStyle.Bold, x, y, 20f, 18f);
-            }
+            // Smaller overlapping zones are drawn last so they receive taps first.
+            Zone(5, 120, 66, 30, 56, 200);
+            Zone(5, 120, 188, 30, 56, 200);
+            Zone(2, 26, 116, 10, 26, 250);
+            Zone(2, 26, 168, 10, 26, 250);
+            Zone(1, 2, 145, 60, 20, 210);
+            Zone(4, 82, 82, 165, 34, 80);
+            Zone(4, 82, 194, 165, 34, 80);
+            Zone(3, 56, 118, 192, 22, 26);
+            Zone(3, 56, 170, 192, 22, 26);
+            Zone(6, 180, 98, 252, 42, 30);
+            Zone(6, 180, 170, 252, 42, 30);
         }
 
         private void ToggleRegion(int region)
@@ -747,14 +736,16 @@ namespace SpineRecovery.App
         {
             for (int i = 0; i < regionButtons.Length; i++)
             {
-                QuestionnaireUi.SetChoice(regionButtons[i], regionSelected[i], QuestionnaireUi.Accent,
-                    QuestionnaireUi.OptionBackground, Color.white, QuestionnaireUi.Ink);
+                QuestionnaireUi.SetChoice(regionButtons[i], regionSelected[i], Blue,
+                    Pale, Color.white, Ink);
             }
-            foreach (RegionShape shape in shapes)
+            foreach (var shape in shapes)
             {
-                bool selected = regionSelected[shape.Region];
-                shape.Fill.color = selected ? SelectedFill : Color.clear;
-                shape.Ring.color = selected ? SelectedRing : IdleRing;
+                bool selected = regionSelected[shape.region];
+                Rect uv = shape.idle;
+                if (selected) uv.x += 220f / 472f;
+                shape.image.uvRect = uv;
+                shape.number.color = selected ? MapActive : MapBlue;
             }
         }
 
@@ -763,7 +754,7 @@ namespace SpineRecovery.App
             for (int i = 0; i < legButtons.Length; i++)
             {
                 QuestionnaireUi.SetChoice(legButtons[i], i == legIndex, Color.white, Color.clear,
-                    QuestionnaireUi.Accent, new Color(0.30f, 0.34f, 0.42f));
+                    Blue, new Color(0.30f, 0.34f, 0.42f));
             }
         }
 
@@ -775,7 +766,7 @@ namespace SpineRecovery.App
             {
                 if (tickLabels[i] == null) continue;
                 bool current = i == value;
-                tickLabels[i].color = current ? QuestionnaireUi.Accent : QuestionnaireUi.Muted;
+                tickLabels[i].color = current ? Blue : Muted;
                 tickLabels[i].fontStyle = current ? FontStyle.Bold : FontStyle.Normal;
             }
         }
@@ -784,6 +775,7 @@ namespace SpineRecovery.App
         {
             if (string.IsNullOrEmpty(symptomChange))
             {
+                contentRect.parent.GetComponent<ScrollRect>().verticalNormalizedPosition = 0f;
                 message.text = "请选择本次症状变化。";
                 return;
             }

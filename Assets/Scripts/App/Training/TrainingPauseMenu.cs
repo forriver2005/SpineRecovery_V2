@@ -11,6 +11,8 @@ namespace SpineRecovery.App
         private TMP_FontAsset font;
         private GameObject root;
         private RectTransform card;
+        private CoachCalibrationPanel calibration;
+        private bool calibrationRequired;
         private bool ownsPause, leaving;
         private float previousTimeScale;
         private bool previousAudioPause;
@@ -29,7 +31,9 @@ namespace SpineRecovery.App
 
         public static void ShowCoach(DeadBugStartMenuController owner, TMP_FontAsset font)
         {
-            var menu = owner.GetComponent<TrainingPauseMenu>() ?? owner.gameObject.AddComponent<TrainingPauseMenu>();
+            // The start menu is inactive during playback. Keep lifecycle callbacks on the pause owner.
+            var host = MobileCoachControls.IsPaused ? MobileCoachControls.PausedOwner.gameObject : owner.gameObject;
+            var menu = host.GetComponent<TrainingPauseMenu>() ?? host.AddComponent<TrainingPauseMenu>();
             menu.font = font;
             menu.ShowPause();
         }
@@ -62,11 +66,86 @@ namespace SpineRecovery.App
                 shade.offsetMin = shade.offsetMax = Vector2.zero;
             }
             bool prescribed = Training.IsV2Prescription;
-            Page("训练已暂停", prescribed ? "跳过动作将跳过本动作剩余的教练和游戏" : "");
-            Add("继续训练", 150, Resume);
-            if (prescribed) Add("跳过动作", 10, ShowSkip);
-            Add("结束训练", prescribed ? -130 : 10, ShowEnd);
-            CoachAvatarPicker.AddPauseButton(card, new Vector2(0, prescribed ? -260 : -120), new Vector2(660, 70));
+            Page("训练已暂停", calibrationRequired ? "请完成当前动作校准后继续训练" :
+                prescribed ? "跳过动作将跳过本动作剩余的教练和游戏" : "");
+            float y = 145;
+            if (!calibrationRequired)
+            {
+                Add("继续训练", y, Resume);
+                y -= 115;
+            }
+            if (FiveImuVmcSession.UsesModel(gameObject.scene))
+            {
+                Add("重新校准", y, Recalibrate);
+                y -= 115;
+            }
+            if (prescribed)
+            {
+                Add("跳过动作", y, ShowSkip);
+                y -= 115;
+            }
+            Add("结束训练", y, ShowEnd);
+            CoachAvatarPicker.AddPauseButton(card, new Vector2(0, y - 110), new Vector2(660, 70));
+        }
+
+        private void Recalibrate()
+        {
+            if (!IsPaused || leaving || calibration != null) return;
+            // A coach paused during the original preparation already owns the calibration flow.
+            var guided = MobileCoachControls.PausedOwner?.Preparation;
+            if (game == null && guided != null && guided.IsOpen)
+            {
+                guided.RestartOnResume();
+                Resume();
+                return;
+            }
+            var scene = gameObject.scene;
+            var source = FiveImuVmcSession.ForScene(scene);
+            Page("动作校准", "训练已暂停，校准成功后会从当前位置继续");
+            Add("返回暂停菜单", -285, ReturnToPause);
+            if (source == null)
+            {
+                TutorialUI.Text(card, font, "动作传感器尚未就绪，请返回后重试", Vector2.zero, new Vector2(940, 100), 34);
+                return;
+            }
+            var title = TutorialUI.Text(card, font, "", new Vector2(0, 132), new Vector2(940, 70), 42);
+            var hint = TutorialUI.Text(card, font, "", Vector2.zero, new Vector2(940, 158), 34);
+            System.Action retry = null;
+            var retryButton = TutorialUI.Button(card, font, "重新校准", new Vector2(0, -155),
+                new Vector2(660, 94), () => retry?.Invoke(), 36);
+            // Starting an exercise calibration invalidates the previous model session.
+            calibrationRequired = true;
+            if (game == null) MobileCoachControls.PausedOwner.SetCalibrationInput(true);
+            calibration = CoachCalibrationPanel.Prepare(card, source, FiveImuVmcSession.ActionForScene(scene.name),
+                title, hint, action =>
+                {
+                    retry = action;
+                    retryButton.gameObject.SetActive(action != null);
+                }, () =>
+                {
+                    calibration = null;
+                    calibrationRequired = false;
+                    Resume();
+                }, whilePaused: true);
+        }
+
+        private void CancelCalibration()
+        {
+            if (calibration == null) return;
+            calibration.CloseGuidance();
+            calibration = null;
+            if (game == null) MobileCoachControls.PausedOwner?.SetCalibrationInput(false);
+        }
+
+        private void ReturnToPause()
+        {
+            CancelCalibration();
+            ShowPause();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused && calibration != null) ReturnToPause();
         }
 
         private void Page(string title, string description)
@@ -110,7 +189,7 @@ namespace SpineRecovery.App
         {
             Close();
             if (!IsPaused) return;
-            if (game == null) FindObjectOfType<MobileCoachControls>(true)?.SetPaused(false);
+            if (game == null) MobileCoachControls.PausedOwner.SetPaused(false);
             else if (game.bridgeWave != null) game.bridgeWave.TogglePause();
             else if (game.taikoNightAction != null) game.taikoNightAction.TogglePause();
             else if (game.taiko != null) game.taiko.TogglePause();
@@ -127,6 +206,7 @@ namespace SpineRecovery.App
 
         private void Close()
         {
+            CancelCalibration();
             if (root != null) { root.SetActive(false); Destroy(root); root = null; card = null; }
             if (!ownsPause) return;
             ownsPause = false;

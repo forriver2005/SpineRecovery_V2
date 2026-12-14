@@ -145,6 +145,7 @@ public static class TrainingPauseVerification
             Check(MobileCoachControls.IsPaused && Time.timeScale == 0, "Cancelling end keeps training paused");
             Buttons(menu).Single(button => button.name == "继续训练").onClick.Invoke();
             Check(!MobileCoachControls.IsPaused && Time.timeScale == originalTime && AudioListener.pause == originalAudio, "Resume restores coach clock and audio");
+            VerifyActionCalibrationMenu(host, owner, controls, menu);
             Debug.Log("[TrainingPauseVerification] PASS: " + checks + " checks");
         }
         finally
@@ -156,6 +157,38 @@ public static class TrainingPauseVerification
             Restore(sessionPath, sessionBackup); Restore(userPath, userBackup);
         }
         PostActionFeedbackVerification.Run();
+    }
+
+    private static void VerifyActionCalibrationMenu(GameObject host, DeadBugStartMenuController owner,
+        MobileCoachControls controls, TrainingPauseMenu menu)
+    {
+        // In the isolated edit-mode scene there is no active action or model receiver.
+        try
+        {
+            controls.SetPaused(true);
+            TrainingPauseMenu.ShowCoach(owner, TMPro.TMP_Settings.defaultFontAsset);
+            Call(menu, "Recalibrate");
+            Check(MobileCoachControls.IsPaused && Time.timeScale == 0 && AudioListener.pause,
+                "Coach remains paused when the action receiver is unavailable");
+            Buttons(menu).Single(b => b.name == "返回暂停菜单").onClick.Invoke();
+            Buttons(menu).Single(b => b.name == "继续训练").onClick.Invoke();
+            Check(!MobileCoachControls.IsPaused, "Coach can resume after returning from unavailable calibration");
+
+            var game = host.AddComponent<GameWorkoutScene>();
+            game.taiko = host.AddComponent<HipThrustTaikoController>();
+            typeof(HipThrustTaikoController).GetField("paused", Private).SetValue(game.taiko, true);
+            typeof(TrainingPauseMenu).GetField("game", Private).SetValue(menu, game);
+            Call(menu, "Update");
+            Call(menu, "Recalibrate");
+            Check(game.taiko.IsPaused && Time.timeScale == 0 && AudioListener.pause,
+                "Game remains paused when the action receiver is unavailable");
+            Buttons(menu).Single(b => b.name == "返回暂停菜单").onClick.Invoke();
+            Check(Buttons(menu).Any(b => b.name == "继续训练"), "Calibration failure leaves game controls available");
+        }
+        finally
+        {
+            Call(menu, "Close");
+        }
     }
 
     private static Button[] Buttons(TrainingPauseMenu menu) => ((RectTransform)typeof(TrainingPauseMenu)

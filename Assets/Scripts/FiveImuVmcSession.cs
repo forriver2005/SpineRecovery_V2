@@ -116,6 +116,9 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     internal static bool UsesModel(Scene scene) => ActionForScene(scene.name) != null;
 
+    internal static FiveImuVmcSession ForScene(Scene scene) =>
+        instance != null && instance.trainingScene == scene && UsesModel(scene) ? instance : null;
+
     internal static bool DrivesAnimator(Animator target) => target != null && instance != null &&
         instance.applyingPose && instance.animator == target;
 

@@ -3,19 +3,28 @@ package com.metaspine.mobile;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Insets;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.MediaPlayer;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,7 +37,7 @@ import dev.slimevr.tracking.trackers.TrackerStatus;
 
 abstract class GuidedCalibrationActivity extends Activity implements CalibrationTiming.Host {
     private static final String TAG = "GuidedCalibration";
-    private static final int INK = 0xff1a1f2e, MUTED = 0xff6b758a, BLUE = 0xff2875cf;
+    private static final int INK = 0xff1a1f2e, ACCENT = 0xff4a86d9;
     private static final TrackerPosition[] ROLES = {TrackerPosition.LEFT_HAND, TrackerPosition.RIGHT_HAND,
         TrackerPosition.LEFT_LOWER_LEG, TrackerPosition.RIGHT_LOWER_LEG, TrackerPosition.WAIST};
 
@@ -73,9 +82,24 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         if (!ownsAttempt()) { finish(); return; }
         steps = instructions();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().setStatusBarColor(0xfff9fbff);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        buildPage();
+        CalibrationPage page = new CalibrationPage();
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            page.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return insets;
+            });
+        } else {
+            getWindow().setStatusBarColor(0xfff9fbff);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        }
+        setContentView(page);
+        if (Build.VERSION.SDK_INT >= 30) {
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            getWindow().getInsetsController().setSystemBarsAppearance(light, light);
+        }
         restart();
     }
 
@@ -359,79 +383,143 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         if (active) speak("calibration_failed", null);
     }
 
-    private void buildPage() {
-        LinearLayout page = column();
-        page.setBackgroundColor(0xfff5f8ff);
-        setContentView(page);
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setBackgroundColor(0xfff9fbff);
-        page.addView(header, -1, dp(56));
-        Button back = button("返回", false, v -> finish());
-        header.addView(back, dp(72), dp(46));
-        TextView title = label(modeTitle(), 18, 0xff4a86d9, true);
-        title.setGravity(Gravity.CENTER);
-        header.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
-        header.addView(new View(this), dp(72), 1);
-        ScrollView scroll = new ScrollView(this);
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout body = column();
-        body.setPadding(dp(20), dp(14), dp(20), dp(12));
-        scroll.addView(body);
-        heading = label("正在连接追踪器…", 24, 0xff4a86d9, true);
-        body.addView(heading);
-        LinearLayout card = column();
-        card.setPadding(dp(16),dp(18),dp(16),dp(18));
-        card.setBackground(shape(0xffffffff, 18));
-        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
-        cardParams.topMargin = dp(18);
-        body.addView(card, cardParams);
-        guide = label("", 17, INK, false);
-        card.addView(guide);
-        diagram = new SupinePoseView(this);
-        card.addView(diagram, -1, dp(202));
-        message = label("正在检查传感器…", 18, INK, true);
-        card.addView(message);
-        LinearLayout options = new LinearLayout(this);
-        LinearLayout.LayoutParams optionRow = new LinearLayout.LayoutParams(-1, dp(45));
-        optionRow.topMargin = dp(8);
-        body.addView(options, optionRow);
-        replay = button("重听语音", false, v -> replayGuide());
-        options.addView(replay, new LinearLayout.LayoutParams(0, -1, 1));
-        viewMode = button("查看完整骨架", false, v -> { diagram.switchView(); updateViewMode(); });
-        LinearLayout.LayoutParams viewButton = new LinearLayout.LayoutParams(0, -1, 1);
-        viewButton.leftMargin = dp(8);
-        options.addView(viewMode, viewButton);
-        viewMode.setVisibility(View.GONE);
-        LinearLayout footer = column();
-        footer.setPadding(dp(20), dp(8), dp(20), dp(16));
-        page.addView(footer);
-        retry = button("重新校准", false, v -> restart());
-        footer.addView(retry, -1, dp(48));
-        retry.setVisibility(View.GONE);
-        primary = button("等待连接", true, v -> primaryAction());
-        primary.setEnabled(false);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(52));
-        bp.topMargin = dp(8);
-        footer.addView(primary, bp);
+    // Match QuestionnaireDesignRoot and QuestionnaireUi.Header in the Unity shell.
+    private final class CalibrationPage extends LinearLayout {
+        private final FrameLayout header = new FrameLayout(getContext());
+        private final TextView title = label(modeTitle(), ACCENT, true);
+        private final ImageButton back = backButton();
+        private final View divider = new View(getContext());
+        private final LinearLayout body = column(), card = column();
+        private final LinearLayout options = new LinearLayout(getContext());
+        private final LinearLayout footer = new LinearLayout(getContext());
+        private int safeWidth;
+
+        CalibrationPage() {
+            super(GuidedCalibrationActivity.this);
+            setOrientation(VERTICAL);
+            setBackgroundColor(0xfff5f8ff);
+            header.setBackgroundColor(0xfff9fbff);
+            addView(header);
+            title.setGravity(Gravity.CENTER);
+            header.addView(title, -1, -1);
+            header.addView(back);
+            divider.setBackgroundColor(0xffe6ebf5);
+            header.addView(divider, new FrameLayout.LayoutParams(-1, 1, Gravity.BOTTOM));
+
+            ScrollView scroll = new ScrollView(getContext());
+            addView(scroll, new LayoutParams(-1, 0, 1));
+            scroll.addView(body);
+            heading = label("正在连接追踪器…", ACCENT, true);
+            body.addView(heading);
+            body.addView(card);
+            guide = label("", INK, false);
+            card.addView(guide);
+            diagram = new SupinePoseView(getContext());
+            card.addView(diagram);
+            message = label("正在检查传感器…", INK, true);
+            card.addView(message);
+
+            replay = button("重听语音", false, v -> replayGuide());
+            viewMode = button("查看完整骨架", false, v -> { diagram.switchView(); updateViewMode(); });
+            body.addView(options);
+            options.addView(replay, new LayoutParams(0, -1, 1));
+            options.addView(viewMode, new LayoutParams(0, -1, 1));
+            retry = button("重新校准", false, v -> restart());
+            primary = button("等待连接", true, v -> primaryAction());
+            addView(footer);
+            footer.addView(retry, new LayoutParams(0, -1, 1));
+            footer.addView(primary, new LayoutParams(0, -1, 1));
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+            if (width > 0 && width != safeWidth) {
+                safeWidth = width;
+                resize();
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+
+        private int px(int units) { return Math.round(units * safeWidth / 390f); }
+
+        private void resize() {
+            header.getLayoutParams().height = px(56);
+            title.setPadding(px(56), 0, px(56), 0);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(17));
+            FrameLayout.LayoutParams arrow = new FrameLayout.LayoutParams(px(44), px(44), Gravity.LEFT | Gravity.TOP);
+            arrow.leftMargin = arrow.topMargin = px(6);
+            back.setLayoutParams(arrow);
+            divider.getLayoutParams().height = Math.max(1, px(1));
+
+            body.setPadding(px(20), px(18), px(20), px(12));
+            heading.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(19));
+            ((LayoutParams) card.getLayoutParams()).topMargin = px(18);
+            card.setPadding(px(18), px(18), px(18), px(18));
+            card.setBackground(shape(0xffffffff, px(18)));
+            guide.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(16));
+            diagram.getLayoutParams().height = px(206);
+            message.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(18));
+
+            footer.setPadding(px(20), 0, px(20), px(28));
+            sizeButtons(options);
+            sizeButtons(footer);
+        }
+
+        private void sizeButtons(LinearLayout row) {
+            // A single visible button fills the row. An empty row takes no space.
+            row.setBaselineAligned(false);
+            GradientDrawable gap = new GradientDrawable();
+            gap.setColor(0x00000000);
+            gap.setSize(px(12), 1);
+            row.setDividerDrawable(gap);
+            row.setShowDividers(SHOW_DIVIDER_MIDDLE);
+            for (int i = 0; i < row.getChildCount(); i++) {
+                Button button = (Button) row.getChildAt(i);
+                LayoutParams params = (LayoutParams) button.getLayoutParams();
+                params.topMargin = px(12);
+                params.height = px(52);
+                button.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(17));
+                button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x303688dd),
+                    shape(button == primary ? 0xff38bdf7 : 0xffe7f0fc, px(26)), null));
+            }
+        }
+    }
+
+    private ImageButton backButton() {
+        ImageButton back = new ImageButton(this) {
+            private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas) {
+                int save = canvas.save();
+                canvas.scale(getWidth() / 44f, getHeight() / 44f);
+                ink.setColor(0xff38404f);
+                canvas.drawRoundRect(14, 21, 31, 23, 1, 1, ink);
+                canvas.rotate(45, 14, 22);
+                canvas.drawRoundRect(14, 21, 24, 23, 1, 1, ink);
+                canvas.rotate(-90, 14, 22);
+                canvas.drawRoundRect(14, 21, 24, 23, 1, 1, ink);
+                canvas.restoreToCount(save);
+            }
+        };
+        back.setContentDescription("返回");
+        back.setBackground(new RippleDrawable(ColorStateList.valueOf(0x303688dd), null, null));
+        back.setOnClickListener(v -> finish());
+        return back;
     }
 
     private LinearLayout column() { LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); return v; }
-    private int dp(int n) { return Math.round(getResources().getDisplayMetrics().density * n); }
     private GradientDrawable shape(int color, int radius) {
-        GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(radius)); return g;
+        GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(radius); return g;
     }
-    private TextView label(String text, int size, int color, boolean bold) {
+    private TextView label(String text, int color, boolean bold) {
         TextView t = new TextView(this);
-        t.setText(text); t.setTextColor(color); t.setTextSize(size);
+        t.setText(text); t.setTextColor(color);
         if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return t;
     }
     private Button button(String text, boolean main, View.OnClickListener action) {
         Button b = new Button(this);
-        b.setText(text); b.setTextSize(16); b.setTextColor(main ? 0xffffffff : 0xff4a86d9);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x303688dd),
-            shape(main ? BLUE : 0xffe7f0fc, 30), null));
+        b.setText(text); b.setTextColor(main ? 0xffffffff : ACCENT);
+        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         b.setElevation(0); b.setStateListAnimator(null);
         b.setMinHeight(0); b.setMinimumHeight(0); b.setPadding(0, 0, 0, 0);
         b.setOnClickListener(action);

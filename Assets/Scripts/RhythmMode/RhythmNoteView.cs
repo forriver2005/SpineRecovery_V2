@@ -70,7 +70,8 @@ public sealed class RhythmNoteView : MonoBehaviour
 
     private void Update()
     {
-        if (resolved || owner == null || !owner.IsRunning)
+        // A note already at the hit line must not judge the new calibration pose.
+        if (resolved || owner == null || !owner.IsRunning || AudioListener.pause || Time.timeScale <= 0f)
         {
             return;
         }

@@ -36,7 +36,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     }
     private FiveImuVmcSession poseSource;
     private TMP_Text message, phase;
-    private GameFiveImuControls gameControls;
+    private Action<Action> setRetry;
     private bool IsSideBridge => action == "sidebridge_left" || action == "sidebridge_right";
     private AudioSource calibrationVoice;
     private Action completed;
@@ -53,13 +53,21 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     internal static void PrepareGame(GameWorkoutScene game, FiveImuVmcSession source, string modelAction,
         GameFiveImuControls controls, TMP_Text title, TMP_Text hint)
     {
-        var panel = game.gameObject.AddComponent<CoachCalibrationPanel>();
-        panel.gameControls = controls;
+        Prepare(game, source, modelAction, title, hint, controls.SetRetry, controls.FinishPreparation);
+    }
+
+    internal static CoachCalibrationPanel Prepare(Component owner, FiveImuVmcSession source, string modelAction,
+        TMP_Text title, TMP_Text hint, Action<Action> onRetry, Action onComplete, bool whilePaused = false)
+    {
+        var panel = owner.gameObject.AddComponent<CoachCalibrationPanel>();
+        panel.setRetry = onRetry;
         panel.phase = title;
         panel.message = hint;
-        panel.completed = controls.FinishPreparation;
+        panel.completed = onComplete;
         panel.Initialize(source, modelAction);
+        panel.calibrationVoice.ignoreListenerPause = whilePaused;
         panel.Begin();
+        return panel;
     }
 
     internal static CoachCalibrationPanel ShowGuided(PracticeSessionController owner, FiveImuVmcSession source,
@@ -194,6 +202,8 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         Destroy(this);
     }
 
+    internal void RestartOnResume() => resumeGuidance = true;
+
     private void InterruptAttempt()
     {
         StopCalibrationVoice();
@@ -239,7 +249,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     private void ShowRetry(Action retry)
     {
         if (guide != null) guide.ShowPreparationRetry(retry);
-        else gameControls.SetRetry(retry);
+        else setRetry(retry);
     }
 
     private async void Begin(PreparationCorrection retryCorrection = default)

@@ -1214,9 +1214,9 @@ public partial class PoseScorer : MonoBehaviour
                 minimumSupportDrop;
         bool bothKneesSupport =
             Vector3.Dot(pose.leftKnee - pose.leftUpperLeg, floorward) >=
-                minimumSupportDrop &&
+                minimumSupportDrop * 0.5f &&
             Vector3.Dot(pose.rightKnee - pose.rightUpperLeg, floorward) >=
-                minimumSupportDrop;
+                minimumSupportDrop * 0.5f;
 
         return torsoIsHorizontal && bothHandsSupport && bothKneesSupport;
     }

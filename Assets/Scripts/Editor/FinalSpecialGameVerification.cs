@@ -38,6 +38,14 @@ public static class FinalSpecialGameVerification
             Check(full==100&&half==75,"Dynamic HIT ratio must map full/half to 100/75");
             Check(half<full*.8,"Last good repetition replaced whole-session dose");
             Check(Mathf.Abs(full-fps60)<5,"Special settlement depends excessively on frame rate");
+            foreach (int fps in new[] { 30, 60 })
+            {
+                Replay(runtime,fps,false,false,lateReturn:true);
+                Check(runtime.FinalScore.SuccessfulHits==0,"Delayed return scored in next repetition");
+                Replay(runtime,fps,false,false,lateReturn:true,followSecond:true);
+                Check(runtime.FinalScore.SuccessfulHits==1,"Fresh second repetition was lost or double counted");
+                Log($"PASS {Scenes[index]} {fps}fps: delayed return 0/2, delayed return plus fresh repetition 1/2");
+            }
             Replay(runtime,30,false,true);Check(!runtime.FinalScore.CanPublish,"Special result fabricated data");
             Replay(runtime,30,false,false);Call(runtime,"ShowFinalResult");
             Check(runtime.ResultPanel.gameObject.activeInHierarchy&&runtime.ResultPanel.ScoreLabel.text==runtime.FinalScore.Score.ToString(),"Special game not using shared settlement panel");
@@ -51,7 +59,8 @@ public static class FinalSpecialGameVerification
         }
         catch(Exception e){Log("FAIL "+e);Debug.LogException(e);Finish(1);}
     }
-    static float Replay(TaikoNight.TaikoNightActionRuntime runtime,int fps,bool missFirst,bool missing)
+    static float Replay(TaikoNight.TaikoNightActionRuntime runtime,int fps,bool missFirst,bool missing,
+        bool lateReturn=false,bool followSecond=false)
     {
         var scorer=(ITaikoHoldScorer)Get(runtime,"scorer");var motion=(ICoachMotionBackend)Get(runtime,"motion");
         var seconds=(Vector3)Get(runtime,"phaseSeconds");var source=runtime.recorder.CoachAnimator;var patient=runtime.recorder.UserAnimator;
@@ -63,6 +72,7 @@ public static class FinalSpecialGameVerification
             motion.ReturnIdle();var rest=new HumanPose();from.GetHumanPose(ref rest);
             // Let the existing scorer recognize its preparation pose without adding settlement time.
             for(int n=0;n<fps;n++){to.SetHumanPose(ref rest);input.ReportFrame(n,55);Call(scorer,"Sample",1f/fps);}
+            var held = new HumanPose();
             for(int rep=0;rep<2;rep++)
             {
                 Set(runtime,"completedRepetitions",rep);double duration=seconds.x+seconds.y+seconds.z;
@@ -77,11 +87,22 @@ public static class FinalSpecialGameVerification
                     }
                     else{motion.PlaySegment(2);motion.Tick((float)(time-lower));}
                     var pose=new HumanPose();from.GetHumanPose(ref pose);
+                    if (lateReturn)
+                    {
+                        if (rep==0 && time<=lower) held=pose;
+                        else if (rep==0 || time<=.35f) pose=held;
+                        else if (!followSecond || time<=.55f) pose=rest;
+                    }
                     if(missFirst&&rep==0)to.SetHumanPose(ref rest);else to.SetHumanPose(ref pose);
                     input.ReportFrame(time,55);if(missing)input.SetAvailable(false);
                     Call(scorer,"Sample",1f/fps);Set(runtime,"clock",time);Call(runtime,"ObserveFinalScore",1f/fps);
+                    if (lateReturn && rep==1 && time<=.55f)
+                        Check(!(bool)Get(runtime,"roundHit"),"Delayed return triggered an early HIT");
                 }
                 Call(runtime,"FinishFinalRepetition");
+                if (lateReturn && rep==0)
+                    Check(runtime.FinalScore.SuccessfulHits==0 && scorer.ValidHoldSeconds==0f &&
+                        scorer.CurrentLiveComparisonScore==0f,"Unfinished repetition retained credit");
             }
         }
         runtime.FinalScore.Finish();Set(runtime,"running",false);

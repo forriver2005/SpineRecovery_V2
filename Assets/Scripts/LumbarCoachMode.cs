@@ -25,6 +25,9 @@ public sealed class LumbarCoachProfile
     public float feedbackEnterMin = 0.88f, feedbackEnterMax = 1.12f;
     public float feedbackReleaseMin = 0.78f, feedbackReleaseMax = 1.22f;
     public float feedbackStableSeconds = 0.2f;
+    public float readyProgress = 0.15f, relaxedProgress = 0.3f;
+    public float tiltTolerance = 35f, hipTolerance = 60f;
+    public float hapticMinimumSeconds = 0.16f, scoreLeniency = 1.8f, axisMinimumDegrees = 5f;
 }
 
 public static class LumbarCoachMode
@@ -61,7 +64,8 @@ public static class LumbarCoachMode
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
-            feedbackEnterMin = 0.84f, feedbackEnterMax = 1.12f, feedbackReleaseMin = 0.76f, feedbackReleaseMax = 1.20f, feedbackStableSeconds = 0.22f,
+            feedbackEnterMin = 0.45f, feedbackEnterMax = 1.40f, feedbackReleaseMin = 0.35f, feedbackReleaseMax = 1.50f, feedbackStableSeconds = 0.11f,
+            readyProgress = 0.08f, relaxedProgress = 0.40f, tiltTolerance = 52f, hipTolerance = 85f, scoreLeniency = 2.7f, axisMinimumDegrees = 3f, hapticMinimumSeconds = 0.07f,
             scoringBones = Join(Torso, Legs, new[] { HumanBodyBones.LeftUpperArm,
                 HumanBodyBones.RightUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm }),
             movementBones = TrunkMotion
@@ -79,7 +83,8 @@ public static class LumbarCoachMode
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
-            feedbackEnterMin = 0.86f, feedbackEnterMax = 1.10f, feedbackReleaseMin = 0.78f, feedbackReleaseMax = 1.18f, feedbackStableSeconds = 0.20f,
+            feedbackEnterMin = 0.48f, feedbackEnterMax = 1.35f, feedbackReleaseMin = 0.38f, feedbackReleaseMax = 1.45f, feedbackStableSeconds = 0.10f,
+            readyProgress = 0.08f, relaxedProgress = 0.42f, tiltTolerance = 52f, hipTolerance = 85f, scoreLeniency = 2.7f, axisMinimumDegrees = 3f, hapticMinimumSeconds = 0.06f,
             scoringBones = Join(Torso, Legs), movementBones = TrunkMotion
         },
         CreateSideBridgeProfile(true)
@@ -250,7 +255,7 @@ public static class LumbarCoachMode
         return new CoachMotionSegment
         {
             label = label, sourceStateName = label, repeatCount = 1,
-            scoreLeniency = 1.8f, scoringDuration = 2f, applyFormalActionScoreMapping = core,
+            scoreLeniency = profile.scoreLeniency, scoringDuration = 2f, applyFormalActionScoreMapping = core,
             poseGuidanceRule = new SegmentPoseGuidanceRule
             {
                 mode = PoseGuidanceProfileMode.Explicit,
@@ -340,9 +345,9 @@ public sealed class LumbarTeachingEvidence : IDisposable
         progress = 0f;
         if (!HipThrustPoseGuidance.TryCapture(user, out HipThrustPoseGeometry current) ||
             !HipThrustPoseGuidance.TryCapture(coach, out HipThrustPoseGeometry target) ||
-            Mathf.Abs(current.torsoTilt - target.torsoTilt) > 35f ||
-            Mathf.Abs(current.pelvisTilt - target.pelvisTilt) > 35f ||
-            Mathf.Abs(current.hipFlexion - target.hipFlexion) > 60f) return false;
+            Mathf.Abs(current.torsoTilt - target.torsoTilt) > profile.tiltTolerance ||
+            Mathf.Abs(current.pelvisTilt - target.pelvisTilt) > profile.tiltTolerance ||
+            Mathf.Abs(current.hipFlexion - target.hipFlexion) > profile.hipTolerance) return false;
         if (!TryReadPose(user)) return false;
         if (HasBaseline) progress = ProjectProgress(pose.muscles, baseline,
             profile.recordedStart, profile.recordedTarget, muscleIndices);

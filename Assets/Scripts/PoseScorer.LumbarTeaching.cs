@@ -30,7 +30,7 @@ public partial class PoseScorer
         scoringBones = profile.scoringBones;
         guidanceExercise = PoseGuidanceExercise.Generic;
         useSessionStartCalibration = false;
-        guidanceDiagnostics.targetAxisMinimumDegrees = 5f;
+        guidanceDiagnostics.targetAxisMinimumDegrees = profile.axisMinimumDegrees;
     }
 
     private void ResetLumbarTargetFeedback(bool resetHaptic)
@@ -196,7 +196,7 @@ public partial class PoseScorer
                 location,
                 out float stableSeconds);
             stableSeconds += Mathf.Clamp(Time.deltaTime, 0f, 0.1f);
-            if (stableSeconds < Mathf.Max(0.16f, lumbarTeachingProfile.feedbackStableSeconds - 0.04f))
+            if (stableSeconds < Mathf.Max(lumbarTeachingProfile.hapticMinimumSeconds, lumbarTeachingProfile.feedbackStableSeconds - 0.04f))
             {
                 lumbarTargetHapticStableSeconds[location] = stableSeconds;
                 continue;
@@ -251,8 +251,8 @@ public partial class PoseScorer
         }
         if (!lumbarTeachingEvidence.Sample(userAnimator, coachAnimator, out float progress))
             return false;
-        return core ? lumbarTeachingEvidence.HasBaseline && progress >= 0.15f :
-            !lumbarTeachingEvidence.HasBaseline || progress <= 0.3f;
+        return core ? lumbarTeachingEvidence.HasBaseline && progress >= lumbarTeachingProfile.readyProgress :
+            !lumbarTeachingEvidence.HasBaseline || progress <= lumbarTeachingProfile.relaxedProgress;
     }
 
     private void CaptureTeachingPreparation()

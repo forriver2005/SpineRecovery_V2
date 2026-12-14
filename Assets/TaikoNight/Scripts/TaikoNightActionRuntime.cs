@@ -153,8 +153,8 @@ namespace TaikoNight
                 if (scorer == null) scorer = recorder.UserAnimator.gameObject.AddComponent<LyingCatHoldScorer>();
                 // Game-only target: accept a smaller rounded-back excursion.
                 // The coach recording and the practice-mode recognizer remain unchanged.
-                hold.SpineBend=Mathf.Lerp(rest.SpineBend,hold.SpineBend,.82f);
-                hold.ChestBend=Mathf.Lerp(rest.ChestBend,hold.ChestBend,.82f);
+                hold.SpineBend=Mathf.Lerp(rest.SpineBend,hold.SpineBend,.65f);
+                hold.ChestBend=Mathf.Lerp(rest.ChestBend,hold.ChestBend,.65f);
                 ((LyingCatHoldScorer)scorer).Configure(recorder.UserAnimator, rest, hold);
                 ((LyingCatHoldScorer)scorer).SetDifficultyMode(HipThrustDifficultyMode.Medium);
                 motion = recording;
@@ -184,7 +184,7 @@ namespace TaikoNight
             if (running && HasFreshTracker() && scorer.TrackingAvailable && scorer.ValidHoldSeconds >= scorer.TargetHoldSeconds)
             {
                 roundHit=true;
-                chart.ShowPlayerHit(score >= 90f);
+                chart.ShowPlayerHit(score >= 70f);
             }
         }
 

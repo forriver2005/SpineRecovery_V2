@@ -115,9 +115,9 @@ internal sealed class CoachTargetCriterion
             if (!TabletopTrackerMatches(trackers, part)) return false;
             if (part == BodyPart.LeftArm || part == BodyPart.RightArm) return true;
             return actual.TryGetValue(primary, out var thigh) && r.rest.TryGetValue(primary, out var raised) &&
-                Vector3.Angle(thigh, raised) <= 50f && actual.TryGetValue(secondary, out var shank) &&
-                r.rest.TryGetValue(secondary, out var level) && Vector3.Angle(shank, level) <= 65f &&
-                Vector3.Angle(thigh, shank) > straightKneeLimit;
+                Vector3.Angle(thigh, raised) <= GameDifficultyPolicy.ThighTolerance && actual.TryGetValue(secondary, out var shank) &&
+                r.rest.TryGetValue(secondary, out var level) && Vector3.Angle(shank, level) <= GameDifficultyPolicy.ShinTolerance &&
+                Vector3.Angle(thigh, shank) > Mathf.Min(straightKneeLimit, 20f);
         }
         if (!actual.TryGetValue(primary, out var direction) || !r.rest.TryGetValue(primary, out var rest) ||
             !r.target.TryGetValue(primary, out var target)) return false;
@@ -127,13 +127,14 @@ internal sealed class CoachTargetCriterion
         var expected = preparation ? r.rest : r.target;
         if (!actual.TryGetValue(secondary, out var distal) || !expected.TryGetValue(secondary, out var expectedDistal)) return false;
         bool leg = part == BodyPart.LeftLeg || part == BodyPart.RightLeg;
-        if (leg && (Vector3.Angle(direction, expected[primary]) > 50f || Vector3.Angle(distal, expectedDistal) > 65f)) return false;
-        float quality = .85f * DirectionQuality(direction, expected[primary]) + .15f * DirectionQuality(distal, expectedDistal);
-        quality = Mathf.Min(quality, 100f * (preparation ? Mathf.InverseLerp(.6f, .1f, progress) : Mathf.InverseLerp(.4f, .9f, progress)));
-        float minimum = leg ? (difficulty == "simple" ? .63f : difficulty == "hard" ? .72f : .66f)
+        if (leg && (Vector3.Angle(direction, expected[primary]) > GameDifficultyPolicy.ThighTolerance || Vector3.Angle(distal, expectedDistal) > GameDifficultyPolicy.ShinTolerance)) return false;
+        float quality = .85f * DirectionQuality(direction, expected[primary], leg) + .15f * DirectionQuality(distal, expectedDistal, leg);
+        quality = Mathf.Min(quality, 100f * (preparation ? Mathf.InverseLerp(leg ? GameDifficultyPolicy.LegRestStart : .6f, leg ? GameDifficultyPolicy.LegRestFull : .1f, progress)
+            : Mathf.InverseLerp(leg ? GameDifficultyPolicy.LegExtensionStart : .4f, leg ? GameDifficultyPolicy.LegExtensionFull : .9f, progress)));
+        float minimum = leg ? GameDifficultyPolicy.LegExtension(difficulty)
             : (difficulty == "simple" ? .64f : difficulty == "hard" ? .76f : .70f);
-        return (preparation ? progress <= 1f - minimum : progress >= minimum) &&
-            quality >= (difficulty == "simple" ? 35f : difficulty == "hard" ? 60f : 45f);
+        return (preparation ? progress <= (leg ? GameDifficultyPolicy.LegRestLimit : 1f - minimum) : progress >= minimum) &&
+            quality >= (leg ? GameDifficultyPolicy.LegHitThreshold(difficulty) : (difficulty == "simple" ? 35f : difficulty == "hard" ? 60f : 45f));
     }
 
     static bool TabletopTrackerMatches(float[] trackers, BodyPart part)
@@ -151,7 +152,7 @@ internal sealed class CoachTargetCriterion
         if (!(norm > 0.000001f) || float.IsInfinity(norm)) return false;
         // Same sensor axis as CoachCalibrationPanel and elevation tolerance as start_pose_fit.
         float angle = Vector3.Angle(q.normalized * Vector3.down, Vector3.up);
-        return Mathf.Abs(angle - (i < 8 ? 0f : 90f)) <= 25f;
+        return Mathf.Abs(angle - (i < 8 ? 0f : 90f)) <= (i < 8 ? 25f : 45f);
     }
 
     bool HipReached(Animator user, Reference r, string difficulty)
@@ -180,7 +181,7 @@ internal sealed class CoachTargetCriterion
         return quality >= Following(difficulty) && progress >= amplitude && progress >= sustain;
     }
     static float Following(string level) => level == "simple" ? 50f : level == "hard" ? 70f : 60f;
-    static float DirectionQuality(Vector3 actual, Vector3 expected) => 100f * (1f - Mathf.InverseLerp(18f, 70f, Vector3.Angle(actual, expected)));
+    static float DirectionQuality(Vector3 actual, Vector3 expected, bool leg) => 100f * (1f - Mathf.InverseLerp(leg ? GameDifficultyPolicy.LegPerfectAngle : 18f, leg ? GameDifficultyPolicy.LegZeroAngle : 70f, Vector3.Angle(actual, expected)));
     static bool Floor(Animator avatar, out float front, out float tilt)
     {
         front = tilt = 0f;

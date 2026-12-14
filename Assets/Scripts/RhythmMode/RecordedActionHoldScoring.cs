@@ -141,9 +141,9 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
             // machine. Re-entering B after signal loss must resume credit without
             // requiring another A pose or an increment of its private timer.
             float targetProgress=crunch!=null?crunch.HoldEntryProgress:GameDifficultyPolicy.CatHoldExtension(difficulty);
-            float formFloor=GameDifficultyPolicy.HitThreshold(difficulty);
+            float formFloor=difficulty=="simple"?16f:difficulty=="hard"?32f:22f;
             bool form=crunch!=null
-                ? CrunchPose.TryCapture(calibration.UserAnimator,out var pose)&&Mathf.Abs(pose.Lift)<.8f&&
+                ? CrunchPose.TryCapture(calibration.UserAnimator,out var pose)&&Mathf.Abs(pose.Lift)<.92f&&
                     crunch.CurrentSymmetryQuality>=formFloor&&crunch.CurrentKneeQuality>=formFloor
                 : cat.SupportAvailable&&cat.CurrentSymmetryQuality>=formFloor&&cat.CurrentKneeQuality>=formFloor&&cat.CurrentArmQuality>=formFloor;
             accepted=Measured&&form&&(constraint==null||!constraint.RejectedInputThisFrame)&&Progress>=targetProgress;

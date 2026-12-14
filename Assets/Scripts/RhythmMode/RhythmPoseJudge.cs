@@ -91,7 +91,7 @@ public sealed class RhythmPoseJudge : MonoBehaviour
     {
         score=0;
         return reference!=null&&reference.TryEndpoint(scorer,target,out float progress,out score)&&
-            progress>=GameDifficultyPolicy.MinimumExtension(difficulty,target)&&score>=GameDifficultyPolicy.HitThreshold(difficulty);
+            progress>=GameDifficultyPolicy.MinimumExtension(difficulty,target)&&score>=GameDifficultyPolicy.HitThreshold(difficulty,target);
     }
 
     public bool IsTargetAtRest(RhythmBodyTarget target,RhythmMovementRange reference,out float poseScore)
@@ -99,8 +99,8 @@ public sealed class RhythmPoseJudge : MonoBehaviour
         poseScore=0;
         if(!HasTracking(target)||reference==null)return false;
         return reference.TryRestEndpoint(poseScorer,target,out float progress,out poseScore)&&
-            progress<=1f-GameDifficultyPolicy.MinimumExtension(Difficulty,target)&&
-            poseScore>=SuccessThreshold;
+            progress<=(GameDifficultyPolicy.IsLeg(target) ? GameDifficultyPolicy.LegRestLimit : 1f-GameDifficultyPolicy.MinimumExtension(Difficulty,target))&&
+            poseScore>=GameDifficultyPolicy.HitThreshold(Difficulty,target);
     }
 
     public float GetScore(RhythmBodyTarget target)

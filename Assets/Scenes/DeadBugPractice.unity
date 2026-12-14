@@ -18515,13 +18515,13 @@ MonoBehaviour:
   stabilityDifficultyConfig:
     stabilityThresholdDegPerSec: 5
     stabilityAlignmentThreshold: 35
-    stabilityAlignmentThresholdLegs: 50
+    stabilityAlignmentThresholdLegs: 75
     maxAngleError: 30
     perfectAngleThreshold: 5
   scoringDifficultyConfig:
     stabilityThresholdDegPerSec: 5
     stabilityAlignmentThreshold: 35
-    stabilityAlignmentThresholdLegs: 50
+    stabilityAlignmentThresholdLegs: 75
     maxAngleError: 30
     perfectAngleThreshold: 5
   stabilityBones: 000000000700000008000000010000000200000003000000040000000d0000000e000000
@@ -18530,10 +18530,10 @@ MonoBehaviour:
   preparationConfirmationDuration: 0.35
   preparationMaxTorsoTiltFromHorizontal: 45
   preparationMinHandExtensionTorsoRatio: 0.15
-  preparationMaxKneeBend: 40
+  preparationMaxKneeBend: 65
   preparationMinSupportDropTorsoRatio: 0.15
   stabilityAlignmentThreshold: 35
-  stabilityAlignmentThresholdLegs: 50
+  stabilityAlignmentThresholdLegs: 75
   scoringDuration: 5
   scoringBones: 000000000700000008000000010000000200000003000000040000000d0000000e0000000f00000010000000
   useRotationOnly: 1

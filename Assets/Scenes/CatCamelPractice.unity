@@ -18475,18 +18475,18 @@ MonoBehaviour:
   vmcFreshnessTimeoutSeconds: 0.25
   guidanceHighlightBelowScore: 70
   guidanceClearAtOrAboveScore: 75
-  guidanceScoreLeniency: 2.25
+  guidanceScoreLeniency: 3.5
   guidanceDiagnostics:
     targetAxisMinimumDegrees: 18
     activeRegionMotionMinimumDegrees: 20
     dominantAxisRatio: 0.45
     proximalLimbSensorAllowanceDegrees: 18
     distalLimbSensorAllowanceDegrees: 24
-    torsoSensorAllowanceDegrees: 23
+    torsoSensorAllowanceDegrees: 35
     limbActivationExcessDegrees: 24
     limbClearExcessDegrees: 14
-    torsoActivationExcessDegrees: 33
-    torsoClearExcessDegrees: 17
+    torsoActivationExcessDegrees: 48
+    torsoClearExcessDegrees: 28
     strongSingleBoneActivation: 1.35
     minimumTrackedCoverage: 0.5
     rotationSmoothingTime: 0.18
@@ -18505,32 +18505,32 @@ MonoBehaviour:
   scoreText: {fileID: 0}
   nextButton: {fileID: 0}
   stabilityDifficultyConfig:
-    stabilityThresholdDegPerSec: 9
-    stabilityAlignmentThreshold: 52
-    stabilityAlignmentThresholdLegs: 75
-    maxAngleError: 45
-    perfectAngleThreshold: 9
+    stabilityThresholdDegPerSec: 16
+    stabilityAlignmentThreshold: 70
+    stabilityAlignmentThresholdLegs: 95
+    maxAngleError: 65
+    perfectAngleThreshold: 15
   scoringDifficultyConfig:
-    stabilityThresholdDegPerSec: 9
-    stabilityAlignmentThreshold: 52
-    stabilityAlignmentThresholdLegs: 75
-    maxAngleError: 45
-    perfectAngleThreshold: 9
+    stabilityThresholdDegPerSec: 16
+    stabilityAlignmentThreshold: 70
+    stabilityAlignmentThresholdLegs: 95
+    maxAngleError: 65
+    perfectAngleThreshold: 15
   stabilityBones: 000000000700000008000000010000000200000003000000040000000d0000000e000000
-  stabilityThresholdDegPerSec: 9
-  stabilityDuration: 1
-  preparationConfirmationDuration: 0.18
+  stabilityThresholdDegPerSec: 16
+  stabilityDuration: 0.5
+  preparationConfirmationDuration: 0.09
   preparationMaxTorsoTiltFromHorizontal: 45
   preparationMinHandExtensionTorsoRatio: 0.15
   preparationMaxKneeBend: 40
   preparationMinSupportDropTorsoRatio: 0.15
-  stabilityAlignmentThreshold: 52
-  stabilityAlignmentThresholdLegs: 75
+  stabilityAlignmentThreshold: 70
+  stabilityAlignmentThresholdLegs: 95
   scoringDuration: 5
   scoringBones: 000000000700000008000000010000000200000003000000040000000d0000000e0000000f00000010000000
   useRotationOnly: 1
-  maxAngleError: 65
-  perfectAngleThreshold: 9
+  maxAngleError: 85
+  perfectAngleThreshold: 15
   robustScoring:
     sensorNoiseDeadZone: 8
     rotationSmoothingTime: 0.12

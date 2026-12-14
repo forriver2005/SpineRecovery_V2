@@ -16,7 +16,8 @@ namespace TaikoNight
             for(int i=0;i<plans.Length;i++)
             {
                 double w=Math.Min(.25,phaseSeconds.z*.25);
-                plans[i]=new FinalTrainingScore.Plan(phaseSeconds.x+phaseSeconds.y+phaseSeconds.z,phaseSeconds.y,phaseSeconds.x,phaseSeconds.z,w);
+                plans[i]=new FinalTrainingScore.Plan(phaseSeconds.x+phaseSeconds.y+phaseSeconds.z,phaseSeconds.y,phaseSeconds.x,phaseSeconds.z,w)
+                    { useConfirmedTarget = scorer is CrunchHoldScorer || scorer is LyingCatHoldScorer };
                 finalReturns[i]=new FinalScoreWindow(w);
             }
             FinalScore.Reset(FinalTrainingScore.Mode.Repetition,plans);
@@ -33,14 +34,14 @@ namespace TaikoNight
             if(scorer is CrunchHoldScorer c)
             {
                 progress=c.CurrentProgress;
-                quality=.35f*c.CurrentCurlQuality+.25f*c.CurrentLiftQuality+.15f*c.CurrentSymmetryQuality+.10f*c.CurrentNeckQuality+.15f*c.CurrentLegQuality;
+                quality=c.PostureQuality;
                 atRest=c.IsRelaxedPreparationPose(recorder.UserAnimator,Vector3.up);
                 atTop=c.Phase==HipThrustPhase.Holding&&c.CurrentLiveComparisonScore>0;
             }
             else if(scorer is LyingCatHoldScorer l)
             {
                 progress=l.CurrentProgress;
-                quality=.45f*l.CurrentCurlQuality+.15f*l.CurrentChestBendQuality+.15f*l.CurrentSymmetryQuality+.10f*l.CurrentNeckQuality+.15f*l.CurrentLegQuality;
+                quality=l.PostureQuality;
                 validPosture=l.SupportAvailable&&!l.UnsafeInput;
                 atRest=l.Phase==HipThrustPhase.WaitingForRaise&&l.PreparationRecognized;
                 atTop=l.Phase==HipThrustPhase.Holding&&l.CurrentLiveComparisonScore>0;
@@ -52,7 +53,7 @@ namespace TaikoNight
             if(tracked&&validPosture)FinalScore.ObserveMovement(i,new Vector2(progress,progress),atRest,atTop,end>=lower);
             FinalScore.ObservePart(i,FinalTrainingScore.Part.Lift,Part(0,top),tracked,scorer.CurrentLiveComparisonScore);
             FinalScore.ObservePart(i,FinalTrainingScore.Part.Lower,Part(lower,finish),tracked,scorer.CurrentLiveComparisonScore);
-            FinalScore.ObservePart(i,FinalTrainingScore.Part.Target,Part(top,lower),tracked,atTop?Mathf.Min(quality,100*Mathf.InverseLerp(.20f,.60f,progress)):0);
+            FinalScore.ObservePart(i,FinalTrainingScore.Part.Target,Part(top,lower),tracked,atTop?quality:0);
             double w=FinalScore.Attempts[i].plan.endpoint;
             finalReturns[i].Add(Part(finish-w,finish),tracked&&validPosture&&atRest?100:0,tracked);
             if(end>=finish-1e-5)FinalScore.SetEndpoint(i,false,finalReturns[i],w);

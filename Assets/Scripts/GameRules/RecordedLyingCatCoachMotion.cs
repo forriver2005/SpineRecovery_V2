@@ -7,12 +7,13 @@ using UnityEngine;
 public sealed class RecordedLyingCatCoachMotion : MonoBehaviour, ICoachMotionBackend
 {
     public const string ResourcePath = "ActionLibrary/Motions/lying_cat_recorded";
-    private const float RestStart = 24.0f;
-    private const float RaiseAndHoldEnd = 30.0f;
-    private const float LowerStart = 30.0f;
-    private const float LowerEnd = 34.0f;
+    // The preceding cycle moves from rounded to hollow. Match the recorded hold and teaching direction.
+    private const float RestStart = 30.0f;
+    private const float RaiseAndHoldEnd = 36.0f;
+    private const float LowerStart = 36.0f;
+    private const float LowerEnd = 40.0f;
 
-    private const float HoldStart = 29f;
+    private const float HoldStart = 35f;
     public static Vector3 PhaseSeconds => new Vector3(HoldStart - RestStart, LowerStart - HoldStart, LowerEnd - LowerStart);
 
     private KeyframeCoachMotionBackend backend;
@@ -51,8 +52,8 @@ public sealed class RecordedLyingCatCoachMotion : MonoBehaviour, ICoachMotionBac
 
         using (var sampler = new KeyframeCoachMotionBackend(avatar, source, true))
         {
-            RestPose = MeasureReference(avatar, sampler, 24.0f, 25.0f);
-            HoldPose = MeasureReference(avatar, sampler, HoldStart, 30.0f);
+            RestPose = MeasureReference(avatar, sampler, RestStart, RestStart + .1f);
+            HoldPose = MeasureReference(avatar, sampler, HoldStart, LowerStart);
             FaceAcrossScreen(view, hips);
         }
 
@@ -68,9 +69,13 @@ public sealed class RecordedLyingCatCoachMotion : MonoBehaviour, ICoachMotionBac
                 Slice(frames, RestStart, RestStart, "卧位猫准备", 1f),
                 Slice(frames, RestStart, RaiseAndHoldEnd, "脊柱活动并保持", 0.5f),
                 Slice(frames, LowerStart, LowerEnd, "回到起始位", 0.8f),
-                Slice(frames, LowerEnd, LowerEnd, "卧位猫休息", 1f)
+                Slice(frames, RestStart, RestStart, "卧位猫休息", 1f)
             }
         };
+        // Correct residual drift in the recording without widening the return threshold.
+        var raise = cycle.segments[1].frames;
+        CoachMotionFrame.AlignSegmentEndpoints(cycle.segments[2].frames,
+            raise[raise.Length - 1], cycle.segments[0].frames[0]);
         backend = new KeyframeCoachMotionBackend(avatar, cycle, true);
         backend.ReturnIdle();
         Recenter();
@@ -88,8 +93,8 @@ public sealed class RecordedLyingCatCoachMotion : MonoBehaviour, ICoachMotionBac
             reference.enabled = false;
             using (var sampler = new KeyframeCoachMotionBackend(reference, fullSource, true))
             {
-                rest = MeasureReference(reference, sampler, 24.0f, 25.0f);
-                hold = MeasureReference(reference, sampler, HoldStart, 30.0f);
+                rest = MeasureReference(reference, sampler, RestStart, RestStart + .1f);
+                hold = MeasureReference(reference, sampler, HoldStart, LowerStart);
             }
         }
         finally
@@ -140,13 +145,10 @@ public sealed class RecordedLyingCatCoachMotion : MonoBehaviour, ICoachMotionBac
             average.KneeAngle += pose.KneeAngle;
             average.NeckAngle += pose.NeckAngle;
             average.ShoulderTilt += pose.ShoulderTilt;
-            average.ArmAngle += pose.ArmAngle;
             average.Twist += pose.Twist;
             average.SideBend += pose.SideBend;
             average.LeftKneeAngle += pose.LeftKneeAngle;
             average.RightKneeAngle += pose.RightKneeAngle;
-            average.LeftElbowAngle += pose.LeftElbowAngle;
-            average.RightElbowAngle += pose.RightElbowAngle;
             count++;
         }
         average.ChestBend /= count;
@@ -154,13 +156,10 @@ public sealed class RecordedLyingCatCoachMotion : MonoBehaviour, ICoachMotionBac
         average.KneeAngle /= count;
         average.NeckAngle /= count;
         average.ShoulderTilt /= count;
-        average.ArmAngle /= count;
         average.Twist /= count;
         average.SideBend /= count;
         average.LeftKneeAngle /= count;
         average.RightKneeAngle /= count;
-        average.LeftElbowAngle /= count;
-        average.RightElbowAngle /= count;
         return average;
     }
 
@@ -176,7 +175,7 @@ public sealed class RecordedLyingCatCoachMotion : MonoBehaviour, ICoachMotionBac
                 time = Mathf.Max(0f, frame.time - start),
                 bodyPosition = frame.bodyPosition,
                 bodyRotation = frame.bodyRotation,
-                muscles = frame.muscles
+                muscles = (float[])frame.muscles.Clone()
             });
             if (Mathf.Approximately(start, end)) break;
         }

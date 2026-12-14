@@ -11,6 +11,8 @@ public sealed class FinalTrainingScore
     public enum Part { Target, Lift, Lower, Return }
     public sealed class Plan
     {
+        // Small-range actions already require a confirmed transition from rest to target.
+        public bool useConfirmedTarget;
         public double duration, target, lift, lower, endpoint = .25;
         public Plan(double duration, double target, double lift, double lower, double endpoint = .25)
         { this.duration=duration;this.target=target;this.lift=lift;this.lower=lower;this.endpoint=endpoint; }
@@ -25,7 +27,8 @@ public sealed class FinalTrainingScore
         public float Target => parts[0].Value;
         public float Process => .5f*(parts[1].Value+parts[2].Value);
         public float Return => parts[3].Value;
-        public bool HasMovement => startedLow && Mathf.Min(maximum.x-minimum.x,maximum.y-minimum.y)>=.15f;
+        public bool HasMovement => startedLow && (plan.useConfirmedTarget ? targetReached :
+            Mathf.Min(maximum.x-minimum.x,maximum.y-minimum.y)>=.15f);
         public float Score => HasMovement ? .8f*Target+.05f*Process+.15f*Return : 0;
         public bool Complete => HasMovement&&targetReached&&returned;
         public bool ContinuousMet => longest+1e-3>=plan.target;
@@ -164,7 +167,8 @@ public sealed class FinalTrainingScore
     public FinalTrainingScore Snapshot()
     {
         var copy = new FinalTrainingScore();
-        copy.Reset(Kind, Array.ConvertAll(Attempts, a => new Plan(a.plan.duration, a.plan.target, a.plan.lift, a.plan.lower, a.plan.endpoint)));
+        copy.Reset(Kind, Array.ConvertAll(Attempts, a => new Plan(a.plan.duration, a.plan.target, a.plan.lift, a.plan.lower, a.plan.endpoint)
+            { useConfirmedTarget = a.plan.useConfirmedTarget }));
         for (int i = 0; i < Planned; i++)
         {
             var a = Attempts[i]; var b = copy.Attempts[i];

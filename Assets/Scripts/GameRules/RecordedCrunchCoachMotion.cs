@@ -22,8 +22,7 @@ public sealed class RecordedCrunchCoachMotion : MonoBehaviour, ICoachMotionBacke
     private Vector3 hipAnchor;
 
     public bool IsReady => backend != null && backend.IsReady &&
-        (Mathf.Abs(HoldPose.Lift - RestPose.Lift) > 0.025f ||
-         Mathf.Abs(HoldPose.CurlAngle - RestPose.CurlAngle) > 5f);
+        TorsoProgress.HasFlexionRange(HoldPose.SpineBend - RestPose.SpineBend, HoldPose.ChestBend - RestPose.ChestBend);
     public int SegmentCount => 4;
     public bool RequiresRuntimeArmComposition => false;
     public CrunchPose RestPose { get; private set; }
@@ -137,19 +136,17 @@ public sealed class RecordedCrunchCoachMotion : MonoBehaviour, ICoachMotionBacke
             if (!CrunchPose.TryCapture(target, out CrunchPose pose))
                 throw new InvalidOperationException("Cannot measure recorded crunch on this Humanoid rig.");
             average.Lift += pose.Lift;
-            average.CurlAngle += pose.CurlAngle;
-            average.KneeAngle += pose.KneeAngle;
+            average.SpineBend += pose.SpineBend;
             average.NeckAngle += pose.NeckAngle;
             average.ShoulderTilt += pose.ShoulderTilt;
-            average.ArmAngle += pose.ArmAngle;
+            average.ChestBend += pose.ChestBend;
             count++;
         }
         average.Lift /= count;
-        average.CurlAngle /= count;
-        average.KneeAngle /= count;
+        average.SpineBend /= count;
         average.NeckAngle /= count;
         average.ShoulderTilt /= count;
-        average.ArmAngle /= count;
+        average.ChestBend /= count;
         return average;
     }
 

@@ -40,6 +40,12 @@ public static class FinalSpecialGameVerification
             Check(Mathf.Abs(full-fps60)<5,"Special settlement depends excessively on frame rate");
             foreach (int fps in new[] { 30, 60 })
             {
+                Replay(runtime,fps,false,false,amplitude:.1f);
+                Check(runtime.FinalScore.SuccessfulHits==2,"Small trunk motion was missed");
+                Check(runtime.FinalScore.TargetQuality>0 && runtime.FinalScore.TargetQuality<90,
+                    "Small trunk motion quality was suppressed or graded as full amplitude");
+                Replay(runtime,fps,false,false,freezeTorso:true);
+                Check(runtime.FinalScore.SuccessfulHits==0,"Limb motion alone triggered a hit");
                 Replay(runtime,fps,false,false,lateReturn:true);
                 Check(runtime.FinalScore.SuccessfulHits==0,"Delayed return scored in next repetition");
                 Replay(runtime,fps,false,false,lateReturn:true,followSecond:true);
@@ -60,7 +66,7 @@ public static class FinalSpecialGameVerification
         catch(Exception e){Log("FAIL "+e);Debug.LogException(e);Finish(1);}
     }
     static float Replay(TaikoNight.TaikoNightActionRuntime runtime,int fps,bool missFirst,bool missing,
-        bool lateReturn=false,bool followSecond=false)
+        bool lateReturn=false,bool followSecond=false,float amplitude=1f,bool freezeTorso=false)
     {
         var scorer=(ITaikoHoldScorer)Get(runtime,"scorer");var motion=(ICoachMotionBackend)Get(runtime,"motion");
         var seconds=(Vector3)Get(runtime,"phaseSeconds");var source=runtime.recorder.CoachAnimator;var patient=runtime.recorder.UserAnimator;
@@ -92,6 +98,17 @@ public static class FinalSpecialGameVerification
                         if (rep==0 && time<=lower) held=pose;
                         else if (rep==0 || time<=.35f) pose=held;
                         else if (!followSecond || time<=.55f) pose=rest;
+                    }
+                    if (amplitude != 1f || freezeTorso)
+                    {
+                        for (int m=0; m<pose.muscles.Length; m++)
+                        {
+                            string bone = HumanTrait.MuscleName[m];
+                            bool fixedJoint = freezeTorso && (bone.Contains("Spine") || bone.Contains("Chest"));
+                            pose.muscles[m] = Mathf.Lerp(rest.muscles[m],pose.muscles[m],fixedJoint ? 0f : amplitude);
+                        }
+                        pose.bodyPosition = Vector3.Lerp(rest.bodyPosition,pose.bodyPosition,amplitude);
+                        pose.bodyRotation = Quaternion.Slerp(rest.bodyRotation,pose.bodyRotation,amplitude);
                     }
                     if(missFirst&&rep==0)to.SetHumanPose(ref rest);else to.SetHumanPose(ref pose);
                     input.ReportFrame(time,55);if(missing)input.SetAvailable(false);

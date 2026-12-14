@@ -63,7 +63,8 @@ public partial class PoseScorer
             !HasPositiveTargetTracking(BodyPart.Torso) ||
             HasHardPoseConstraint() ||
             !torsoDiagnostic.isValid ||
-            !torsoDiagnostic.shouldClear ||
+            (!torsoDiagnostic.shouldClear && lumbarTeachingProfile.actionId != "cat_camel" &&
+             lumbarTeachingProfile.actionId != "curl_up") ||
             !lumbarTeachingEvidence.TryGetProgress(userAnimator, out float progress))
         {
             ResetLumbarPositiveHighlightCandidate();

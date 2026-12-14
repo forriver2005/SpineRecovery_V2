@@ -73,17 +73,17 @@ from production.bridge_contact import _ramp, _rest_offsets, _unit
 WEIGHT_RATE_PER_S = 4.0
 SPINE_TIME_CONSTANT_S = 0.03         # solve is warm-started; 0.10 s lagged cat/cow by ~2 cm at the palms
 MAX_SPINE_DEG = 55.0              # each upper-back segment may share the cat/cow bend
-MAX_TOTAL_SPINE_PITCH_DEG = 70.0  # let the full back participate before arm compensation
+MAX_TOTAL_SPINE_PITCH_DEG = 85.0  # let the full back participate before arm compensation
 LUMBAR_MOTION_GAIN = 1.4
-MAX_LUMBAR_GAIN_EXTRA_DEG = 25.0  # keep the waist sensor contribution visible across spine1/2/3
+LUMBAR_SMALL_ANGLE_GAIN = 1.5     # boosts small waist swings when worn higher near the arch apex
+LUMBAR_SOFT_KNEE_DEG = 32.0       # smoothly tapers extra boost to 1:1 so genuine deep arches are never capped
 MAX_HAND_ANCHOR_ERROR_M = 0.15
-# Retain half of the network's sagittal root bend around the calibrated pelvis,
-# while capping outliers that previously moved the entire replay support frame.
+# Shape the network's sagittal pelvis pitch with a high ceiling so genuine deep arches are not clipped.
 PELVIS_SLOW_TIME_CONSTANT_S = 6.0
-PELVIS_FOLLOW = 0.5
-MAX_PELVIS_BEND_DEG = 22.0
+PELVIS_FOLLOW = 0.9
+MAX_PELVIS_BEND_DEG = 35.0
 # Forearm elevation (deg, negative = pointing down) -> support weight target.
-ARM_SUPPORT_RAMP = (40.0, 55.0)      # -elevation 40 deg: lifted, 55 deg and steeper: on the mat
+ARM_SUPPORT_RAMP = (30.0, 50.0)      # -elevation 30 deg: lifted, 50 deg and steeper: on the mat
 # |shank elevation| -> support weight target (knee and foot on the mat when the shank is level).
 LEG_RELEASE_RAMP = (25.0, 40.0)
 MIN_RESIDUAL_SINE = -1.0
@@ -136,6 +136,13 @@ def _axis_rotation(axis, degrees):
     a = math.radians(degrees)
     k = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
     return np.eye(3) + math.sin(a) * k + (1 - math.cos(a)) * k @ k
+
+
+def _shaped_motion_deg(raw_delta_deg: float, small_angle_gain: float, max_output_deg: float) -> float:
+    """Soft-knee mapping from raw pitch delta to applied delta (boosts small swings, caps large ones)."""
+    if max_output_deg <= 1e-6 or small_angle_gain <= 0.0:
+        return 0.0
+    return float(max_output_deg * math.tanh(small_angle_gain * raw_delta_deg / max_output_deg))
 
 
 def _elevation(direction):
@@ -285,11 +292,8 @@ class LyingCatContact:
             # bounded sagittal bend instead of forcing all motion into spine1.
             reference_head = self.pelvis_reference @ UP
             reference_pitch = _elevation(reference_head)
-            bend = float(np.clip(
-                PELVIS_FOLLOW * (current - reference_pitch),
-                -MAX_PELVIS_BEND_DEG,
-                MAX_PELVIS_BEND_DEG,
-            )) * support
+            raw_delta = current - reference_pitch
+            bend = _shaped_motion_deg(raw_delta, PELVIS_FOLLOW, MAX_PELVIS_BEND_DEG) * support
             horizontal = reference_head.copy()
             horizontal[1] = 0.0
             if np.linalg.norm(horizontal) < 1e-6:
@@ -362,10 +366,15 @@ class LyingCatContact:
             self.sensor_delta_deg = self._spine1_pitch(g) - float(np.mean(self.neutral_pitch))
         else:
             self.sensor_delta_deg = 0.0
-        self.lumbar_gain_extra_deg = float(np.clip(
-            (LUMBAR_MOTION_GAIN - 1.0) * self.sensor_delta_deg,
-            -MAX_LUMBAR_GAIN_EXTRA_DEG, MAX_LUMBAR_GAIN_EXTRA_DEG))
-        effective_offset = self.neutral_applied_deg - self.lumbar_gain_extra_deg
+        shaped_delta = _shaped_motion_deg(
+            self.sensor_delta_deg, LUMBAR_SMALL_ANGLE_GAIN, LUMBAR_SOFT_KNEE_DEG
+        )
+        # Never attenuate below the genuine sensor reading when the user arches high.
+        if abs(shaped_delta) < abs(self.sensor_delta_deg):
+            shaped_delta = self.sensor_delta_deg
+        self.lumbar_gain_extra_deg = neutral_weight * (shaped_delta - self.sensor_delta_deg)
+        # Positive effective_offset pitches spine1 headward UP (-angle about UP x head).
+        effective_offset = self.neutral_applied_deg + self.lumbar_gain_extra_deg
         if abs(effective_offset) < 1e-6 and abs(self.roll_applied_deg) < 1e-6:
             return
         head = self._headward(g, self._positions(g))
@@ -388,7 +397,7 @@ class LyingCatContact:
         if self.neutral_target_deg is not None or self.stable_s <= 0.0:
             return
         g = _globals(local)
-        unshifted = self._spine1_pitch(g) - self.neutral_applied_deg
+        unshifted = self._spine1_pitch(g) - self.neutral_applied_deg - self.lumbar_gain_extra_deg
         self.neutral_samples.append(0.0)
         self.neutral_pitch.append(unshifted)
         # a level trunk in the neutral hold: the waist sensor's side tilt then is mounting (2026-11-23:
@@ -706,28 +715,82 @@ class LyingCatContact:
         local[9] = new6.T @ new9
 
     # --------------------------------------------------------------- arms
+    @staticmethod
+    def _arm_frame(bone_dir: np.ndarray, dorsum_hint: np.ndarray, sign_x: float) -> np.ndarray:
+        """Build a right-handed SMPL arm frame whose +/-X bone follows ``bone_dir`` and +Y faces ``dorsum_hint``."""
+        x_axis = _unit(sign_x * bone_dir)
+        y_proj = dorsum_hint - float(np.dot(dorsum_hint, x_axis)) * x_axis
+        if np.linalg.norm(y_proj) < 1e-6:
+            fallback = np.array([0.0, 0.0, 1.0]) if abs(x_axis[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+            y_proj = fallback - float(np.dot(fallback, x_axis)) * x_axis
+        y_axis = _unit(y_proj)
+        z_axis = _unit(np.cross(x_axis, y_axis))
+        y_axis = _unit(np.cross(z_axis, x_axis))
+        return np.column_stack((x_axis, y_axis, z_axis))
+
     def _hold_palms(self, local):
-        """Aim each upper arm so its wrist stays over the latched palm on the support plane."""
+        """Solve each supporting arm with anatomical 2-bone IK to the latched palm.
+
+        Keeping the forearm IMU fixed while aiming only the upper arm forced the
+        elbow into anatomically impossible sideways bends and hyperextension,
+        which visibly twisted the SMPL arm mesh.  Solving both segments in one
+        twist-free anatomical plane keeps palms planted without elbow kinking,
+        and respects support weight so a lifted arm releases cleanly.
+        """
         g = _globals(local)
         p = self._positions(g)
-        floor = 0.5 * (p[4, 1] + p[5, 1])
+        head = self._headward(g, p)
+        right = _unit(np.cross(head, UP))
         for side, upper, forearm, wrist, _h in ARMS:
-            # A captured palm anchor outranks the instantaneous forearm-angle
-            # classifier, which can release as the arm changes angle in cat/cow.
-            weight = 1.0
+            weight = self.weights[f"{side}Arm"]
             if weight <= 0.0:
                 continue
             g = _globals(local)
             p = self._positions(g)
-            fvec = g[forearm] @ self.offsets[wrist]
-            target = self.hand_anchor[wrist]
-            # The forearm sensor gives the elbow-to-wrist vector.  Aim the
-            # unobserved upper arm at the fixed wrist target so hand position,
-            # rather than torso motion, determines the arm/floor angle.
-            wanted = _unit(target - p[upper] - fvec)
-            current = g[upper] @ self.offsets[forearm]
-            full = _rotation_between(current, wanted)
-            self._set_global(local, g, upper, _scaled(full, weight) @ g[upper], forearm)
+            p_sh = p[upper]
+            p_wr = self.hand_anchor[wrist]
+            upper_len = float(np.linalg.norm(self.offsets[forearm]))
+            fore_len = float(np.linalg.norm(self.offsets[wrist]))
+            delta = p_wr - p_sh
+            dist = float(np.linalg.norm(delta))
+            if dist < 1e-6:
+                continue
+            arm_dir = delta / dist
+            sign_x = 1.0 if side == "left" else -1.0
+            # Anatomical flexion pole aligned with SMPL's pure 1-DOF elbow hinge
+            # (outward in pronated quadruped = -Z in arm frame, so flexion has zero sideways bend).
+            outward = -right if side == "left" else right
+            pole = outward - float(np.dot(outward, arm_dir)) * arm_dir
+            if np.linalg.norm(pole) < 1e-6:
+                pole = -head - float(np.dot(-head, arm_dir)) * arm_dir
+            pole = _unit(pole)
+            if dist >= upper_len + fore_len - 1e-4:
+                u_dir = arm_dir
+                f_dir = arm_dir
+            else:
+                dist_eff = max(dist, abs(upper_len - fore_len) + 1e-4)
+                cos_a = float(np.clip(
+                    (upper_len * upper_len + dist_eff * dist_eff - fore_len * fore_len)
+                    / (2.0 * upper_len * dist_eff),
+                    -1.0, 1.0,
+                ))
+                sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
+                p_el = p_sh + upper_len * (cos_a * arm_dir + sin_a * pole)
+                u_dir = _unit(p_el - p_sh)
+                f_dir = _unit(p_wr - p_el)
+            # Align upper-arm and forearm rest bones to (u_dir, f_dir) with +Y (dorsum)
+            # facing headward so the elbow carries zero sideways/twist distortion and
+            # the wrist only needs clean dorsiflexion to lay the palm flat.
+            u_rest = _unit(self.offsets[forearm])
+            f_rest = _unit(self.offsets[wrist])
+            u_rest_frame = self._arm_frame(u_rest, UP, sign_x)
+            f_rest_frame = self._arm_frame(f_rest, UP, sign_x)
+            wanted_upper = self._arm_frame(u_dir, head, sign_x) @ u_rest_frame.T
+            wanted_fore = self._arm_frame(f_dir, head, sign_x) @ f_rest_frame.T
+            new_upper = _scaled(wanted_upper @ g[upper].T, weight) @ g[upper]
+            new_fore = _scaled(wanted_fore @ g[forearm].T, weight) @ g[forearm]
+            local[upper] = g[PARENTS[upper]].T @ new_upper
+            local[forearm] = new_upper.T @ new_fore
 
     @staticmethod
     def _basis(primary, secondary):

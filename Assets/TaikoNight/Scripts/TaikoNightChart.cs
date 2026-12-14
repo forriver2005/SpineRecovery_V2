@@ -75,17 +75,16 @@ namespace TaikoNight
         const float PlayerPixelsPerSecond = 50f;
         public const float AddedHoldSeconds = .5f;
         static readonly Vector2[] NoNotes = new Vector2[0];
-        Vector2[] playerNotes = NoNotes; // x: top of lift, y: start of return
+        Vector2[] playerNotes = NoNotes; // x: lift beat, y: return beat
         readonly Transform[] lifts = new Transform[3], lowers = new Transform[3], bars = new Transform[3];
         float barWidth, playerTime, measuredHoldProgress;
-        bool measuredLift;
+        bool measuredLift, actionRound, pendingHit;
+        int nextBeat, lastHitBeat;
         float measuredHitTime = float.NegativeInfinity;
 
         public void UsePlayerJudgements()
         {
             automaticPerfectFeedback = false;
-            measuredHitTime = float.NegativeInfinity;
-            playerNotes = NoNotes;
             measuredHoldProgress = 0f;
             for (int i = 0; i < lifts.Length; i++)
             {
@@ -95,13 +94,23 @@ namespace TaikoNight
             }
             barWidth = bars[0].GetComponent<SpriteRenderer>().sprite.bounds.size.x;
             strip.localPosition = Vector3.zero;
-            SetPlayerTime(0);
-            RenderChart();
+            SetPlayerNotes(NoNotes);
         }
 
-        public void SetPlayerNotes(Vector2[] intervals)
+        public void SetActionNotes(float top, float lower)
+        {
+            // Crunch and lying cat report one qualified return per round, not two hits.
+            SetPlayerNotes(new[] { new Vector2(top, lower) }, true);
+        }
+
+        public void SetPlayerNotes(Vector2[] intervals, bool waitForReturn = false)
         {
             playerNotes = intervals;
+            actionRound = waitForReturn;
+            nextBeat = actionRound ? 1 : 0;
+            lastHitBeat = -1;
+            pendingHit = false;
+            measuredHitTime = float.NegativeInfinity;
             SetPlayerTime(0);
         }
 
@@ -111,11 +120,20 @@ namespace TaikoNight
         public void SetPlayerTime(float seconds)
         {
             playerTime = seconds;
-            int slot = 0;
-            foreach (Vector2 interval in playerNotes)
+            // Consume feedback only when this frame's note position reaches the ring.
+            // A late return stays on the ring until judged or the round is reset.
+            if (pendingHit && seconds >= playerNotes[nextBeat / 2][nextBeat % 2])
             {
-                float liftOffset = (interval.x - seconds) * PlayerPixelsPerSecond;
-                float lowerOffset = (interval.y - seconds) * PlayerPixelsPerSecond;
+                measuredLift = nextBeat % 2 == 0;
+                measuredHitTime = seconds;
+                pendingHit = false;
+                lastHitBeat = nextBeat++;
+            }
+            int slot = 0;
+            for (int i = 0; i < playerNotes.Length; i++)
+            {
+                float liftOffset = NoteOffset(2 * i, playerNotes[i].x);
+                float lowerOffset = NoteOffset(2 * i + 1, playerNotes[i].y);
                 if (lowerOffset < -40) continue;
                 if (liftOffset > 460 || slot == lifts.Length) break;
                 float scale = DesignSpace.PxToUnit;
@@ -131,6 +149,14 @@ namespace TaikoNight
                 lowers[slot].gameObject.SetActive(false);
                 bars[slot].gameObject.SetActive(false);
             }
+            RenderChart();
+        }
+
+        float NoteOffset(int index, float due)
+        {
+            if (index == nextBeat) due = Mathf.Max(due, playerTime);
+            if (index == lastHitBeat) due = measuredHitTime;
+            return (due - playerTime) * PlayerPixelsPerSecond;
         }
 
         static void PlaceNote(Transform part, float x)
@@ -143,15 +169,9 @@ namespace TaikoNight
 
         public void ShowPlayerHit(bool hit)
         {
-            if (!hit) measuredHoldProgress = 0f;
-            measuredHitTime = hit ? Time.unscaledTime : float.NegativeInfinity;
-            if (hit)
-            {
-                measuredLift = false;
-                foreach (Vector2 interval in playerNotes)
-                    if (Mathf.Abs(playerTime - interval.x) < .5f) { measuredLift = true; break; }
-            }
-            RenderChart();
+            if (nextBeat >= playerNotes.Length * 2) return;
+            if (hit) pendingHit = true;
+            else if (!actionRound && !pendingHit) nextBeat++;
         }
 
         void Start()
@@ -159,7 +179,10 @@ namespace TaikoNight
             if (perfect != null) perfectBase = perfect.transform.localPosition;
         }
 
-        void Update() => RenderChart();
+        void Update()
+        {
+            if (automaticPerfectFeedback) RenderChart();
+        }
 
         void RenderChart()
         {
@@ -172,7 +195,7 @@ namespace TaikoNight
                 strip.localPosition = new Vector3(-shift * DesignSpace.PxToUnit, 0f, 0f);
             }
 
-            float hitAge = Time.unscaledTime - measuredHitTime;
+            float hitAge = playerTime - measuredHitTime;
             float dLift = automaticPerfectFeedback ? Since(t, liftHit) : measuredLift ? hitAge : float.PositiveInfinity;
             float dLower = automaticPerfectFeedback ? Since(t, lowerHit) : measuredLift ? float.PositiveInfinity : hitAge;
             float dAny = Mathf.Min(dLift, dLower);
@@ -191,7 +214,7 @@ namespace TaikoNight
             // PERFECT on both hits: pop in, float up, fade
             if (perfect != null)
             {
-                float age = automaticPerfectFeedback ? dAny : Time.unscaledTime - measuredHitTime;
+                float age = dAny;
                 float[] ts = { 0f, 0.08f, 0.22f, 0.75f, 0.95f };
                 SpriteAlpha.Set(perfect, Keys.Eval(age, ts, new[] { 0f, 1f, 1f, 1f, 0f }, 1));
                 float sc = Keys.Eval(age, ts, new[] { 0.8f, 1.15f, 1f, 1f, 1f }, 1);

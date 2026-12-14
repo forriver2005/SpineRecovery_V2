@@ -86,7 +86,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
             }
             finally{coach.Play(state.fullPathHash,0,state.normalizedTime);coach.Update(0);coach.speed=speed;}
         }
-        Ready=true;SelectRepetition(0);return true;
+        Ready=true;SelectRepetition(0);return Ready;
     }
     HipThrustDifficultyMode Difficulty()=>difficulty=="simple"?HipThrustDifficultyMode.Easy:difficulty=="hard"?HipThrustDifficultyMode.Hard:HipThrustDifficultyMode.Medium;
     void Sample(int frame){var clip=transport.PhaseTimeline.sourceClip;var coach=transport.CoachAnimator;coach.Play(transport.RoutineStateName,0,frame/clip.frameRate/clip.length);coach.Update(0);}
@@ -97,7 +97,12 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
         ValidSeconds=LongestSeconds=continuous=0;
         Array.Clear(limbHits,0,limbHits.Length);
         if(IsLimbAction)range.Begin(calibration,upStates[cycle%upStates.Length]);
-        else if(crunch!=null)crunch.BeginContinuousSession();else cat.BeginContinuousSession();
+        else
+        {
+            ITaikoHoldScorer scorer = (ITaikoHoldScorer)crunch ?? cat;
+            if (index == 0) Ready = scorer.BeginContinuousSession();
+            else scorer.ResetForNextRepetition();
+        }
     }
     public void Tick(float dt,bool fresh)
     {
@@ -133,19 +138,17 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
         else
         {
             if(constraint!=null&&usable)constraint.Apply(dt);
-            if(crunch!=null)crunch.Sample(dt);else cat.Sample(dt);
+            if(usable){if(crunch!=null)crunch.Sample(dt);else cat.Sample(dt);}
             var scorer=(ITaikoHoldScorer)crunch??cat;
             Measured=usable&&scorer.TrackingAvailable;
-            Progress=crunch!=null?crunch.CurrentProgress:cat.CurrentProgress;Quality=scorer.CurrentLiveComparisonScore;
+            Progress=crunch!=null?crunch.CurrentProgress:cat.CurrentProgress;
             // The static game is pose-driven, not the practice A->B->A state
             // machine. Re-entering B after signal loss must resume credit without
             // requiring another A pose or an increment of its private timer.
             float targetProgress=crunch!=null?crunch.HoldEntryProgress:GameDifficultyPolicy.CatHoldExtension(difficulty);
-            float formFloor=difficulty=="simple"?6f:difficulty=="hard"?14f:9f;
-            bool form=crunch!=null
-                ? CrunchPose.TryCapture(calibration.UserAnimator,out var pose)&&Mathf.Abs(pose.Lift)<.96f&&
-                    crunch.CurrentSymmetryQuality>=formFloor&&crunch.CurrentKneeQuality>=formFloor
-                : cat.SupportAvailable&&cat.CurrentSymmetryQuality>=formFloor&&cat.CurrentKneeQuality>=formFloor&&cat.CurrentArmQuality>=formFloor;
+            // Both scorers validate the base pose before publishing progress.
+            bool form=crunch!=null || cat.SupportAvailable;
+            Quality=crunch!=null ? crunch.PostureQuality : cat.PostureQuality;
             accepted=Measured&&form&&(constraint==null||!constraint.RejectedInputThisFrame)&&Progress>=targetProgress;
             Matches=Measured&&(now<rep.lower?accepted:crunch!=null?crunch.IsRelaxedPreparationPose(calibration.UserAnimator,Vector3.up):cat.IsRelaxedPreparationPose(calibration.UserAnimator,Vector3.up));
         }

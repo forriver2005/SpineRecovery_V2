@@ -4,16 +4,23 @@ using UnityEngine;
 public struct CrunchPose
 {
     public float Lift;
-    public float CurlAngle;
-    public float KneeAngle;
+    public float SpineBend, ChestBend;
     public float NeckAngle;
     public float ShoulderTilt;
-    public float ArmAngle;
+    public float LeftKnee, RightKnee;
+    // Broad setup envelope only. Neither knee participates in measuring flexion.
+    public bool Supported => Mathf.Abs(Lift) < .96f && LeftKnee >= 35f && RightKnee >= 35f &&
+        LeftKnee <= 170f && RightKnee <= 170f;
 
     public static bool TryCapture(Animator avatar, out CrunchPose pose)
     {
         pose = default;
-        if (avatar == null || !avatar.isHuman) return false;
+        if (avatar == null || !avatar.isHuman || avatar.avatar == null || !avatar.avatar.isValid) return false;
+        var reader = avatar.GetComponent<LyingCatPoseReader>();
+        if (reader == null) reader = avatar.gameObject.AddComponent<LyingCatPoseReader>();
+        if (!reader.Read(avatar, out HumanPose human)) return false;
+        pose.SpineBend = human.muscles[TorsoProgress.Spine];
+        pose.ChestBend = human.muscles[TorsoProgress.Chest];
 
         Transform hips = avatar.GetBoneTransform(HumanBodyBones.Hips);
         Transform head = avatar.GetBoneTransform(HumanBodyBones.Head);
@@ -25,14 +32,11 @@ public struct CrunchPose
         Transform rightKnee = avatar.GetBoneTransform(HumanBodyBones.RightLowerLeg);
         Transform leftFoot = avatar.GetBoneTransform(HumanBodyBones.LeftFoot);
         Transform rightFoot = avatar.GetBoneTransform(HumanBodyBones.RightFoot);
-        Transform leftArm = avatar.GetBoneTransform(HumanBodyBones.LeftLowerArm);
-        Transform rightArm = avatar.GetBoneTransform(HumanBodyBones.RightLowerArm);
         if (hips == null || head == null || leftShoulder == null || rightShoulder == null ||
             leftUpperLeg == null || rightUpperLeg == null || leftKnee == null || rightKnee == null ||
-            leftFoot == null || rightFoot == null || leftArm == null || rightArm == null) return false;
+            leftFoot == null || rightFoot == null) return false;
 
         Vector3 shoulders = (leftShoulder.position + rightShoulder.position) * 0.5f;
-        Vector3 knees = (leftKnee.position + rightKnee.position) * 0.5f;
         float torso = Vector3.Distance(hips.position, shoulders);
         if (torso < 0.05f) return false;
 
@@ -41,15 +45,10 @@ public struct CrunchPose
         // change the user's physical lift or shoulder symmetry.
         Vector3 poseUp = avatar.transform.parent != null ? avatar.transform.parent.up : Vector3.up;
         pose.Lift = Vector3.Dot(shoulders - hips.position, poseUp) / torso;
-        pose.CurlAngle = Vector3.Angle(shoulders - hips.position, knees - hips.position);
-        pose.KneeAngle = 0.5f * (
-            Vector3.Angle(leftUpperLeg.position - leftKnee.position, leftFoot.position - leftKnee.position) +
-            Vector3.Angle(rightUpperLeg.position - rightKnee.position, rightFoot.position - rightKnee.position));
+        pose.LeftKnee = Vector3.Angle(leftUpperLeg.position - leftKnee.position, leftFoot.position - leftKnee.position);
+        pose.RightKnee = Vector3.Angle(rightUpperLeg.position - rightKnee.position, rightFoot.position - rightKnee.position);
         pose.NeckAngle = Vector3.Angle(head.position - shoulders, shoulders - hips.position);
         pose.ShoulderTilt = Mathf.Abs(Vector3.Dot(leftShoulder.position - rightShoulder.position, poseUp)) / torso;
-        pose.ArmAngle = 0.5f * (
-            Vector3.Angle(leftArm.position - leftShoulder.position, shoulders - hips.position) +
-            Vector3.Angle(rightArm.position - rightShoulder.position, shoulders - hips.position));
         return true;
     }
 }
@@ -85,8 +84,6 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
     private float exitProgress;
     private float restProgress;
     private float restBaselineProgress;
-    private float minimumQuality;
-    private float minimumPartQuality;
     private float tolerance;
     private float targetHoldSeconds;
     private float maximumStableSpeed;
@@ -99,8 +96,10 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
     public float CurrentLiftQuality { get; private set; }
     public float CurrentSymmetryQuality { get; private set; }
     public float CurrentNeckQuality { get; private set; }
-    public float CurrentLegQuality { get; private set; }
-    public float CurrentKneeQuality { get; private set; }
+    public float PostureQuality => .55f * CurrentCurlQuality + .20f * CurrentLiftQuality +
+        .15f * CurrentSymmetryQuality + .10f * CurrentNeckQuality;
+    private CrunchPose baseline;
+    private bool hasBaseline;
     public float StabilityQuality { get; private set; }
     public float LastRoundScore { get; private set; }
     public bool HasCompletedRound { get; private set; }
@@ -121,8 +120,8 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         user = trackedUser;
         restReference = restPose;
         holdReference = holdPose;
-        calibrated = Mathf.Abs(holdPose.Lift - restPose.Lift) > 0.007f ||
-            Mathf.Abs(holdPose.CurlAngle - restPose.CurlAngle) > 1.5f;
+        calibrated = TorsoProgress.HasFlexionRange(holdPose.SpineBend - restPose.SpineBend,
+            holdPose.ChestBend - restPose.ChestBend);
         tracker = FindTracker();
         ApplyDifficultyProfile(DifficultyMode);
     }
@@ -131,6 +130,7 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
     {
         if (!calibrated || user == null || !user.isHuman) return false;
         active = true;
+        hasBaseline = false;
         TrackingAvailable = false;
         ResetForNextRepetition();
         SessionStarted?.Invoke(int.MaxValue);
@@ -158,17 +158,7 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
     {
         if (!calibrated || worldUp.sqrMagnitude < 0.0001f ||
             !CrunchPose.TryCapture(avatar, out CrunchPose pose)) return false;
-        Transform hips = avatar.GetBoneTransform(HumanBodyBones.Hips);
-        Vector3 shoulders = (avatar.GetBoneTransform(HumanBodyBones.LeftUpperArm).position +
-            avatar.GetBoneTransform(HumanBodyBones.RightUpperArm).position) * 0.5f;
-        Vector3 poseUp = avatar.transform.parent != null ? avatar.transform.parent.up : worldUp.normalized;
-        // A crunch starts supine with bent knees. It does not require the
-        // overhead hands of Dead Bug or the support geometry of Bird Dog.
-        return Mathf.Abs(Vector3.Dot((shoulders - hips.position).normalized, poseUp)) <=
-                Mathf.Sin(60f * Mathf.Deg2Rad) &&
-            GetProgress(pose) <= restProgress + 0.08f &&
-            Mathf.Abs(pose.KneeAngle - restReference.KneeAngle) <= 70f &&
-            pose.ShoulderTilt <= 0.38f;
+        return hasBaseline && pose.Supported && GetProgress(pose) <= restProgress;
     }
 
     public void SetDifficultyMode(HipThrustDifficultyMode mode)
@@ -184,19 +174,16 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         switch (mode)
         {
             case HipThrustDifficultyMode.Easy:
-                startProgress = 0.006f; enterProgress = 0.022f; exitProgress = 0.002f; restProgress = 0.012f;
-                minimumQuality = 10f; tolerance = 3.50f; targetHoldSeconds = 0.12f; maximumStableSpeed = 2.20f;
-                minimumPartQuality = 6f;
+                startProgress = 0.006f; enterProgress = 0.035f; exitProgress = 0.015f; restProgress = 0.025f;
+                tolerance = 3.50f; targetHoldSeconds = 0.15f; maximumStableSpeed = 2.20f;
                 break;
             case HipThrustDifficultyMode.Hard:
-                startProgress = 0.015f; enterProgress = 0.065f; exitProgress = 0.020f; restProgress = 0.035f;
-                minimumQuality = 21f; tolerance = 2.30f; targetHoldSeconds = 0.35f; maximumStableSpeed = 1.45f;
-                minimumPartQuality = 14f;
+                startProgress = 0.015f; enterProgress = 0.080f; exitProgress = 0.040f; restProgress = 0.055f;
+                tolerance = 2.30f; targetHoldSeconds = 0.35f; maximumStableSpeed = 1.45f;
                 break;
             default:
-                startProgress = 0.009f; enterProgress = 0.032f; exitProgress = 0.0035f; restProgress = 0.018f;
-                minimumQuality = 15f; tolerance = 2.90f; targetHoldSeconds = 0.20f; maximumStableSpeed = 1.80f;
-                minimumPartQuality = 9f;
+                startProgress = 0.009f; enterProgress = 0.050f; exitProgress = 0.025f; restProgress = 0.035f;
+                tolerance = 2.90f; targetHoldSeconds = 0.20f; maximumStableSpeed = 1.80f;
                 break;
         }
     }
@@ -220,6 +207,8 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         }
         if (!CrunchPose.TryCapture(user, out CrunchPose pose)) { LoseTracking(dt); return; }
 
+        if (!pose.Supported) { LoseTracking(dt); return; }
+        if (!hasBaseline) { baseline = pose; hasBaseline = true; }
         TrackingAvailable = true;
         missingSeconds = 0f;
         CurrentProgress = GetProgress(pose);
@@ -228,16 +217,12 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         previousProgress = CurrentProgress;
         hasPreviousProgress = true;
 
-        CurrentCurlQuality = Score(Mathf.Abs(pose.CurlAngle - holdReference.CurlAngle), 4f * tolerance, 25f * tolerance);
-        CurrentLiftQuality = Score(Mathf.Abs(pose.Lift - holdReference.Lift), 0.05f * tolerance, 0.32f * tolerance);
+        CurrentCurlQuality = 100f * Mathf.Clamp01(Flexion(pose));
+        CurrentLiftQuality = 100f * Mathf.Clamp01(LiftProgress(pose));
         CurrentSymmetryQuality = Score(pose.ShoulderTilt, 0.025f * tolerance, 0.16f * tolerance);
         CurrentNeckQuality = Score(Mathf.Abs(pose.NeckAngle - holdReference.NeckAngle), 6f * tolerance, 32f * tolerance);
-        CurrentKneeQuality = Score(Mathf.Abs(pose.KneeAngle - holdReference.KneeAngle), 6f * tolerance, 35f * tolerance);
-        CurrentLegQuality = 0.65f * CurrentKneeQuality +
-            0.35f * Score(Mathf.Abs(pose.ArmAngle - holdReference.ArmAngle), 8f * tolerance, 42f * tolerance);
         StabilityQuality = Score(progressSpeed, maximumStableSpeed * 0.35f, maximumStableSpeed * 1.8f);
-        float posture = 0.35f * CurrentCurlQuality + 0.25f * CurrentLiftQuality +
-            0.15f * CurrentSymmetryQuality + 0.10f * CurrentNeckQuality + 0.15f * CurrentLegQuality;
+        float posture = PostureQuality;
 
         if (!preparationSeen)
         {
@@ -246,7 +231,7 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
             return;
         }
         UpdatePhase(posture, dt);
-        if (Phase == HipThrustPhase.Holding && !roundSettled && validSamples > 0)
+        if (Phase == HipThrustPhase.Holding && !roundSettled && validSamples > 0 && CurrentProgress >= enterProgress)
         {
             float durationScore = 100f * Mathf.Clamp01(validHoldSeconds / targetHoldSeconds);
             CurrentLiveComparisonScore = 0.75f * posture + 0.20f * durationScore + 0.05f * StabilityQuality;
@@ -281,14 +266,7 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
                     CurrentProgress <= startProgress * 0.5f, dt, 0.025f)) ResetRound();
                 break;
             case HipThrustPhase.Holding:
-                // A high torso average cannot compensate for a severely
-                // malformed neck or leg. Keep amplitude states permissive,
-                // but only count time when all key body parts are acceptable.
-                if (!roundSettled && posture >= minimumQuality &&
-                    CurrentCurlQuality >= minimumPartQuality && CurrentLiftQuality >= minimumPartQuality &&
-                    CurrentSymmetryQuality >= minimumPartQuality && CurrentNeckQuality >= minimumPartQuality &&
-                    CurrentKneeQuality >= minimumPartQuality && CurrentLegQuality >= minimumPartQuality &&
-                    progressSpeed <= maximumStableSpeed)
+                if (!roundSettled && CurrentProgress >= enterProgress)
                 {
                     validHoldSeconds += dt;
                     postureTotal += posture;
@@ -379,15 +357,22 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
 
     private void OnDisable() => CancelSession();
 
-    private static float ReferenceProgress(float value, float rest, float hold)
+    private float Flexion(CrunchPose pose) => TorsoProgress.Flexion(
+        pose.SpineBend - baseline.SpineBend, pose.ChestBend - baseline.ChestBend,
+        holdReference.SpineBend - restReference.SpineBend, holdReference.ChestBend - restReference.ChestBend);
+
+    private float LiftProgress(CrunchPose pose)
     {
-        float delta = hold - rest;
-        return Mathf.Abs(delta) < 0.0001f ? 0f : (value - rest) / delta;
+        float range = holdReference.Lift - restReference.Lift;
+        return Mathf.Abs(range) < .007f ? Flexion(pose) : (pose.Lift - baseline.Lift) / range;
     }
 
-    private float GetProgress(CrunchPose pose) => Mathf.Clamp01(
-        0.55f * ReferenceProgress(pose.Lift, restReference.Lift, holdReference.Lift) +
-        0.45f * ReferenceProgress(pose.CurlAngle, restReference.CurlAngle, holdReference.CurlAngle));
+    private float GetProgress(CrunchPose pose)
+    {
+        float flexion = Mathf.Clamp01(Flexion(pose));
+        // Lift can reinforce a curl but cannot substitute for it.
+        return .75f * flexion + .25f * Mathf.Clamp(LiftProgress(pose), 0f, flexion);
+    }
 
     private static float Score(float error, float perfect, float zero) =>
         100f * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(perfect, zero, error)));

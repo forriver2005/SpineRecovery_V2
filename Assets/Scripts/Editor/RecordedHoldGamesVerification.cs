@@ -83,7 +83,8 @@ public static class RecordedHoldGamesVerification
                 {
                     Replay(scenario,60);var score=entry.GetComponent<GameTrainingAssessment>().FinalScore;Log($"{RecordedHoldGamesBuilder.Names[index]} {scenario}: score={score.Score}, hold={score.ValidHold:0.00}/{score.TargetHold:0.00}, publish={score.CanPublish}, continuous={score.ContinuousCompleted}");
                     if(scenario=="missing")Check(!score.CanPublish&&score.ValidHold==0,"Missing input earned hold score");
-                    else if(scenario=="rest"||scenario=="wrong")Check(score.Score<10,"Wrong/rest posture scored as hold");
+                    else if(scenario=="rest"||scenario=="wrong")Check(score.ValidHold==0,"Wrong/rest posture scored as hold");
+                    else if(scenario=="half"&&index>=2)Near(score.ValidHold,score.TargetHold,"Small trunk hold missed");
                     else if(scenario=="half")Check(score.Score<75,"Half amplitude counted as a full hold");
                     else Check(score.ValidHold>2&&score.ContinuousCompleted==0,"Gap erased previous hold or fabricated continuity");
                 }

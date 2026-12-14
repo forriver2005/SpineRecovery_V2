@@ -64,10 +64,9 @@ public static class LumbarCoachMode
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
-            feedbackEnterMin = 0.075f, feedbackEnterMax = 1.65f, feedbackReleaseMin = 0.045f, feedbackReleaseMax = 1.80f, feedbackStableSeconds = 0.055f,
-            readyProgress = 0.020f, relaxedProgress = 0.055f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.035f,
-            scoringBones = Join(Torso, Legs, new[] { HumanBodyBones.LeftUpperArm,
-                HumanBodyBones.RightUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm }),
+            feedbackEnterMin = 0.050f, feedbackEnterMax = 1.65f, feedbackReleaseMin = 0.030f, feedbackReleaseMax = 1.80f, feedbackStableSeconds = 0.100f,
+            readyProgress = 0.020f, relaxedProgress = 0.040f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.060f,
+            scoringBones = Torso,
             movementBones = TrunkMotion
         },
         CreateSideBridgeProfile(false),
@@ -83,9 +82,9 @@ public static class LumbarCoachMode
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
-            feedbackEnterMin = 0.080f, feedbackEnterMax = 1.60f, feedbackReleaseMin = 0.050f, feedbackReleaseMax = 1.75f, feedbackStableSeconds = 0.050f,
-            readyProgress = 0.025f, relaxedProgress = 0.060f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.030f,
-            scoringBones = Join(Torso, Legs), movementBones = TrunkMotion
+            feedbackEnterMin = 0.050f, feedbackEnterMax = 1.60f, feedbackReleaseMin = 0.030f, feedbackReleaseMax = 1.75f, feedbackStableSeconds = 0.100f,
+            readyProgress = 0.020f, relaxedProgress = 0.040f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.060f,
+            scoringBones = Torso, movementBones = TrunkMotion
         },
         CreateSideBridgeProfile(true)
     };
@@ -349,7 +348,7 @@ public sealed class LumbarTeachingEvidence : IDisposable
             Mathf.Abs(current.pelvisTilt - target.pelvisTilt) > profile.tiltTolerance ||
             Mathf.Abs(current.hipFlexion - target.hipFlexion) > profile.hipTolerance) return false;
         if (!TryReadPose(user)) return false;
-        if (HasBaseline) progress = ProjectProgress(pose.muscles, baseline,
+        if (HasBaseline) progress = MeasureProgress(pose.muscles, baseline,
             profile.recordedStart, profile.recordedTarget, muscleIndices);
         return true;
     }
@@ -379,7 +378,7 @@ public sealed class LumbarTeachingEvidence : IDisposable
         progress = 0f;
         if (!HasBaseline || profile.recordedStart == null ||
             profile.recordedTarget == null || !TryReadPose(user)) return false;
-        progress = ProjectProgress(pose.muscles, baseline,
+        progress = MeasureProgress(pose.muscles, baseline,
             profile.recordedStart, profile.recordedTarget, indices);
         return !float.IsNaN(progress) && !float.IsInfinity(progress);
     }
@@ -397,6 +396,21 @@ public sealed class LumbarTeachingEvidence : IDisposable
     }
 
     public void CaptureBaseline() => baseline = (float[])pose.muscles.Clone();
+
+    private float MeasureProgress(float[] current, float[] rest, float[] start, float[] target,
+        IReadOnlyList<int> indices)
+    {
+        int spine = TorsoProgress.Spine, chest = TorsoProgress.Chest;
+        if (profile.actionId == "cat_camel")
+        {
+            float range = target[spine] - start[spine];
+            return Mathf.Abs(range) < .01f ? 0f : (current[spine] - rest[spine]) / range;
+        }
+        if (profile.actionId == "curl_up")
+            return TorsoProgress.Flexion(current[spine] - rest[spine], current[chest] - rest[chest],
+                target[spine] - start[spine], target[chest] - start[chest]);
+        return ProjectProgress(current, rest, start, target, indices);
+    }
 
     public static float ProjectProgress(float[] current, float[] rest, float[] start,
         float[] target, IReadOnlyList<int> indices)

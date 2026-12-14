@@ -7,7 +7,7 @@ public static class RelaxedPreparation
     {
         if(!CrunchPose.TryCapture(avatar,out var pose)||!DeadBugGamingPoseScorer.FloorOrientation(avatar,out _,out float tilt))return false;
         // Arms may rest by the sides, across the chest or near the head.
-        return Mathf.Abs(tilt)<.96f&&pose.KneeAngle>=15&&pose.KneeAngle<=174&&pose.ShoulderTilt<.55f;
+        return Mathf.Abs(tilt)<.96f&&pose.Supported&&pose.ShoulderTilt<.55f;
     }
     public static bool IsFourPoint(Animator avatar)
     {

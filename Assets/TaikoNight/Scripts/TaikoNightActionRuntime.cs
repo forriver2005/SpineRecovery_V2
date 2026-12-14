@@ -151,10 +151,6 @@ namespace TaikoNight
                 recording.CreateUserReferences(recorder.UserAnimator, out LyingCatPose rest, out LyingCatPose hold);
                 scorer = recorder.UserAnimator.gameObject.GetComponent<LyingCatHoldScorer>();
                 if (scorer == null) scorer = recorder.UserAnimator.gameObject.AddComponent<LyingCatHoldScorer>();
-                // Game-only target: accept a smaller rounded-back excursion.
-                // The coach recording and the practice-mode recognizer remain unchanged.
-                hold.SpineBend=Mathf.Lerp(rest.SpineBend,hold.SpineBend,.55f);
-                hold.ChestBend=Mathf.Lerp(rest.ChestBend,hold.ChestBend,.55f);
                 ((LyingCatHoldScorer)scorer).Configure(recorder.UserAnimator, rest, hold);
                 ((LyingCatHoldScorer)scorer).SetDifficultyMode(HipThrustDifficultyMode.Medium);
                 motion = recording;

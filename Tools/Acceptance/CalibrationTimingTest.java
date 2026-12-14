@@ -32,13 +32,15 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         speech.add(clip);
         int length = duration(clip);
         check(length > 100);
-        if (clip.equals("calibration_end")) {
-            check(done == null && length < RETURN_MS);
-        } else if (done == null) {
+        if (done != null) {
+            later(length, done);
+        } else if (clip.equals("calibration_end")) {
+            check(length < RETURN_MS);
+        } else {
             check(length < 1000);
             if (!clip.endsWith("3")) check(now - lastDigit == 1000);
             lastDigit = now;
-        } else later(length, done);
+        }
     }
 
     public void later(int ms, Runnable next) {
@@ -62,7 +64,7 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
     private void drain() { while (pending != null) tick(); }
 
     private void run(String mode, int steps) {
-        String verify = mode + "_verify";
+        String verify = CalibrationTiming.END_VOICE;
         for (int i = 0; i < steps; i++) {
             int start = now;
             speech.clear();
@@ -116,6 +118,7 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         timing.captured(false, () -> timing.preview(verify, false));
         drain();
         check(returns == 3 && speech.equals(List.of(verify)));
+        check(hints.get(hints.size() - 1).equals("检查动作后，请确认完成"));
         for (int ticks : new int[]{1, 3}) { // Pause during silence or after the second digit.
             timing.guide(mode + "_a");
             for (int i = 0; i < ticks; i++) tick();

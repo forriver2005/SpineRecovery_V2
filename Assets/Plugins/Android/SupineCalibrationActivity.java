@@ -12,7 +12,7 @@ public final class SupineCalibrationActivity extends GuidedCalibrationActivity {
     private static final String A = "仰卧，面朝天花板。双腿伸直平行，双臂放松沿身体两侧伸直。双掌相对，掌心朝向身体，拇指朝向天花板。保持前臂和手腕伸直。";
     private static final String B = "继续仰卧腰部不动，头和背靠在垫子上。双臂伸直指向天花板，双掌相对。屈膝，双脚平行踩在垫子上。保持不动，采集四肢姿势。";
     private static final String C = "慢慢完全坐起，上身保持直立。双手自然放在腿上，双脚放松即可。";
-    private static final String VERIFY = "请慢慢躺回姿势 A。试着抬起一侧手臂再放下，然后屈伸一侧小腿，看看画面里的动作是否一致。";
+    private static final String VERIFY = "校准结束，10秒后返回首页";
     private static String owner = "", outcome = "";
     private volatile String coreId = "";
 
@@ -45,7 +45,7 @@ public final class SupineCalibrationActivity extends GuidedCalibrationActivity {
             new Step("第一步　自然仰卧", A, "A", "supine_a"),
             new Step("第二步　仰卧屈膝举臂", B, "B", "supine_b"),
             new Step("第三步　坐直校准腰部", C, "C", "supine_c"),
-            new Step("检查动作", VERIFY, "A", "supine_verify")
+            new Step("检查动作", VERIFY, "A", CalibrationTiming.END_VOICE)
         };
     }
 

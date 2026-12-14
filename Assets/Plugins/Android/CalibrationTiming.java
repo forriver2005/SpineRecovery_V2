@@ -2,6 +2,7 @@ package com.metaspine.mobile;
 
 /** UI-thread sequence. The host cancels its callbacks and voice together on pause or retry. */
 final class CalibrationTiming {
+    static final String END_VOICE = "calibration_end";
     private static final int AUTO_RETURN_MS = 10_000;
 
     interface Host {
@@ -47,7 +48,7 @@ final class CalibrationTiming {
     void preview(String voice, boolean autoReturn) {
         if (autoReturn) {
             returnAtMs = host.nowMs() + AUTO_RETURN_MS;
-            host.speak("calibration_end", null);
+            host.speak(END_VOICE, null);
             resumeReturn();
             return;
         }

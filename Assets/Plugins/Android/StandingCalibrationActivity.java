@@ -28,7 +28,7 @@ public final class StandingCalibrationActivity extends GuidedCalibrationActivity
             new Step("第二步　屈膝直臂前伸", "请脚不要动，慢慢屈膝下蹲，上身向前倾。双臂伸直，向正前方平举。保持这个姿势。",
                 "SKI", "standing_b"),
             new Step("检查动作", "校准结束。10秒后返回首页",
-                "STAND", "standing_verify")
+                "STAND", CalibrationTiming.END_VOICE)
         };
     }
 

@@ -27,7 +27,6 @@ namespace SpineRecovery.App
         private Text loginMessage;
         private Text homeMessage;
         private Text adminImuBindingMessage;
-        private Text historyMessage;
         private Text activationMessage;
         private Text trainingMenuMessage;
         private EventSystem appEventSystem;
@@ -493,40 +492,6 @@ namespace SpineRecovery.App
             ScreenOrientationService.SetLandscape();
             SceneManager.LoadScene("ActionLibrary", LoadSceneMode.Single);
         }
-
-        [System.Serializable] private sealed class ImportedReplayList { public string[] items; }
-
-        private void OpenReplay()
-        {
-            if (!Application.CanStreamedLevelBeLoaded("PlayBack")) return;
-            var record = (bootstrap.State.Session?.trainingHistory ?? System.Array.Empty<TrainingHistoryRecord>())
-                .Reverse().FirstOrDefault(row => !string.IsNullOrEmpty(row.replaySessionId));
-            string replayId = record?.replaySessionId;
-            if (string.IsNullOrEmpty(replayId) && NativeMobileService.Available)
-            {
-                string ids = NativeMobileService.Call<string>("importedReplayIds", bootstrap.State.Session.accountId);
-                var imported = JsonUtility.FromJson<ImportedReplayList>("{\"items\":" + ids + "}");
-                replayId = imported.items?.LastOrDefault();
-            }
-            OpenReplayById(replayId);
-        }
-
-        private void OpenReplayById(string replayId)
-        {
-            if (string.IsNullOrEmpty(replayId))
-            { if (historyMessage != null) historyMessage.text = "暂无本账号已完成的回放。"; return; }
-            if (!Application.CanStreamedLevelBeLoaded("PlayBack"))
-            { if (historyMessage != null) historyMessage.text = "回放页面暂不可用。"; return; }
-            ReplaySessionContext.SetCommitted(replayId);
-            auxiliaryReturnRoute = AppRoute.History;
-            auxiliaryPageOpen = true;
-            auxiliarySceneName = "PlayBack";
-            auxiliaryReturnInProgress = false;
-            HideAppShell();
-            ScreenOrientationService.SetLandscape();
-            SceneManager.LoadScene("PlayBack", LoadSceneMode.Single);
-        }
-
 
         private void OpenAdminImuBinding()
         {

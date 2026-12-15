@@ -12,25 +12,11 @@ namespace SpineRecovery.App
         private GameObject CreateHistoryPanel(Transform parent)
         {
             historyScreen = new HistoryScreen();
-            var panel = historyScreen.Build(parent, () => bootstrap.State.Session,
-                () => bootstrap.Router.Navigate(AppRoute.Home), ShowMonthlyQuestionnaire, OpenReplayById, LatestImportedReplayId);
-            historyMessage = historyScreen.Message;
-            return panel;
+            return historyScreen.Build(parent, () => bootstrap.State.Session,
+                () => bootstrap.Router.Navigate(AppRoute.Home), ShowMonthlyQuestionnaire);
         }
 
         private void RefreshHistorySummary() => historyScreen?.Refresh();
-
-        private string LatestImportedReplayId()
-        {
-            if (!NativeMobileService.Available || bootstrap.State.Session == null) return null;
-            try
-            {
-                string ids = NativeMobileService.Call<string>("importedReplayIds", bootstrap.State.Session.accountId);
-                var imported = MobileUi.ReadJson<ImportedReplayList>("{\"items\":" + ids + "}");
-                return imported?.items != null && imported.items.Length > 0 ? imported.items[imported.items.Length - 1] : null;
-            }
-            catch (AndroidJavaException) { return null; }
-        }
 
         private GameObject CreateFormPanel(Transform parent, string title, string subtitle, Action<Transform> build)
         {

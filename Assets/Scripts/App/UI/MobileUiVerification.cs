@@ -165,7 +165,6 @@ namespace SpineRecovery.App
         {
             var panel = (GameObject)Call(shell, "CreateHistoryPanel", canvas.transform);
             Render(panel, "history-empty");
-            Check(!Button(panel, "查看最近完成的回放").interactable, "Empty history disables replay");
             var user = state.Session;
             user.painHistory = Enumerable.Range(0, 5).Select(i => new PainHistoryRecord
             { id = i.ToString(), recordedAt = "2026-11-" + (24 - i) + "T12:12:00+08:00", painLevel = i + 1, painParts = new[] { "left_waist", "left_leg" } }).ToArray();
@@ -181,11 +180,11 @@ namespace SpineRecovery.App
             Render(panel, "history-records");
             Check(Texts(panel).Count(t => t.text == "已完成") == 2 && Texts(panel).Count(t => t.text == "中途停止") == 1 &&
                 Texts(panel).Any(t => t.text == "全部跳过"), "History distinguishes mixed completion, interruption and all skipped");
-            Check(Button(panel, "查看最近完成的回放").interactable, "Committed completed record enables replay");
             Check(Texts(panel).Any(t => t.text == "18 分钟"), "History derives elapsed time from recorded timestamps");
             Check(!Texts(panel).Any(t => t.text.Contains("left_waist")), "Pain history uses patient-facing body labels");
             Button(panel, "RecordDetails").onClick.Invoke();
-            Check(Button(panel, "查看本次回放").interactable, "Record expansion exposes its own replay");
+            Check(Texts(panel).Any(t => t.text == "本次动作：鸟狗、臀桥"), "Record expansion shows training details");
+            Check(!Texts(panel).Any(t => t.text.Contains("回放")), "History hides replay even when a completed record has replay data");
             Render(panel, "history-detail");
             Button(panel, "AllPainRecords").onClick.Invoke();
             Check(Texts(panel).Count(t => t.text.Contains("左腰部")) == 5, "All pain records can be expanded");

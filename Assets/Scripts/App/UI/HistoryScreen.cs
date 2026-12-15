@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.Events;
-using UnityEngine.UI;
 
 namespace SpineRecovery.App
 {
@@ -12,28 +11,16 @@ namespace SpineRecovery.App
         private RectTransform content;
         private Func<UserSession> getSession;
         private UnityAction monthly;
-        private Action<string> replay;
-        private Func<string> importedReplay;
-        private Button replayButton;
-        private Text replayCaption;
-        private string latestReplay;
         private string expandedSession;
         private bool allPain;
         private string account;
-        public Text Message { get; private set; }
 
         public GameObject Build(Transform parent, Func<UserSession> session, UnityAction back,
-            UnityAction onMonthly, Action<string> onReplay, Func<string> getImportedReplay = null)
+            UnityAction onMonthly)
         {
-            getSession = session; monthly = onMonthly; replay = onReplay;
-            importedReplay = getImportedReplay;
+            getSession = session; monthly = onMonthly;
             var root = QuestionnaireUi.CreateScreen(parent, "HistoryPanel", Refresh, out var panel);
-            content = QuestionnaireUi.ScrollArea(root, 56, 112, 700);
-            var footer = QuestionnaireUi.Footer(root, 112);
-            replayButton = QuestionnaireUi.PillButton(footer, "查看最近完成的回放", 20, 12, 350, 52, true,
-                () => replay(latestReplay));
-            replayCaption = replayButton.GetComponentInChildren<Text>();
-            Message = MobileUi.Text(footer, "", 20, 70, 350, 32, 12, false, QuestionnaireUi.Muted, TextAnchor.MiddleCenter);
+            content = QuestionnaireUi.ScrollArea(root, 56, 0, 700);
             MobileUi.Header(root, "训练历史", back);
             Refresh();
             return panel;
@@ -49,13 +36,6 @@ namespace SpineRecovery.App
                 .OrderByDescending(r => Timestamp(r.recordedAt)).ToArray();
             var training = (session?.trainingHistory ?? Array.Empty<TrainingHistoryRecord>()).Where(r => r != null)
                 .OrderByDescending(r => Timestamp(r.completedAt)).ToArray();
-            latestReplay = training.FirstOrDefault(r => r.completed && !string.IsNullOrEmpty(r.replaySessionId))?.replaySessionId;
-            if (string.IsNullOrEmpty(latestReplay)) latestReplay = importedReplay?.Invoke();
-            bool hasReplay = !string.IsNullOrEmpty(latestReplay);
-            replayButton.interactable = hasReplay;
-            ((Image)replayButton.targetGraphic).color = hasReplay ? QuestionnaireUi.Primary : QuestionnaireUi.Divider;
-            replayCaption.color = hasReplay ? Color.white : QuestionnaireUi.Muted;
-            Message.text = hasReplay ? "可查看本账号最近完成的训练" : "完成训练并保存回放后可查看";
             string completedAt = session?.routineQuestionnaireCompletedAt;
             // The session exposes the latest questionnaire date, not an all-time count.
             Stat(20, pain.Length.ToString(), "疼痛记录");
@@ -85,7 +65,7 @@ namespace SpineRecovery.App
 
         private float Training(TrainingHistoryRecord[] records, float y)
         {
-            float height = 56 + (records.Length == 0 ? 92 : records.Sum(r => r.sessionId == expandedSession ? 262 + FeedbackHeight(r) : 146));
+            float height = 56 + (records.Length == 0 ? 92 : records.Sum(r => r.sessionId == expandedSession ? 214 + FeedbackHeight(r) : 146));
             var card = QuestionnaireUi.Card(content, 20, y, 350, height);
             MobileUi.Text(card, "训练记录", 20, 16, 200, 26, 17, true);
             MobileUi.Text(card, "共 " + records.Length + " 次", 230, 16, 100, 26, 13, false, QuestionnaireUi.Muted, TextAnchor.MiddleRight);
@@ -99,7 +79,8 @@ namespace SpineRecovery.App
             foreach (var row in records)
             {
                 bool expanded = row.sessionId == expandedSession;
-                var tile = QuestionnaireUi.Box(card, "TrainingRecord", QuestionnaireUi.OptionBackground, 14, 20, top, 310, expanded ? 248 + FeedbackHeight(row) : 132);
+                float tileHeight = expanded ? 200 + FeedbackHeight(row) : 132;
+                var tile = QuestionnaireUi.Box(card, "TrainingRecord", QuestionnaireUi.OptionBackground, 14, 20, top, 310, tileHeight);
                 var hit = QuestionnaireUi.MakeButton(tile.transform, "RecordDetails", Color.clear, 12, 0, 0, 310, 132,
                     () => { expandedSession = expanded ? null : row.sessionId; float scroll = content.anchoredPosition.y; Refresh(); content.anchoredPosition = new Vector2(0, scroll); });
                 MobileUi.Text(hit.transform, MobileUi.Date(row.completedAt), 14, 9, 220, 26, 15, true);
@@ -129,10 +110,8 @@ namespace SpineRecovery.App
                             (a.actionIndex + 1) + ". " + a.actionName + "\n" + a.difficulty + " · " + a.feeling)) :
                         "训练反馈：" + (string.IsNullOrWhiteSpace(row.feedback) ? "暂无反馈" : row.feedback);
                     MobileUi.Text(tile.transform, feedback, 14, 192, 282, FeedbackHeight(row), 13, false, QuestionnaireUi.Muted);
-                    var view = QuestionnaireUi.PillButton(tile.transform, "查看本次回放", 14, 200 + FeedbackHeight(row), 282, 36, false, () => replay(row.replaySessionId));
-                    view.interactable = row.completed && !string.IsNullOrEmpty(row.replaySessionId);
                 }
-                top += expanded ? 262 + FeedbackHeight(row) : 146;
+                top += tileHeight + 14;
             }
             return y + height + 16;
         }

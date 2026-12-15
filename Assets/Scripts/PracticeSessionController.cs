@@ -54,7 +54,6 @@ public class PracticeSessionController : MonoBehaviour
     [SerializeField] private CoachOrientationMode orientationMode =
         CoachOrientationMode.FixedCoach;
     [SerializeField] private float coachFollowRotationSpeed = 5f;
-    [SerializeField] private TMP_FontAsset orientationFont;
     [Tooltip("Keep the user avatar's rendered direction aligned with the coach " +
         "inside their shared camera-facing presentation space, independent of " +
         "the tracked person's room heading.")]
@@ -149,7 +148,6 @@ public class PracticeSessionController : MonoBehaviour
     private Transform authoredCoachRoot;
     private Quaternion authoredCoachLocalRotation = Quaternion.identity;
     private bool hasAuthoredCoachRotation;
-    private GameObject orientationSelectionRoot;
     private bool trainingPlaybackStarted;
     private bool coachResultFinalized;
     private float introductionWaitElapsed;
@@ -306,7 +304,6 @@ public class PracticeSessionController : MonoBehaviour
         CoachEventBus.CoachHardStopRequested -= HandleLessonHardStop;
         CancelPracticeIntroduction(false);
         ResetUserDirectionLock();
-        DestroyOrientationSelection();
 
         if (coachActionController != null)
         {
@@ -695,8 +692,6 @@ public class PracticeSessionController : MonoBehaviour
             return;
         }
 
-        DestroyOrientationSelection();
-
         if (motionRecorder == null || coachActionController == null)
         {
             Debug.LogError("PracticeSessionController references are missing.");
@@ -1052,9 +1047,9 @@ public class PracticeSessionController : MonoBehaviour
         coachOverlayRect.pivot = new Vector2(0.5f, 0f);
 
         coachOverlayText = textObject.GetComponent<TextMeshProUGUI>();
-        coachOverlayText.text = "Coach";
+        coachOverlayText.text = "教练示范";
         coachOverlayText.font = Resources.Load<TMP_FontAsset>(
-            "Fonts & Materials/LiberationSans SDF");
+            CoachFlowPresentation.ChineseFontResourcePath);
         coachOverlayText.fontSize = 42f;
         coachOverlayText.fontStyle = FontStyles.Normal;
         coachOverlayText.alignment = TextAlignmentOptions.Center;
@@ -2451,174 +2446,10 @@ public class PracticeSessionController : MonoBehaviour
         avatarDirectionReference = null;
     }
 
-    private void ShowOrientationSelection(Transform parent)
-    {
-        if (orientationSelectionRoot != null)
-        {
-            return;
-        }
-
-        orientationMode = CoachOrientationMode.FixedCoach;
-        orientationSelectionRoot = new GameObject("CoachOrientationSelection");
-        RectTransform selectionRect = orientationSelectionRoot.AddComponent<RectTransform>();
-        selectionRect.SetParent(parent, false);
-        selectionRect.anchorMin = Vector2.zero;
-        selectionRect.anchorMax = Vector2.one;
-        selectionRect.offsetMin = Vector2.zero;
-        selectionRect.offsetMax = Vector2.zero;
-
-        GameObject panelObject = new GameObject("Panel");
-        panelObject.transform.SetParent(orientationSelectionRoot.transform, false);
-        RectTransform panel = panelObject.AddComponent<RectTransform>();
-        panel.anchorMin = new Vector2(0.5f, 0f);
-        panel.anchorMax = new Vector2(0.5f, 0f);
-        panel.pivot = new Vector2(0.5f, 0.5f);
-        panel.anchoredPosition = new Vector2(0f, 100f);
-        panel.sizeDelta = new Vector2(900f, 160f);
-        Image panelImage = panelObject.AddComponent<Image>();
-        panelImage.color = new Color(0.04f, 0.06f, 0.09f, 0.96f);
-
-        TMP_Text title = CreateOrientationText(
-            panelObject.transform,
-            "教练朝向（默认 A）",
-            new Vector2(0f, 52f),
-            new Vector2(800f, 40f),
-            26f);
-        title.alignment = TextAlignmentOptions.Center;
-        CreateOrientationButton(
-            panelObject.transform,
-            "A  固定教练视角",
-            new Vector2(-210f, 0f),
-            () => SelectOrientation(CoachOrientationMode.FixedCoach));
-        CreateOrientationButton(
-            panelObject.transform,
-            "B  我跟随教练的方向",
-            new Vector2(210f, 0f),
-            () => SelectOrientation(CoachOrientationMode.AlignUserToCoach));
-        TMP_Text hint = CreateOrientationText(
-            panelObject.transform,
-            "A 校准后对齐一次 · B 你的显示模型持续对齐教练",
-            new Vector2(0f, -55f),
-            new Vector2(850f, 36f),
-            22f);
-        hint.alignment = TextAlignmentOptions.Center;
-        SelectOrientation(CoachOrientationMode.FixedCoach);
-    }
-
-    private TMP_Text CreateOrientationText(
-        Transform parent,
-        string text,
-        Vector2 position,
-        Vector2 size,
-        float fontSize)
-    {
-        GameObject textObject = new GameObject("Text");
-        textObject.transform.SetParent(parent, false);
-        RectTransform rect = textObject.AddComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = position;
-        rect.sizeDelta = size;
-        TMP_Text label = textObject.AddComponent<TextMeshProUGUI>();
-        label.text = text;
-        label.font = ResolveOrientationFont();
-        label.fontSize = fontSize;
-        label.color = Color.white;
-        label.alignment = TextAlignmentOptions.MidlineLeft;
-        return label;
-    }
-
-    private TMP_FontAsset ResolveOrientationFont()
-    {
-        if (orientationFont != null)
-        {
-            return orientationFont;
-        }
-
-        foreach (TMP_Text existingText in FindObjectsOfType<TMP_Text>(true))
-        {
-            if (existingText.font != null &&
-                existingText.font.name.IndexOf("SourceHan", System.StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                orientationFont = existingText.font;
-                return orientationFont;
-            }
-        }
-
-        foreach (TMP_FontAsset loadedFont in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
-        {
-            if (loadedFont != null &&
-                loadedFont.name.IndexOf("SourceHan", System.StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                orientationFont = loadedFont;
-                return orientationFont;
-            }
-        }
-
-        return TMP_Settings.defaultFontAsset;
-    }
-
-    private void CreateOrientationButton(
-        Transform parent,
-        string text,
-        Vector2 position,
-        UnityEngine.Events.UnityAction action)
-    {
-        GameObject buttonObject = new GameObject(text);
-        buttonObject.transform.SetParent(parent, false);
-        RectTransform rect = buttonObject.AddComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = position;
-        rect.sizeDelta = new Vector2(390f, 60f);
-        Image image = buttonObject.AddComponent<Image>();
-        image.color = new Color(0.15f, 0.55f, 0.72f, 1f);
-        Button button = buttonObject.AddComponent<Button>();
-        button.targetGraphic = image;
-        button.onClick.AddListener(action);
-        TMP_Text label = CreateOrientationText(
-            buttonObject.transform,
-            text,
-            Vector2.zero,
-            rect.sizeDelta,
-            26f);
-        label.alignment = TextAlignmentOptions.Center;
-    }
-
     private void SelectOrientation(CoachOrientationMode mode)
     {
-        RestoreUserRotationBeforeDirectionLock();
-        RestoreAuthoredCoachRotation();
-        orientationMode = mode;
         ResetUserDirectionLock();
-        if (orientationSelectionRoot != null)
-        {
-            Button[] buttons = orientationSelectionRoot.GetComponentsInChildren<Button>();
-            for (int i = 0; i < buttons.Length; i++)
-                buttons[i].image.color = i == (int)mode
-                    ? new Color(0.08f, 0.55f, 0.65f, 1f)
-                    : new Color(0.23f, 0.28f, 0.33f, 1f);
-        }
-    }
-
-    private void DestroyOrientationSelection()
-    {
-        if (orientationSelectionRoot != null)
-        {
-            Destroy(orientationSelectionRoot);
-            orientationSelectionRoot = null;
-        }
-
-    }
-
-    public void ShowOrientationSelectionForStart(Transform parent)
-    {
-        if (!practiceRunning)
-        {
-            ShowOrientationSelection(parent);
-        }
+        orientationMode = mode;
     }
 
     private void DisableLegacyDifficultySelectionPanel()

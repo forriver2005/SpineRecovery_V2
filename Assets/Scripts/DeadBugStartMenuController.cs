@@ -14,6 +14,7 @@ public class DeadBugStartMenuController : MonoBehaviour
     public Func<bool> TrainingStartAllowed { get; set; }
     public Func<string> TrainingStartBlockedReason { get; set; }
     public Func<bool> ExternalTrainingStart { get; set; }
+    internal bool UsesCustomStartMenu { private get; set; }
     public bool IsFlowTestCalibrationBypassed => poseScorer != null && poseScorer.IsFlowTestCalibrationBypassed;
     public string SelectedDifficultyKey => selectedDifficulty == Difficulty.Simple ? "simple" : selectedDifficulty == Difficulty.Hard ? "hard" : "standard";
     public Button TrainingStartButton => startButton;
@@ -247,10 +248,6 @@ public class DeadBugStartMenuController : MonoBehaviour
                 label.raycastTarget = false;
             }
         }
-        Transform parent = menuRoot != null && menuRoot.activeSelf
-            ? menuRoot.transform : practiceActionMenu != null ? practiceActionMenu.transform : null;
-        if (parent != null && practiceSessionController != null)
-            practiceSessionController.ShowOrientationSelectionForStart(parent);
     }
 
     private void ResolveGamingCanvasRoot()
@@ -500,6 +497,12 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void InitializePresentation(bool shouldShowPracticeStartConfirmation)
     {
+        if (UsesCustomStartMenu)
+        {
+            menuRoot.SetActive(false);
+            return;
+        }
+
         if (!IsPracticeCoachMode || shouldShowPracticeStartConfirmation)
         {
             ShowMenu();
@@ -633,7 +636,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public void ShowMenu()
     {
-        if (menuRoot == null) return;
+        if (menuRoot == null || UsesCustomStartMenu) return;
         RefreshTrainingVolumeText();
         menuRoot.SetActive(true);
 
@@ -751,8 +754,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
         // Keep legacy scenes usable before their explicit gaze-canvas reference
         // is serialized.
-        return candidate.name == "GazedotCanvas" ||
-            candidate.name == "CoachOrientationSelection";
+        return candidate.name == "GazedotCanvas";
     }
 
     private void RestoreSceneVisualsHiddenByMenu()
@@ -870,6 +872,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void ShowPracticeSelectionControlsOnly()
     {
+        if (UsesCustomStartMenu) return;
         practiceCompletionChoicesVisible = false;
         RestorePracticeActionMenuChoices();
         if (menuRoot != null)

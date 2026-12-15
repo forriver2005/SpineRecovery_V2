@@ -1588,7 +1588,7 @@ public partial class PoseScorer : MonoBehaviour
         {
             hapticSetIndex = currentSegmentInfo.setIndex;
             hapticRepeatIndex = currentSegmentInfo.repeatIndex;
-            hapticFeedback.ResetGuidancePulse();
+            hapticFeedback.ResetGuidancePulse(retryWaistOnFailure: lumbarTeachingProfile?.UsesTrunkFlexion == true);
         }
         BuildHapticLocationOverrides();
         bool guidancePhaseEnabled = continuousObservationActive;

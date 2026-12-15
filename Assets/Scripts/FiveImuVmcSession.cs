@@ -73,6 +73,8 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     private int newestFrame;
     private float pendingAt;
 
+    internal int AppliedPoseVersion { get; private set; }
+    internal int CalibrationGeneration { get; private set; }
     internal bool HasAppliedPose => applyingPose && receiver != null && receiver.GetAvailable() > 0 &&
         receiver.HasFreshGuidanceBone(HumanBodyBones.Hips, FreshSeconds);
 
@@ -237,6 +239,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         action = firstFrame.actionState.action;
         startPose = firstFrame.actionState.startPose;
         calibrationSessionId = firstFrame.actionState.calibrationSessionId;
+        CalibrationGeneration++;
         newestFrame = -1;
         Accept(firstFrame);
         lifetime = new CancellationTokenSource();
@@ -346,6 +349,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
             AnatomicalMotionScoringEngine.CaptureRawPose(animator, birdDogPose);
         }
         ApplyPose(frame.joints, translation);
+        AppliedPoseVersion++;
         deadBugTrackers = action == "deadbug" && frame.layout == "wrists_shanks_waist"
             ? frame.trackerRotations : null;
         receiver.ReportDirectModelFrame(time, mappedBones);

@@ -24,6 +24,8 @@ public sealed class CoachingActionLibrary : MonoBehaviour
     }
 
     private const string SceneName = "ActionLibrary";
+    private const int PreviewWidth = 1120, PreviewHeight = 980;
+    private const float PreviewFieldOfView = 60f;
     private static string returnScene;
     private static Scene retainedPracticeScene;
     private static GameObject[] retainedPracticeRoots;
@@ -189,10 +191,11 @@ public sealed class CoachingActionLibrary : MonoBehaviour
 
     private void PreparePreview()
     {
-        previewTexture = new RenderTexture(1120, 980, 24, RenderTextureFormat.ARGB32)
+        previewTexture = new RenderTexture(PreviewWidth, PreviewHeight, 24, RenderTextureFormat.ARGB32)
         {
             name = "ActionLibraryCoachPreview"
         };
+        previewCamera.fieldOfView = PreviewFieldOfView;
         previewCamera.targetTexture = previewTexture;
         previewImage.texture = previewTexture;
     }
@@ -388,7 +391,6 @@ public sealed class CoachingActionLibrary : MonoBehaviour
         retainedPracticeScene = default;
         retainedPracticeRoots = null;
         retainedRootActiveStates = null;
-        DeadBugStartMenuController.ShowPracticeStartOnNextLoad();
         SceneLoadingOverlay.Load(destination, LoadSceneMode.Single);
     }
 
@@ -456,8 +458,25 @@ public sealed class CoachingActionLibrary : MonoBehaviour
 
     private void FrameCoachFromCurrentPose()
     {
-        if (!TryGetPreferredViewDirection(coachAnimator, entries[selectedIndex].viewAngle,
-                Vector3.up, out Vector3 viewDirection)) return;
+        if (!TryGetLibraryFrame(coachAnimator, entries[selectedIndex].viewAngle,
+                out Vector3 target, out Vector3 direction, out float distance)) return;
+        Transform root = coachAnimator.transform;
+        previewTarget = root.TransformPoint(target);
+        previewBaseDirection = root.TransformDirection(direction);
+        previewDistance = distance * root.lossyScale.x;
+        previewYaw = previewPitch = 0f;
+        OrbitPreview(Vector2.zero);
+    }
+
+    // Work in the recording's coordinates. Scene roots differ in yaw, position and scale.
+    private static bool TryGetLibraryFrame(Animator coachAnimator, float angle,
+        out Vector3 target, out Vector3 viewDirection, out float distance)
+    {
+        target = Vector3.zero;
+        distance = 1.6f;
+        Transform root = coachAnimator.transform;
+        if (!TryGetPreferredViewDirection(coachAnimator, angle, root.up, out viewDirection)) return false;
+        viewDirection = root.InverseTransformDirection(viewDirection);
         Transform hips = coachAnimator.GetBoneTransform(HumanBodyBones.Hips);
         Transform head = coachAnimator.GetBoneTransform(HumanBodyBones.Head);
         Vector3 screenUp = Vector3.ProjectOnPlane(Vector3.up, viewDirection).normalized;
@@ -475,46 +494,62 @@ public sealed class CoachingActionLibrary : MonoBehaviour
             coachAnimator.GetBoneTransform(HumanBodyBones.LeftHand),
             coachAnimator.GetBoneTransform(HumanBodyBones.RightHand)
         };
-        Bounds bounds = new Bounds(hips.position, Vector3.zero);
+        Bounds bounds = new Bounds(root.InverseTransformPoint(hips.position), Vector3.zero);
         foreach (Transform bone in bones)
         {
-            if (bone != null) bounds.Encapsulate(bone.position);
+            if (bone != null) bounds.Encapsulate(root.InverseTransformPoint(bone.position));
         }
 
-        Vector3 target = bounds.center;
+        target = bounds.center;
         Vector3 screenRight = rotation * Vector3.right;
         screenUp = rotation * Vector3.up;
-        float tangent = Mathf.Tan(previewCamera.fieldOfView * 0.5f * Mathf.Deg2Rad);
-        float aspect = (float)previewTexture.width / previewTexture.height;
-        float distance = 1.6f;
+        float tangent = Mathf.Tan(PreviewFieldOfView * 0.5f * Mathf.Deg2Rad);
+        float aspect = (float)PreviewWidth / PreviewHeight;
         foreach (Transform bone in bones)
         {
             if (bone == null) continue;
-            Vector3 offset = bone.position - target;
+            Vector3 offset = root.InverseTransformPoint(bone.position) - target;
             float depth = Vector3.Dot(offset, viewDirection);
             distance = Mathf.Max(distance,
                 depth + Mathf.Abs(Vector3.Dot(offset, screenUp)) / tangent,
                 depth + Mathf.Abs(Vector3.Dot(offset, screenRight)) / (tangent * aspect));
         }
 
-        previewTarget = target;
-        previewBaseDirection = viewDirection;
-        previewDistance = distance * 1.08f;
-        previewYaw = 0f;
-        previewPitch = 0f;
-        previewCamera.transform.SetPositionAndRotation(
-            target + viewDirection * previewDistance, rotation);
+        distance *= 1.08f;
+        return true;
     }
 
-    internal static bool TryGetPracticeViewDirection(Animator animator, string scene,
-        Vector3 up, out Vector3 direction)
+    internal static bool TryGetPracticeViewDirection(Animator coach, CoachMotionPackage motion,
+        out Vector3 direction)
     {
         direction = Vector3.zero;
-        string action = TrainingActionCatalog.ForCoach(scene)?.Key;
-        if (action == "side_bridge_right") action = "side_bridge";
+        if (motion?.libraryFirstFrame == null) return false;
+        bool mirror = motion.actionId == "side_bridge_right";
+        string action = mirror ? "side_bridge" : motion.actionId;
         var catalog = JsonUtility.FromJson<Catalog>(Resources.Load<TextAsset>("ActionLibrary/catalog").text);
         var entry = Array.Find(catalog.items, item => item.id == action);
-        return entry != null && TryGetPreferredViewDirection(animator, entry.viewAngle, up, out direction);
+        if (entry == null) return false;
+
+        // Sample the original rig before the lesson starts, then leave it in preparation.
+        // Match the ray at the hips, since practice places the coach off-centre.
+        using var handler = new HumanPoseHandler(coach.avatar, coach.transform);
+        var pose = new HumanPose();
+        motion.libraryFirstFrame.ApplyTo(ref pose);
+        handler.SetHumanPose(ref pose);
+        bool framed = TryGetLibraryFrame(coach, entry.viewAngle, out var target, out var view, out float distance);
+        var preparation = motion.segments[0].frames[0];
+        (motion.libraryPreparationFrame ?? preparation).ApplyTo(ref pose);
+        handler.SetHumanPose(ref pose);
+        Vector3 hips = coach.transform.InverseTransformPoint(coach.GetBoneTransform(HumanBodyBones.Hips).position);
+        if (motion.libraryPreparationFrame != null)
+        {
+            preparation.ApplyTo(ref pose);
+            handler.SetHumanPose(ref pose);
+        }
+        if (!framed) return false;
+        direction = (target + view * distance - hips).normalized;
+        if (mirror) direction.x = -direction.x;
+        return true;
     }
 
     private static bool TryGetPreferredViewDirection(Animator coachAnimator, float viewAngle,
@@ -603,7 +638,6 @@ public sealed class CoachingActionLibrary : MonoBehaviour
         }
 
         returnScene = null;
-        DeadBugStartMenuController.ShowPracticeControlsOnNextLoad();
         SceneManager.LoadScene(destination);
     }
 

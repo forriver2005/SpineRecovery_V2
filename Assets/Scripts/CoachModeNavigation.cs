@@ -206,18 +206,9 @@ public static class CoachModeNavigation
     public static void ReturnToCoachStart()
     {
         StopCurrentPractice();
-        DeadBugStartMenuController presentation =
-            UnityEngine.Object.FindObjectOfType<DeadBugStartMenuController>(true);
-        if (presentation != null && IsSupportedCoachScene(SceneManager.GetActiveScene().name))
-        {
-            presentation.ShowMenu();
-            return;
-        }
-
         string current = SceneManager.GetActiveScene().name;
         if (IsSupportedCoachScene(current))
         {
-            DeadBugStartMenuController.ShowPracticeStartOnNextLoad();
             LoadScene(current);
         }
     }

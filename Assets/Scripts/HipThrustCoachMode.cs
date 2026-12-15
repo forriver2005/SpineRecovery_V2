@@ -22,13 +22,10 @@ public sealed class HipThrustCoachMode : MonoBehaviour
         }
 
         CoachMotionPackage package = SpineFlowTrainingSession.CachedMotionPackage;
-        if (package == null || !IsHipThrust(package.actionId) ||
+        if (package?.libraryFirstFrame == null || !IsHipThrust(package.actionId) ||
             package.packageId != "clip_26_teaching")
         {
-            TextAsset source = Resources.Load<TextAsset>(MotionResource);
-            if (source == null) return;
-            CoachMotionPackage recorded = JsonUtility.FromJson<CoachMotionPackage>(source.text);
-            package = BuildPracticePackage(recorded);
+            package = LoadPracticePackage();
         }
 
         if (package == null)
@@ -84,6 +81,12 @@ public sealed class HipThrustCoachMode : MonoBehaviour
         return null;
     }
 
+    internal static CoachMotionPackage LoadPracticePackage()
+    {
+        TextAsset source = Resources.Load<TextAsset>(MotionResource);
+        return source == null ? null : BuildPracticePackage(JsonUtility.FromJson<CoachMotionPackage>(source.text));
+    }
+
     private static CoachMotionPackage BuildPracticePackage(CoachMotionPackage recorded)
     {
         if (recorded == null || recorded.segments == null || recorded.segments.Length == 0 ||
@@ -112,6 +115,7 @@ public sealed class HipThrustCoachMode : MonoBehaviour
         return new CoachMotionPackage
         {
             actionId = "hip_thrust",
+            libraryFirstFrame = frames[0],
             packageId = "clip_26_teaching",
             packageVersion = "2",
             displayName = "臀桥",

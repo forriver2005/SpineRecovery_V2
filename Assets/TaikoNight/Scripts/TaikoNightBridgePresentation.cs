@@ -87,7 +87,8 @@ namespace TaikoNight
                 if (running)
                 {
                     var reps = transport.AssessmentRepetitions();
-                    chart.SetPlayerNotes(System.Array.ConvertAll(reps, rep => new Vector2((float)rep.top, (float)rep.lower)));
+                    // HipThrustTaikoController judges the return at the end of the descent.
+                    chart.SetPlayerNotes(System.Array.ConvertAll(reps, rep => new Vector2((float)rep.top, (float)rep.end)));
                 }
                 else chart.UsePlayerJudgements();
             }
@@ -99,10 +100,10 @@ namespace TaikoNight
             card.Show(true, count, stage, sample.progress, remaining, transport.IsPaused);
             // Match the artwork's lift and return prompts to the recorded phase boundaries.
             DesignSpace.ExternalNow = running ? (float)transport.Elapsed : 0f;
-            chart.SetPlayerTime(DesignSpace.ExternalNow.Value);
             var scoring = transport.RuleScoring;
             chart.SetMeasuredHold(stage == 1 && scoring.InputFresh && scoring.Rule.HoldingCorrectly
                 ? scoring.Rule.ValidHoldSeconds / transport.PresentationPhaseDuration(sample) : 0f);
+            chart.SetPlayerTime(DesignSpace.ExternalNow.Value);
             scoreText.text = running ? transport.Score.ToString() : "0";
             comboText.text = running && transport.RuleScoring.InputFresh ? $"{transport.ConsecutiveHits} COMBO" : "等待动作数据";
         }

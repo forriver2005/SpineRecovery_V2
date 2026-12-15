@@ -20422,7 +20422,7 @@ MonoBehaviour:
   - {fileID: 782566647}
   core: {fileID: 782566645}
   designScale: 0.43356645
-  viewScale: 0.8
+  viewScale: 1
   spriteMaterial: {fileID: 2100000, guid: d1b6a5f4d69e7de40a85b9f4a64ff4c4, type: 2}
   displayMaterial: {fileID: 2100000, guid: ad20cedacca93c24e96a9c2dc72e072c, type: 2}
 --- !u!1 &2107000010

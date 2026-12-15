@@ -200,7 +200,7 @@ namespace TaikoNight
             chart.UsePlayerJudgements();
             scoreText.text = "0";
             holdText.text = "等待动作数据";
-            chart.SetPlayerNotes(new[] { new Vector2(phaseSeconds.x, phaseSeconds.x + phaseSeconds.y) });
+            chart.SetActionNotes(phaseSeconds.x, phaseSeconds.x + phaseSeconds.y);
             selection.SetResult("");
             selection.Show(false);
             overlayRoot.SetActive(true);
@@ -305,7 +305,7 @@ namespace TaikoNight
                         motion.PlaySegment(1);
                         playbackSegment = 1;
                         chart.UsePlayerJudgements();
-                        chart.SetPlayerNotes(new[] { new Vector2(phaseSeconds.x, phaseSeconds.x + phaseSeconds.y) });
+                        chart.SetActionNotes(phaseSeconds.x, phaseSeconds.x + phaseSeconds.y);
                         return;
                     }
                     FinalScore.Finish();
@@ -333,9 +333,9 @@ namespace TaikoNight
                 holdText.text = scorer.TrackingAvailable ? $"有效保持 {scorer.ValidHoldSeconds:0.0} / {scorer.TargetHoldSeconds:0.0} 秒" : "等待动作数据";
             }
             DesignSpace.ExternalNow = running ? clock : 0f;
-            chart.SetPlayerTime(running ? clock : 0f);
             chart.SetMeasuredHold(running && stage == 1 && scorer.TrackingAvailable && scorer.CurrentLiveComparisonScore > 0f
                 ? (scorer.TargetHoldSeconds > 0 ? scorer.ValidHoldSeconds / scorer.TargetHoldSeconds : 1f) : 0f);
+            chart.SetPlayerTime(DesignSpace.ExternalNow.Value);
             string count = countdownRunning ? Mathf.CeilToInt(countdownRemaining).ToString() : null;
             card.Show(running || countdownRunning, count, stage, progress, remaining, TaikoNightPracticeClock.IsPaused);
         }

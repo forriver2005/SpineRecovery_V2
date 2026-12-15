@@ -104,6 +104,9 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
 
     private bool phaseWasEnabled;
     private bool hasGuidanceGroupPulse;
+    private bool allowWaistRetry;
+    private UnityWebRequest retryableWaistRequest;
+    private float retryAfter;
     private Coroutine discoveryCoroutine;
 
     public string DiscoveryStatus { get; private set; } = "等待连接修改版 SlimeVR";
@@ -371,7 +374,7 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
             return;
         }
 
-        if (hasGuidanceGroupPulse)
+        if (hasGuidanceGroupPulse || Time.realtimeSinceStartup < retryAfter)
         {
             return;
         }
@@ -379,6 +382,12 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         if (SendGuidancePulseGroup(requestedLocations))
         {
             hasGuidanceGroupPulse = true;
+            if (allowWaistRetry && requestedLocations.Count == 1 &&
+                requestedLocations.Contains(TrackerWearLocation.Abdomen))
+            {
+                inFlightRequests.TryGetValue(TrackerWearLocation.Abdomen, out retryableWaistRequest);
+                allowWaistRetry = false;
+            }
         }
     }
 
@@ -438,9 +447,12 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         phaseWasEnabled = false;
     }
 
-    public void ResetGuidancePulse()
+    public void ResetGuidancePulse(bool retryWaistOnFailure = false)
     {
         hasGuidanceGroupPulse = false;
+        allowWaistRetry = retryWaistOnFailure;
+        retryableWaistRequest = null;
+        retryAfter = 0f;
     }
 
     private void RebuildEndpointMap()
@@ -850,6 +862,17 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         if (isCurrentRequest)
         {
             inFlightRequests.Remove(location);
+            // Re-arm only the same repetition. The next guidance tick still
+            // requires a confirmed pose, fresh tracking and a valid endpoint.
+            if (request == retryableWaistRequest)
+            {
+                retryableWaistRequest = null;
+                if (request.result == UnityWebRequest.Result.ConnectionError || request.responseCode >= 500)
+                {
+                    hasGuidanceGroupPulse = false;
+                    retryAfter = Time.realtimeSinceStartup + 0.15f;
+                }
+            }
         }
 
         if (request.result != UnityWebRequest.Result.Success)

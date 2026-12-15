@@ -82,7 +82,6 @@ namespace TaikoNight
 
         private void Start()
         {
-            SetLegacyActionMenuVisible(false);
             // Use the recorded coach and scorer belonging to this action. The copied
             // practice menu and its checkpoint scorer do not drive the drum session.
             var avatar = recorder.CoachAnimator.transform;
@@ -408,16 +407,6 @@ namespace TaikoNight
             label.rectTransform.anchorMin = label.rectTransform.anchorMax = label.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             label.rectTransform.anchoredPosition = Vector2.zero;
             return button;
-        }
-
-        private static void SetLegacyActionMenuVisible(bool visible)
-        {
-            foreach (Transform transform in Resources.FindObjectsOfTypeAll<Transform>())
-            {
-                if (transform == null || transform.gameObject.scene.IsValid() == false ||
-                    !string.Equals(transform.name, "ActionMenu", System.StringComparison.Ordinal)) continue;
-                transform.gameObject.SetActive(visible);
-            }
         }
 
         private void EnableTaikoRenderers(bool visible)

@@ -102,8 +102,11 @@ public class DeadBugStartMenuController : MonoBehaviour
     {
         ResolvePracticeCoachController();
         ResolvePracticeSessionController();
-        ConfigurePracticeActionMenu();
-        if (practiceCoachController != null)
+        if (UsesCustomStartMenu)
+            SetPracticeActionMenuCanvasVisible(false);
+        else
+            ConfigurePracticeActionMenu();
+        if (!UsesCustomStartMenu && practiceCoachController != null)
         {
             practiceCoachController.OnAllComplete += ShowEndMenu;
         }
@@ -160,7 +163,7 @@ public class DeadBugStartMenuController : MonoBehaviour
             coachActionController = FindObjectOfType<CoachActionController>();
         }
 
-        if (coachActionController != null)
+        if (!UsesCustomStartMenu && coachActionController != null)
         {
             coachActionController.ActionCompleted += ShowEndMenu;
         }
@@ -342,7 +345,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
         foreach (Transform child in practiceActionMenu.transform)
         {
-            if (child.name == "Pause" || child.name == "Back")
+            if (child.name == "Pause" || child.name == "Back" || child.name == "PlayBack")
             {
                 child.gameObject.SetActive(false);
                 continue;
@@ -362,14 +365,11 @@ public class DeadBugStartMenuController : MonoBehaviour
                     }
                     columnIndex = 1;
                     break;
-                case "PlayBack":
+                case "Home":
                     columnIndex = 2;
                     break;
-                case "Home":
-                    columnIndex = 3;
-                    break;
                 case "ActionLibrary":
-                    columnIndex = 4;
+                    columnIndex = 3;
                     break;
                 default:
                     continue;
@@ -902,6 +902,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public void BeginPracticePlaybackPresentation()
     {
+        if (UsesCustomStartMenu) return;
         practiceCompletionChoicesVisible = false;
         if (menuRoot != null)
         {
@@ -934,7 +935,7 @@ public class DeadBugStartMenuController : MonoBehaviour
     /// </summary>
     public bool ShowPracticePauseControls()
     {
-        if (!IsPracticeCoachMode)
+        if (UsesCustomStartMenu || !IsPracticeCoachMode)
         {
             return false;
         }
@@ -1140,6 +1141,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void ShowEndMenu()
     {
+        if (UsesCustomStartMenu) return;
         // The playback timeline has already ended. Quality data is summarized
         // after the session and never delays the completion controls.
         if (IsPracticeCoachMode)
@@ -1222,7 +1224,8 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public bool ShowPracticeCompletionControls()
     {
-        if (SpineRecovery.App.AppBootstrap.Instance?.Training.IsPrescribedTraining == true) return false;
+        if (UsesCustomStartMenu || SpineRecovery.App.AppBootstrap.Instance?.Training.IsPrescribedTraining == true)
+            return false;
         ResolvePracticeActionMenu();
         if (practiceActionMenu == null)
         {
@@ -1375,7 +1378,6 @@ public class DeadBugStartMenuController : MonoBehaviour
                 button.interactable = available;
             }
         }
-        ConfigurePracticeButton("PlayBack", LoadPracticeReplay);
         ConfigurePracticeButton("Home", ReturnToMobileHome);
         ConfigurePracticeButton("ActionLibrary", LoadPracticeActionLibrary);
         ConfigurePracticeActionMenu();
@@ -1399,11 +1401,6 @@ public class DeadBugStartMenuController : MonoBehaviour
         }
     }
 
-    private void LoadPracticeReplay()
-    {
-        FindObjectOfType<SceneSwitcher>(true)?.LoadPlayBackScene();
-    }
-
     private void ReturnToMobileHome()
     {
         practiceSessionController?.StopPractice();
@@ -1417,6 +1414,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public void BeginPracticeCompletionPostureGate()
     {
+        if (UsesCustomStartMenu) return;
         if (!IsPracticeCoachMode || practiceCompletionGateActive || practiceCompletionChoicesVisible)
         {
             return;
@@ -1507,6 +1505,12 @@ public class DeadBugStartMenuController : MonoBehaviour
         ResolvePracticeActionMenu();
         if (practiceActionMenu == null)
         {
+            return;
+        }
+
+        if (UsesCustomStartMenu)
+        {
+            practiceActionMenu.SetActive(false);
             return;
         }
 

@@ -8,7 +8,7 @@ internal sealed class GameFiveImuControls : MonoBehaviour
     private Button prepare;
     private TMP_Text status, buttonLabel;
     private System.Action retry;
-    private bool preparing;
+    private bool preparing, preparationRequested;
     private float handoffDeadline;
 
     internal static void Attach(Button start, GameWorkoutScene game, bool belowGuide = false)
@@ -49,7 +49,10 @@ internal sealed class GameFiveImuControls : MonoBehaviour
     {
         if (retry != null) retry();
         else if (game.CanPrepareFiveImu && !game.FiveImuReady)
+        {
+            preparationRequested = true;
             FiveImuVmcSession.BeginGamePreparation(game, this, buttonLabel, status);
+        }
     }
 
     internal void SetRetry(System.Action action)
@@ -79,6 +82,13 @@ internal sealed class GameFiveImuControls : MonoBehaviour
             (!hasCalibration || Time.time >= handoffDeadline));
         buttonLabel.text = "开始准备";
         prepare.interactable = game.CanPrepareFiveImu;
+        // A fresh game scene normally inherits the coach's calibrated stream.
+        // If there is no stream, run the same preparation as a manual tap, once.
+        if (!preparationRequested && !hasCalibration && Time.time >= handoffDeadline &&
+            FiveImuVmcSession.ForScene(game.gameObject.scene) != null &&
+            game.PrescriptionSets?.CanStart == true && prepare.interactable &&
+            SpineRecovery.App.AppBootstrap.Instance?.Training.CanAutoAdvance == true)
+            Prepare();
     }
 
     private static TMP_Text Label(RectTransform parent, string name, TMP_FontAsset font,

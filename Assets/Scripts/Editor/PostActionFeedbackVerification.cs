@@ -191,6 +191,7 @@ public static class PostActionFeedbackVerification
             Set(sets, "RestRemaining", 8f);
             TrainingPauseVerification.Click(TrainingPauseVerification.PauseButton(pause));
             yield return null;
+            Call(sets, "UpdateBreak", 10f);
             Check(sets.RestRemaining == 8 && service.CaptureLiveProgress().state == "paused",
                 "Pause preserves prescribed rest and reports paused status");
             TrainingPauseVerification.Continue(pause);
@@ -198,6 +199,12 @@ public static class PostActionFeedbackVerification
             yield return null;
             Set(sets, "CompletedSets", sets.Sets);
             SpineFlowTrainingSession.MarkPrescriptionGameCompleted(sets.Sets * sets.Reps);
+            Check(sets.AutoContinueRemaining == 5 && SpineFlowTrainingSession.CurrentPrescriptionGameCompleted,
+                "Completed game offers a five-second report");
+            Call(service, "OnApplicationPause", true);
+            Call(sets, "UpdateBreak", 10f);
+            Check(sets.AutoContinueRemaining == 5, "Background time cannot dismiss the game report");
+            Call(service, "OnApplicationPause", false);
             var score = new FinalTrainingScore();
             score.Reset(FinalTrainingScore.Mode.Repetition, new[] {new FinalTrainingScore.Plan(1,0,.5,.5,.1)});
             score.Finish();
@@ -206,12 +213,17 @@ public static class PostActionFeedbackVerification
             Call(resultPanel, "LateUpdate");
             TrainingPauseVerification.Click(TrainingPauseVerification.PauseButton(pause));
             yield return null;
+            Call(sets, "UpdateBreak", 10f);
+            Check(sets.AutoContinueRemaining == 5 && service.CaptureLiveProgress().state == "paused",
+                "Pause holds the report without advancing a completed item");
             TrainingPauseVerification.Continue(pause);
             Check(resultPanel.CalibrationButton.gameObject.activeSelf == (i < 2), "Recalibration offered only between complete prescription items");
             if (i == 1)
             {
                 resultPanel.CalibrationButton.onClick.Invoke();
                 string cancelled = nativeId;
+                Call(sets, "UpdateBreak", 10f);
+                Check(sets.AutoContinueRemaining == 5, "Manual calibration blocks the report countdown");
                 service.ContinuePrescription();
                 Check(service.CurrentPrescriptionItemNumber == 2 && service.CurrentResult.actionFeedbacks.Length == 0,
                     "Pending calibration cannot advance or invent a questionnaire answer");
@@ -225,8 +237,7 @@ public static class PostActionFeedbackVerification
                 Call(shell, "FinishCalibrationAttempt", nativeId, true);
                 Call(shell, "FinishCalibrationAttempt", nativeId, true);
             }
-            else service.ContinuePrescription();
-            if (resultPanel != null) UnityEngine.Object.Destroy(resultPanel.gameObject);
+            // Items 1 and 3 advance without clicking the report, including the transition to feedback.
             if (i < 2)
             {
                 // Repeated actions reload the same scene; wait for sceneLoaded,

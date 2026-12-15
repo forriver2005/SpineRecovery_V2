@@ -119,7 +119,7 @@ public sealed class TrainingResultPanel : MonoBehaviour
             ReturnButton.interactable=prescription.CanContinue && !calibrating;
             int seconds=Mathf.CeilToInt(prescription.RestRemaining);
             workoutStatus.text=seconds>0?$"已完成 {prescription.CompletedSets} / {prescription.Sets} 组 · 休息 {seconds} 秒":
-                prescription.Finished?"本项训练完成":"正在准备下一组";
+                prescription.Finished?$"{Mathf.CeilToInt(prescription.AutoContinueRemaining)} 秒后自动继续":"正在准备下一组";
             if(!prescription.Finished) returnLabel.text="休息后进入下一组";
             else if(seconds>0) returnLabel.text=$"休息 {seconds} 秒后继续";
             if(CalibrationButton.gameObject.activeSelf && !string.IsNullOrEmpty(shell?.ActionCalibrationMessage))

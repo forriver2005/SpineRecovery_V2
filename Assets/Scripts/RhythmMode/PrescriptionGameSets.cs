@@ -7,6 +7,9 @@ using UnityEngine;
 [DefaultExecutionOrder(900)]
 public sealed class PrescriptionGameSets : MonoBehaviour
 {
+    const float ReportSeconds = 5f;
+    float reportRemaining = ReportSeconds;
+    public float AutoContinueRemaining => Mathf.Max(reportRemaining, RestRemaining);
     public float RestSeconds { get; private set; }
     public GameWorkoutScene Game { get; private set; }
     public int Sets { get; private set; }
@@ -78,12 +81,7 @@ public sealed class PrescriptionGameSets : MonoBehaviour
         double now = Time.realtimeSinceStartupAsDouble;
         float dt = (float)Math.Max(0, now - lastTick); lastTick = now;
         if (Game.IsPaused) return;
-        if (RestRemaining > 0)
-        {
-            if (!background && Time.timeScale > 0 && !AudioListener.pause)
-                RestRemaining = Mathf.Max(0, RestRemaining - dt);
-            if (RestRemaining <= 0) EndRest();
-        }
+        if (Finished || RestRemaining > 0) UpdateBreak(dt);
         if (bridge != null && !Finished && RestRemaining <= 0 && !background &&
             (Game.bridgeWave != null
                 ? Game.bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Countdown
@@ -115,6 +113,18 @@ public sealed class PrescriptionGameSets : MonoBehaviour
         }
         if (RestRemaining <= 0 && !Finished) EndRest();
     }
+    void UpdateBreak(float dt)
+    {
+        if (leaving || background || AppBootstrap.Instance?.Training.CanAutoAdvance != true) return;
+        // Show the report during prescribed rest rather than adding a second delay.
+        if (Finished) reportRemaining = Mathf.Max(0, reportRemaining - dt);
+        if (RestRemaining > 0)
+        {
+            RestRemaining = Mathf.Max(0, RestRemaining - dt);
+            if (RestRemaining <= 0) EndRest();
+        }
+        if (Finished && AutoContinueRemaining <= 0) Continue();
+    }
     public void SkipRest()
     {
         if (RestRemaining <= 0 || leaving) return;
@@ -129,10 +139,12 @@ public sealed class PrescriptionGameSets : MonoBehaviour
     }
     internal void Continue()
     {
-        if (!CanContinue) return;
+        if (!CanContinue || !SpineFlowTrainingSession.CurrentPrescriptionGameCompleted ||
+            AppBootstrap.Instance?.Training.CanAutoAdvance != true) return;
         leaving = true;
         AppBootstrap.Instance.Training.ContinuePrescription();
     }
     void OnApplicationPause(bool paused) { background = paused; lastTick = Time.realtimeSinceStartupAsDouble; }
+    void OnApplicationFocus(bool focused) { lastTick = Time.realtimeSinceStartupAsDouble; }
     void OnDestroy() => SpineFlowTrainingSession.ReleaseFinalGameTraining(TotalScore);
 }

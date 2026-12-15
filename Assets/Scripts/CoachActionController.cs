@@ -321,13 +321,13 @@ public class CoachActionController : MonoBehaviour
 
     public void TogglePause()
     {
-        if (coachAnimator == null || !hasStarted || isDifficultyHold)
+        if (coachAnimator == null || !hasStarted)
         {
             return;
         }
 
         isPaused = !isPaused;
-        coachAnimator.speed = isPaused ? 0f : activePlaybackSpeed;
+        coachAnimator.speed = isPaused || isDifficultyHold ? 0f : activePlaybackSpeed;
     }
 
     public void StopAtCurrentPose()
@@ -531,6 +531,7 @@ public class CoachActionController : MonoBehaviour
 
     private IEnumerator PlaySegmentedDeadBug(DifficultyProfile profile)
     {
+        CompletedActionRepetitions = 0;
         // deadbug_start is only the coach moving from standing to lying down.
         // Do not open the scoring session until that transition has finished.
         yield return PlaySegmentToEnd(startSegmentState, 1f);
@@ -538,7 +539,7 @@ public class CoachActionController : MonoBehaviour
         int pairCount = Mathf.Min(upSegmentStates.Length, downSegmentStates.Length);
         int safeLoopCount = Mathf.Max(1, profile.loopCount);
         int totalRepetitions = SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true
-            ? SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1).TotalRepetitions
+            ? PrescriptionGameSets.GameVolume(1, 1).TotalRepetitions
             : prescribedRepetitions>0?prescribedRepetitions:safeLoopCount*pairCount;
         safeLoopCount=Mathf.CeilToInt(totalRepetitions/(float)pairCount);
         int totalScoredSegments = Mathf.Max(1, totalRepetitions * 2);
@@ -547,7 +548,6 @@ public class CoachActionController : MonoBehaviour
         for(int i=0;i<AssessmentDurations.Length;i++)
             AssessmentDurations[i]=SegmentSeconds(upSegmentStates[i%pairCount],profile.upSpeed)+
                 SegmentSeconds(downSegmentStates[i%pairCount],profile.downSpeed);
-        CompletedActionRepetitions = 0;
         int completedScoredSegments = 0;
 
         ScoringSessionStarted?.Invoke();
@@ -637,6 +637,7 @@ public class CoachActionController : MonoBehaviour
 
         while (hasStarted)
         {
+            if (isPaused) { yield return null; continue; }
             AnimatorStateInfo stateInfo = coachAnimator.GetCurrentAnimatorStateInfo(animatorLayer);
             if (reportScoringProgress && stateInfo.IsName(stateName))
             {
@@ -676,8 +677,9 @@ public class CoachActionController : MonoBehaviour
 
         float elapsed = 0f;
         HoldElapsedSeconds = 0f;
-        while (elapsed < safeHoldSeconds && hasStarted)
+        while (hasStarted && (isPaused || elapsed < safeHoldSeconds))
         {
+            if (isPaused) { yield return null; continue; }
             elapsed += Time.deltaTime;
             HoldElapsedSeconds = elapsed;
             yield return null;

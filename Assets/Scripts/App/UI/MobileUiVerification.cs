@@ -24,13 +24,15 @@ namespace SpineRecovery.App
         private static MemoryUsers users;
 
         public static void RunAdmin() => RunChecks(true);
+        public static void RunRoutine() => RunChecks(false, true);
         public static void Run() => RunChecks(false);
 
-        private static void RunChecks(bool adminOnly)
+        private static void RunChecks(bool adminOnly, bool routineOnly = false)
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("Run in an isolated batch editor.");
             checks.Clear();
-            output = Path.GetFullPath("../tmp/mobile-ui-20261124/previews");
+            output = Path.GetFullPath(Environment.GetEnvironmentVariable("SPINE_PREVIEW_OUTPUT")
+                ?? "../tmp/mobile-ui-20261124/previews");
             Directory.CreateDirectory(output);
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var host = new GameObject("UI verification"); host.SetActive(false);
@@ -59,12 +61,35 @@ namespace SpineRecovery.App
             try
             {
                 if (adminOnly) { VerifyAdmin(app); return; }
+                if (routineOnly)
+                {
+                    VerifyRoutine();
+                    var login = (GameObject)Call(shell, "CreateLoginPanel", canvas.transform);
+                    Render(login, "hospital-login");
+                    var mark = login.GetComponentsInChildren<Image>().Single(i => i.name == "BrandMark").rectTransform;
+                    Check(Mathf.Approximately(mark.anchoredPosition.x + mark.rect.width / 2, QuestionnaireUi.DesignWidth / 2),
+                        "MetaSpine is centred independently of the crests");
+                    var footerMarks = (RectTransform)login.GetComponentInChildren<HospitalLogo>().transform;
+                    Check(footerMarks.parent.name == "Footer" && Mathf.Approximately(
+                        footerMarks.anchoredPosition.x + footerMarks.rect.width / 2, QuestionnaireUi.DesignWidth / 2),
+                        "Institution marks are centred in the fixed footer");
+                    Render(login, "hospital-login-small", 360, 640, true);
+                    login.SetActive(false);
+                    var home = (GameObject)Call(shell, "CreateHomePanel", canvas.transform);
+                    Render(home, "hospital-home");
+                    var headerMarks = (RectTransform)home.GetComponentInChildren<HospitalLogo>().transform;
+                    Check(Mathf.Approximately(headerMarks.anchoredPosition.x, 20) &&
+                        Mathf.Approximately(headerMarks.anchoredPosition.x + headerMarks.rect.width, QuestionnaireUi.DesignWidth - 20),
+                        "Home crests use matching left and right insets");
+                    Check(!Texts(home).Any(t => t.text.Contains("本月待填")), "No unverified pending status");
+                    File.WriteAllLines(Path.Combine(output, "routine-checks.txt"), checks);
+                    Debug.Log("MOBILE_ROUTINE_PASS " + checks.Count);
+                    return;
+                }
                 VerifyAssets();
                 VerifyHistory();
                 VerifyIntake();
                 VerifyRoutine();
-                var ar = (GameObject)Call(shell, "CreateArTrainingPanel", canvas.transform);
-                Render(ar, "ar-training"); ar.SetActive(false);
                 VerifyAdmin(app);
                 File.WriteAllLines(Path.Combine(output, "checks.txt"), checks);
                 Debug.Log("MOBILE_UI_VERIFICATION_PASS " + checks.Count + " checks; " + output);
@@ -81,13 +106,35 @@ namespace SpineRecovery.App
 
         private static void VerifyAdmin(AppBootstrap app)
         {
+            var login = (GameObject)Call(shell, "CreateLoginPanel", canvas.transform);
+            Render(login, "login");
+            Check(Button(login, "登录").interactable && !Texts(login).Any(t => t.text.Contains("扫码")),
+                "Login is accessible without a public scanner");
+            login.SetActive(false);
+            var tracking = (GameObject)Call(shell, "CreateTrainingMenuPanel", canvas.transform);
+            Call(shell, "RenderDevices", null, false);
+            Render(tracking, "tracking");
+            Check(!Button(tracking, "开始训练").interactable && Button(tracking, "CastSettings").interactable &&
+                !Texts(tracking).Any(t => t.text.Contains("重新匹配")), "Patients wait for six devices and cannot rematch");
+            var devices = EmbeddedSlimeVrBridge.ImuRoles.Select(role => new SlimeVrHapticTrackerSnapshot
+                { bodyPosition = role, connected = true, batteryPercent = 79 }).ToArray();
+            Call(shell, "RenderDevices", devices, true);
+            Render(tracking, "tracking-online");
+            Check(Button(tracking, "开始训练").interactable, "Online glasses and five IMUs enable training");
+            tracking.SetActive(false);
             var repo = new JsonAdminConfigRepository();
             var config = (AdminTrainingConfiguration)typeof(JsonAdminConfigRepository)
                 .GetMethod("DefaultConfiguration", Private).Invoke(null, null);
             Set(repo, "configurations", new List<AdminTrainingConfiguration> { config });
             SetAuto(typeof(AppBootstrap), app, "AdminConfigs", repo);
             var panel = (GameObject)Call(shell, "CreateAdminPanel", canvas.transform);
-            Check(panel.GetComponentsInChildren<Button>().Length == 2, "Default admin only offers binding and logout");
+            Check(!Texts(panel).Any(t => t.text.Contains("扫码")), "Scanner is absent for patient sessions");
+            state.SetSession(new UserSession { accountId = "admin", role = UserRole.Administrator });
+            Call(shell, "RefreshAdminSummary");
+            Check(Button(panel, "扫码绑定 / 更换医生端").interactable && Button(panel, "管理 IMU 绑定").interactable,
+                "Admin can manage workstation and sensors");
+            Check(Button(panel, "退出登录").interactable && panel.GetComponentsInChildren<Button>().Length == 3 &&
+                !Texts(panel).Any(t => t.text.Contains("已发布训练方案")), "Admin dashboard omits training plan management");
             Render(panel, "admin");
             Render(panel, "admin-small", 320, 568);
             config.trackerBindingsLocked = true;
@@ -118,7 +165,6 @@ namespace SpineRecovery.App
         {
             var panel = (GameObject)Call(shell, "CreateHistoryPanel", canvas.transform);
             Render(panel, "history-empty");
-            Check(!Button(panel, "查看最近完成的回放").interactable, "Empty history disables replay");
             var user = state.Session;
             user.painHistory = Enumerable.Range(0, 5).Select(i => new PainHistoryRecord
             { id = i.ToString(), recordedAt = "2026-11-" + (24 - i) + "T12:12:00+08:00", painLevel = i + 1, painParts = new[] { "left_waist", "left_leg" } }).ToArray();
@@ -126,15 +172,19 @@ namespace SpineRecovery.App
             {
                 new TrainingHistoryRecord { sessionId = "complete", actionId = "birddog", completed = true, completedAt = "2026-11-24T12:30:00+08:00", resultJson = "{\"overallScore\":86}", replaySessionId = "fixture-replay", planJson = "{\"startedAt\":\"2026-11-24T12:12:00+08:00\",\"actions\":[{\"actionName\":\"鸟狗\"},{\"actionName\":\"臀桥\"}]}" },
                 new TrainingHistoryRecord { sessionId = "stopped", actionId = "deadbug", completedAt = "2026-11-23T12:30:00+08:00", endReason = "USER_EXIT", resultJson = "malformed legacy json" },
+                new TrainingHistoryRecord { sessionId = "mixed", endReason = "SKIPPED_ACTIONS", resultJson = "{\"actionResults\":[{\"trainingMode\":\"game\",\"prescriptionModeCompleted\":true},{\"trainingMode\":\"game\",\"prescriptionModeSkipped\":true}]}" },
+                new TrainingHistoryRecord { sessionId = "skips", endReason = "SKIPPED_ACTIONS", resultJson = "{\"actionResults\":[{\"trainingMode\":\"game\",\"prescriptionModeSkipped\":true}]}" },
                 new TrainingHistoryRecord { sessionId = "legacy", actionId = "hipthrust", completedAt = "legacy", endReason = "LEGACY_IMPORT" }
             };
             Call(shell, "RefreshHistorySummary");
             Render(panel, "history-records");
-            Check(Button(panel, "查看最近完成的回放").interactable, "Committed completed record enables replay");
+            Check(Texts(panel).Count(t => t.text == "已完成") == 2 && Texts(panel).Count(t => t.text == "中途停止") == 1 &&
+                Texts(panel).Any(t => t.text == "全部跳过"), "History distinguishes mixed completion, interruption and all skipped");
             Check(Texts(panel).Any(t => t.text == "18 分钟"), "History derives elapsed time from recorded timestamps");
             Check(!Texts(panel).Any(t => t.text.Contains("left_waist")), "Pain history uses patient-facing body labels");
             Button(panel, "RecordDetails").onClick.Invoke();
-            Check(Button(panel, "查看本次回放").interactable, "Record expansion exposes its own replay");
+            Check(Texts(panel).Any(t => t.text == "本次动作：鸟狗、臀桥"), "Record expansion shows training details");
+            Check(!Texts(panel).Any(t => t.text.Contains("回放")), "History hides replay even when a completed record has replay data");
             Render(panel, "history-detail");
             Button(panel, "AllPainRecords").onClick.Invoke();
             Check(Texts(panel).Count(t => t.text.Contains("左腰部")) == 5, "All pain records can be expanded");
@@ -200,7 +250,8 @@ namespace SpineRecovery.App
             Set(shell, "routineTasks", JsonUtility.FromJson(json, listType));
             Call(shell, "RenderRoutineQuestion");
             Render(panel, "questionnaire-list");
-            Button(panel, "开始 / 继续填写").onClick.Invoke();
+            Check(!Texts(panel).Any(t => t.text.Contains("草稿")), "No instructional banner on the task list");
+            Button(panel, "填写").onClick.Invoke();
             Render(panel, "questionnaire-form");
             Call(shell, "SubmitServerRoutine", 1L);
             Check(Get<Text>(shell, "routineMessage").text.Contains("必填"), "Required unanswered questions block submission");
@@ -217,6 +268,7 @@ namespace SpineRecovery.App
             Set(shell, "routineTaskIndex", 1);
             Call(shell, "RenderRoutineQuestion");
             Check(Get<Text>(shell, "routinePrimaryLabel").text == "返回问卷列表", "Completed questionnaire is read-only with a return action");
+            Check(!Texts(panel).Any(t => t.text.Contains("感谢")), "Completed form shows one completion status");
             Render(panel, "questionnaire-completed"); panel.SetActive(false);
             var symptoms = new[] { "跳痛", "刺痛", "刀割痛", "锐痛", "疼痛牵扯感", "绞痛", "热灼痛", "持续固定痛", "胀痛", "触痛", "撕裂痛", "软弱无力", "厌烦", "害怕", "受罪、惩罚感" };
             string severity = "[{\"value\":\"none\",\"label\":\"无\"},{\"value\":\"mild\",\"label\":\"轻\"},{\"value\":\"medium\",\"label\":\"中\"},{\"value\":\"severe\",\"label\":\"重\"}]";
@@ -238,6 +290,18 @@ namespace SpineRecovery.App
         private static void Render(GameObject panel, string name, int width = 390, int height = 844, bool bottom = false)
         {
             panel.SetActive(true);
+            // Batch editor rendering does not invoke play-mode OnEnable callbacks.
+            foreach (var crest in panel.GetComponentsInChildren<HospitalLogo>())
+            {
+                Call(crest, "OnEnable");
+                var school = crest.transform.Find("BeihangLogo").GetComponent<RawImage>();
+                var hospital = crest.transform.Find("HospitalLogo").GetComponent<RawImage>();
+                bool branded = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SPINE_PREVIEW_CREST"));
+                Check(school.enabled && school.texture != null, "Beihang crest renders on " + name);
+                Check(hospital.enabled == branded && (!branded || (hospital.texture != null &&
+                    hospital.rectTransform.anchoredPosition.x > school.rectTransform.sizeDelta.x)),
+                    "Optional hospital crest follows Beihang on " + name);
+            }
             var texture = new RenderTexture(width * 2, height * 2, 24);
             camera.targetTexture = texture;
             camera.aspect = (float)width / height;

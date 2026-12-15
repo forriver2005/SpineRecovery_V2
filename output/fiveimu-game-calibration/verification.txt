@@ -1,4 +1,4 @@
-Synthetic accepted 5IMU calibration; real retarget, UDP receiver and 18 game scenes. No hardware validation.
+Synthetic accepted 5IMU calibration; direct SMPL bone drive, receiver and 18 game scenes. No hardware validation.
 PASS BirdDog_RingSkinC_Recorded: model admission, no legacy gate, disconnect/reconnect, recalibration
 PASS BirdDog_RingBridge_Hold30: model admission, no legacy gate, disconnect/reconnect, recalibration
 PASS DeadBug_RingSkinC_Recorded: model admission, no legacy gate, disconnect/reconnect, recalibration
@@ -18,4 +18,4 @@ PASS BridgeWave_StandardFollow: model admission, no legacy gate, disconnect/reco
 PASS BirdDog_RingStar_Hold: model admission, no legacy gate, disconnect/reconnect, recalibration
 PASS DeadBug_RingStar_Hold: model admission, no legacy gate, disconnect/reconnect, recalibration
 PASS coach-to-game handoff: preserved accepted model pose and automatic height reference
-PASS all 18 scenes and coach handoff; checks=237475
+PASS all 18 scenes and coach handoff; checks=233110

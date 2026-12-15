@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using static SpineRecovery.App.TrainingHistoryRecord;
 
 namespace SpineRecovery.App
 {
@@ -15,24 +16,6 @@ namespace SpineRecovery.App
             public TrainingPlan plan;
             public TrainingHistoryRecord result;
             public int actionOffset;
-        }
-
-        [Serializable]
-        private sealed class ResultState
-        {
-            public bool completed;
-            public string createdAt;
-            public string endReason;
-            public StepState[] actionResults;
-        }
-
-        [Serializable]
-        private sealed class StepState
-        {
-            public long prescriptionItemId;
-            public string trainingMode;
-            public bool prescriptionModeSkipped;
-            public bool prescriptionModeCompleted;
         }
 
         private bool WasItemSkipped(int index)
@@ -92,17 +75,15 @@ namespace SpineRecovery.App
         public bool CanCalibrateBeforeNextAction => IsV2Prescription && HasNextPrescriptionItem && !HasNextStepInItem &&
             SpineFlowTrainingSession.CurrentPrescriptionGameCompleted && string.IsNullOrEmpty(CurrentResult?.endReason);
         public int CurrentPrescriptionRestSeconds => IsV2Prescription ? CurrentStep.restSeconds : 30;
-        // A bilateral round is left then right; rest only before another round.
+        // Each side's game sets are separate steps. Switching to the other coach ends the set block.
         public bool RestAfterCurrentPrescriptionStep => HasNextStepInItem &&
-            (TrainingActionCatalog.Find(CurrentStep.actionId)?.Key == "side_bridge_right" ||
-             TrainingActionCatalog.Find(CurrentStep.actionId)?.Key == "side_bridge_right_hold30");
+            CurrentStep.arTaskType == "game_training" && !NextStepIsCoach;
         public string CurrentPrescriptionDifficulty => IsV2Prescription ? CurrentStep.level : null;
         public int CurrentPrescriptionItemNumber => IsV2Prescription ? CurrentItemIndex + 1 : 0;
         public bool HasNextPrescriptionItem => IsV2Prescription && CurrentItemIndex + 1 < FeedbackActionCount;
         public bool HasNextStepInItem => IsV2Prescription && actionOffset + 1 < CurrentPlan.actions.Length &&
             CurrentPlan.actions[actionOffset + 1].prescriptionItemId == CurrentStep.prescriptionItemId;
         private bool NextStepIsCoach => HasNextStepInItem && CurrentPlan.actions[actionOffset + 1].arTaskType == "coach_training";
-        public string CoachContinueLabel => NextStepIsCoach ? "继续下一侧教练" : "进入本项游戏";
         public string GameContinueLabel => NextStepIsCoach ? "继续下一侧教练" : HasNextStepInItem ? "继续下一组" :
             HasNextPrescriptionItem ? "继续下一动作" : "填写训练问卷";
         public string CurrentPrescriptionGameScene => !IsV2Prescription ? null : CurrentStep.arTaskType == "game_training"
@@ -127,16 +108,21 @@ namespace SpineRecovery.App
             return AdvanceStep();
         }
 
+#if UNITY_EDITOR
+        // Game fixtures omit coach playback but must satisfy the same completion gate as the player.
         public string SkipRemainingPrescriptionCoaches()
         {
             string next = null;
             while (IsV2Prescription && CurrentStep.arTaskType == "coach_training")
             {
-                SpineFlowTrainingSession.SkipPrescriptionCoach();
-                next = AdvanceStep();
+                int reps = SpineFlowTrainingSession.GetPlannedTrainingVolume("coach", 1, 1).TotalRepetitions;
+                SpineFlowTrainingSession.CompleteCoachTraining(null, 0, 0, reps);
+                next = AdvancePrescriptionCoach();
+                if (next == null) return null;
             }
             return next;
         }
+#endif
 
         private string AdvanceStep()
         {
@@ -158,7 +144,21 @@ namespace SpineRecovery.App
         public TrainingHistoryRecord CurrentResult { get; private set; }
         public event Action<TrainingPlan> TrainingStarted;
         public bool HasPendingFeedback => CurrentResult != null && CurrentResult.feedbackPending;
+        public bool HasResumableFeedback(string accountId) =>
+            HasPendingFeedback && CurrentPlan?.accountId == accountId && CurrentResult.ReachedEnd;
         public bool IsPrescribedTraining => CurrentPlan != null && CurrentPlan.prescriptionOrderId > 0;
+        private bool focusLost;
+        private void OnApplicationFocus(bool focused) => focusLost = !focused;
+        internal bool CanAutoAdvance => IsPrescribedTraining && !openingSurvey && !liveBackground && !focusLost &&
+            Time.timeScale > 0 && !AudioListener.pause && !MobileCoachControls.IsPaused &&
+            AppBootstrap.Instance?.GetComponent<AppShellUi>()?.IsActionCalibrationPending != true;
+
+        private static void CloseInterruptedFeedback(TrainingHistoryRecord row)
+        {
+            if (string.IsNullOrEmpty(row.endReason)) row.endReason = "PROCESS_RESTART";
+            row.feedbackPending = false;
+            row.skipFeedbackPending = false;
+        }
 
         private void Awake()
         {
@@ -167,13 +167,12 @@ namespace SpineRecovery.App
             CurrentResult = saved.result;
             actionOffset = saved.actionOffset;
             // A restarted process cannot continue an in-memory tracking attempt.
-            if (CurrentResult != null && !CurrentResult.completed && string.IsNullOrEmpty(CurrentResult.endReason))
+            if (CurrentResult != null && !CurrentResult.ReachedEnd)
             {
-                CurrentResult.endReason = "PROCESS_RESTART";
-                CurrentResult.feedbackPending = FeedbackActionIndex >= 0;
+                CloseInterruptedFeedback(CurrentResult);
                 Persist();
             }
-            if (CurrentResult?.feedbackPending == true && FeedbackActionIndex < 0)
+            else if (CurrentResult?.feedbackPending == true && FeedbackActionIndex < 0)
             {
                 CurrentResult.feedbackPending = false;
                 Persist();
@@ -210,7 +209,7 @@ namespace SpineRecovery.App
                 targetScene = SpineFlowTrainingSession.ResolveSceneForGender(entry.Coach, plan.gender == "male");
             }
             if (!Application.CanStreamedLevelBeLoaded(targetScene)) return false;
-            if (HasPendingFeedback && CurrentPlan.accountId == plan.accountId) return false;
+            if (HasResumableFeedback(plan.accountId)) return false;
             // Clone once so later UI/config edits cannot change the active prescription.
             plan = JsonUtility.FromJson<TrainingPlan>(JsonUtility.ToJson(plan));
             if (string.IsNullOrWhiteSpace(plan.patientId)) plan.patientId = plan.accountId;
@@ -234,7 +233,7 @@ namespace SpineRecovery.App
 
         private bool StartV2Training(TrainingPlan plan)
         {
-            if (HasPendingFeedback && CurrentPlan.accountId == plan.accountId) return false;
+            if (HasResumableFeedback(plan.accountId)) return false;
             plan = JsonUtility.FromJson<TrainingPlan>(JsonUtility.ToJson(plan));
             if (!PreparePrescriptionPlan(plan)) return false;
             if (Array.Exists(plan.actions, action => !Application.CanStreamedLevelBeLoaded(action.sceneName))) return false;
@@ -256,18 +255,8 @@ namespace SpineRecovery.App
 
         public static bool PreparePrescriptionPlan(TrainingPlan plan)
         {
-            if (!PrescriptionSequence.IsValid(plan)) return false;
-            // Android's stable wire format groups each side. Execute both coaches first,
-            // then alternate one left/right set without changing item identity or surveys.
-            plan.actions = plan.actions.GroupBy(a => a.prescriptionItemId).SelectMany(group =>
-            {
-                var steps = group.ToArray();
-                if (steps.Length <= 2) return steps;
-                var coaches = steps.Where(a => a.arTaskType == "coach_training").ToArray();
-                var games = steps.Where(a => a.arTaskType == "game_training").OrderBy(a => a.actionId.Contains("right") ? 1 : 0).ToArray();
-                int sets = games.Length / 2;
-                return coaches.Concat(Enumerable.Range(0, sets).SelectMany(i => new[] { games[i], games[sets + i] })).ToArray();
-            }).ToArray();
+            if (!PrescriptionSequence.TryGetOrderedSteps(plan, out var steps)) return false;
+            plan.actions = steps;
             plan.feedbackGroupedByPrescriptionItem = true;
             foreach (var action in plan.actions)
                 if (action.arTaskType == "coach_training")
@@ -418,19 +407,28 @@ namespace SpineRecovery.App
         {
             UserSession user = AppBootstrap.Instance.State.Session;
             if (user == null) return;
+            // Keep the current in-session skip prompt. Older interrupted sessions
+            // can retain answers, but must never reopen an unanswered survey.
+            bool changed = false;
+            foreach (var row in user.trainingHistory ?? Array.Empty<TrainingHistoryRecord>())
+            {
+                if (row == null || row.ReachedEnd || (!row.feedbackPending && !row.skipFeedbackPending) ||
+                    (CurrentPlan?.accountId == user.accountId && row.sessionId == CurrentPlan.sessionId)) continue;
+                CloseInterruptedFeedback(row);
+                changed = true;
+            }
+            if (changed) AppBootstrap.Instance.Users.Save(user);
             if (CurrentPlan == null || CurrentPlan.accountId != user.accountId)
             {
                 CurrentPlan = null;
                 CurrentResult = null;
                 foreach (var row in user.trainingHistory ?? Array.Empty<TrainingHistoryRecord>())
                 {
-                    if (!row.feedbackPending || string.IsNullOrEmpty(row.planJson)) continue;
+                    if (row == null || !row.feedbackPending || !row.ReachedEnd || string.IsNullOrEmpty(row.planJson)) continue;
                     CurrentResult = row;
                     CurrentPlan = JsonUtility.FromJson<TrainingPlan>(row.planJson);
                     actionOffset = LegacyBilateralPairs ? row.feedbackActionIndex * 2 : IsV2Prescription ? Array.FindIndex(CurrentPlan.actions,
                         a => a.prescriptionItemId == PrescriptionItems[row.feedbackActionIndex].prescriptionItemId) : 0;
-                    // A history-restored questionnaire has no live runtime to resume.
-                    if (!row.completed && string.IsNullOrEmpty(row.endReason)) row.endReason = "PROCESS_RESTART";
                     row.feedbackPending = FeedbackActionIndex >= 0;
                 }
             }
@@ -484,7 +482,14 @@ namespace SpineRecovery.App
         public void DeferFeedback()
         {
             if (IsSkipFeedback) PrepareExit(true);
-            // Results remain durable; the next login can resume this questionnaire.
+            if (CurrentResult == null) return;
+            if (!CurrentResult.ReachedEnd)
+            {
+                CloseInterruptedFeedback(CurrentResult);
+                SaveToUser();
+                ClearCurrentPlan();
+                return;
+            }
             Persist();
             SaveToUser();
             openingSurvey = false;

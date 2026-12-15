@@ -18,6 +18,8 @@ namespace BridgeWave
                 plans[i]=new FinalTrainingScore.Plan(c.Duration,c.holdSeconds,c.liftSeconds,c.lowerSeconds,w);finalReturns[i]=new FinalScoreWindow(w);
             }
             FinalScore.Reset(FinalTrainingScore.Mode.Repetition,plans);
+            FinalScore.ExpectHits(Session.ExpectedHits);
+            Session.HitJudged+=FinalScore.RecordHit;
         }
         void ObserveFinalScore(double before,double now,float frameSeconds)
         {

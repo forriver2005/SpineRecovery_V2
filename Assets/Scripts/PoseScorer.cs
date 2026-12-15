@@ -583,6 +583,7 @@ public partial class PoseScorer : MonoBehaviour
     private PoseGuidanceRegionLatch guidanceRegionLatch;
     private CoarseActionReadinessLatch coarseActionReadinessLatch;
     private VmcPoseDataFreshnessMonitor vmcFreshnessMonitor;
+    private int lastFreshnessFrame = -1;
     private bool guidanceInputIsFresh = true;
     public bool HasFreshGuidanceInput => guidanceInputIsFresh;
     private bool guidanceInputWasFresh;
@@ -870,7 +871,6 @@ public partial class PoseScorer : MonoBehaviour
 
     private void UpdateContinuousObservation()
     {
-        UpdateGuidanceVmcFreshness(Time.unscaledDeltaTime);
         UpdateStabilityGuidance();
         // Playback no longer waits for a scored checkpoint. Keep the preparation
         // reference as passive observation so lumbar progress can still be measured.
@@ -1214,9 +1214,9 @@ public partial class PoseScorer : MonoBehaviour
                 minimumSupportDrop;
         bool bothKneesSupport =
             Vector3.Dot(pose.leftKnee - pose.leftUpperLeg, floorward) >=
-                minimumSupportDrop &&
+                minimumSupportDrop * 0.5f &&
             Vector3.Dot(pose.rightKnee - pose.rightUpperLeg, floorward) >=
-                minimumSupportDrop;
+                minimumSupportDrop * 0.5f;
 
         return torsoIsHorizontal && bothHandsSupport && bothKneesSupport;
     }
@@ -1588,7 +1588,7 @@ public partial class PoseScorer : MonoBehaviour
         {
             hapticSetIndex = currentSegmentInfo.setIndex;
             hapticRepeatIndex = currentSegmentInfo.repeatIndex;
-            hapticFeedback.ResetGuidancePulse();
+            hapticFeedback.ResetGuidancePulse(retryWaistOnFailure: lumbarTeachingProfile?.UsesTrunkFlexion == true);
         }
         BuildHapticLocationOverrides();
         bool guidancePhaseEnabled = continuousObservationActive;
@@ -2835,6 +2835,10 @@ public partial class PoseScorer : MonoBehaviour
         bool receiverAvailable = guidanceVmcReceiver.isActiveAndEnabled &&
             guidanceVmcReceiver.GetAvailable() > 0 &&
             !HasHardPoseConstraint();
+        // Scoring and guidance can sample the same frame. Recheck new packets,
+        // but charge elapsed time only once.
+        if (lastFreshnessFrame == Time.frameCount) deltaTime = 0f;
+        lastFreshnessFrame = Time.frameCount;
         bool isFresh = vmcFreshnessMonitor.Update(
             receiverAvailable,
             guidanceVmcReceiver.GetRemoteTime(),

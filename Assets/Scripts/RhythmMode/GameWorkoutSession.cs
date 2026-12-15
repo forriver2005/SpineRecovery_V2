@@ -154,8 +154,8 @@ public sealed class GameWorkoutSession : MonoBehaviour
                 RestSecondsRemaining = remaining;
                 Status = $"组间休息 · {remaining} 秒";
                 Changed?.Invoke();
-                double secondEnds = Time.realtimeSinceStartupAsDouble + 1;
-                while (!skipRestRequested && Time.realtimeSinceStartupAsDouble < secondEnds) yield return null;
+                double secondEnds = Time.timeAsDouble + 1;
+                while (!skipRestRequested && Time.timeAsDouble < secondEnds) yield return null;
             }
             RestSecondsRemaining = 0;
             Changed?.Invoke();
@@ -165,7 +165,7 @@ public sealed class GameWorkoutSession : MonoBehaviour
             // Keep the initial preparation delay before the first set.
             Status = "准备下一组动作";
             Changed?.Invoke();
-            yield return new WaitForSecondsRealtime(restSecondsBeforeNextSet);
+            yield return new WaitForSeconds(restSecondsBeforeNextSet);
         }
         string target = SceneFor(plan.actions[ActionIndex].action);
         if (SceneManager.GetActiveScene().name != target)

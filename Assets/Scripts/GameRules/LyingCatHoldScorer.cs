@@ -4,8 +4,8 @@ using UnityEngine;
 // Muscle-space spine flexion is independent of camera yaw and body translation.
 public struct LyingCatPose
 {
-    public float SpineBend, ChestBend, KneeAngle, NeckAngle, ShoulderTilt, ArmAngle, Twist, SideBend;
-    public float LeftKneeAngle, RightKneeAngle, LeftElbowAngle, RightElbowAngle;
+    public float SpineBend, ChestBend, KneeAngle, NeckAngle, ShoulderTilt, Twist, SideBend;
+    public float LeftKneeAngle, RightKneeAngle;
     public bool Supported;
     public static bool TryCapture(Animator avatar, out LyingCatPose pose)
     {
@@ -14,19 +14,18 @@ public struct LyingCatPose
         var reader = avatar.GetComponent<LyingCatPoseReader>();
         if (reader == null) reader = avatar.gameObject.AddComponent<LyingCatPoseReader>();
         if (!reader.Read(avatar, out HumanPose human)) return false;
-        pose.SpineBend = human.muscles[System.Array.IndexOf(HumanTrait.MuscleName, "Spine Front-Back")];
-        pose.ChestBend = human.muscles[System.Array.IndexOf(HumanTrait.MuscleName, "Chest Front-Back")];
+        pose.SpineBend = human.muscles[TorsoProgress.Spine];
+        pose.ChestBend = human.muscles[TorsoProgress.Chest];
         pose.Twist = human.muscles[System.Array.IndexOf(HumanTrait.MuscleName, "Spine Twist Left-Right")];
         pose.SideBend = human.muscles[System.Array.IndexOf(HumanTrait.MuscleName, "Spine Left-Right")];
         Transform hips = avatar.GetBoneTransform(HumanBodyBones.Hips);
         Transform head = avatar.GetBoneTransform(HumanBodyBones.Head);
         Transform ls = avatar.GetBoneTransform(HumanBodyBones.LeftUpperArm), rs = avatar.GetBoneTransform(HumanBodyBones.RightUpperArm);
-        Transform le = avatar.GetBoneTransform(HumanBodyBones.LeftLowerArm), re = avatar.GetBoneTransform(HumanBodyBones.RightLowerArm);
         Transform lh = avatar.GetBoneTransform(HumanBodyBones.LeftHand), rh = avatar.GetBoneTransform(HumanBodyBones.RightHand);
         Transform lt = avatar.GetBoneTransform(HumanBodyBones.LeftUpperLeg), rt = avatar.GetBoneTransform(HumanBodyBones.RightUpperLeg);
         Transform lk = avatar.GetBoneTransform(HumanBodyBones.LeftLowerLeg), rk = avatar.GetBoneTransform(HumanBodyBones.RightLowerLeg);
         Transform lf = avatar.GetBoneTransform(HumanBodyBones.LeftFoot), rf = avatar.GetBoneTransform(HumanBodyBones.RightFoot);
-        if (hips == null || head == null || ls == null || rs == null || le == null || re == null || lh == null || rh == null || lt == null || rt == null || lk == null || rk == null || lf == null || rf == null) return false;
+        if (hips == null || head == null || ls == null || rs == null || lh == null || rh == null || lt == null || rt == null || lk == null || rk == null || lf == null || rf == null) return false;
         Vector3 shoulders = (ls.position + rs.position) * 0.5f;
         Vector3 up = avatar.transform.parent != null ? avatar.transform.parent.up : Vector3.up;
         float torso = Vector3.Distance(hips.position, shoulders);
@@ -34,16 +33,13 @@ public struct LyingCatPose
         pose.NeckAngle = Vector3.Angle(head.position - shoulders, shoulders - hips.position);
         pose.LeftKneeAngle = Vector3.Angle(lt.position-lk.position, lf.position-lk.position);
         pose.RightKneeAngle = Vector3.Angle(rt.position-rk.position, rf.position-rk.position);
-        pose.LeftElbowAngle = Vector3.Angle(ls.position-le.position, lh.position-le.position);
-        pose.RightElbowAngle = Vector3.Angle(rs.position-re.position, rh.position-re.position);
         pose.KneeAngle = 0.5f * (pose.LeftKneeAngle + pose.RightKneeAngle);
-        pose.ArmAngle = 0.5f * (pose.LeftElbowAngle + pose.RightElbowAngle);
         pose.ShoulderTilt = Mathf.Abs(Vector3.Dot(ls.position-rs.position, up)) / torso;
-        pose.Supported = Mathf.Abs(Vector3.Dot((shoulders-hips.position).normalized, up)) < 0.85f &&
-            Vector3.Dot(ls.position-lh.position, up) > 0.12f*torso &&
-            Vector3.Dot(rs.position-rh.position, up) > 0.12f*torso &&
-            Vector3.Dot(hips.position-lk.position, up) > 0.10f*torso &&
-            Vector3.Dot(hips.position-rk.position, up) > 0.10f*torso;
+        pose.Supported = Mathf.Abs(Vector3.Dot((shoulders-hips.position).normalized, up)) < 0.96f &&
+            Vector3.Dot(ls.position-lh.position, up) > 0.035f*torso &&
+            Vector3.Dot(rs.position-rh.position, up) > 0.035f*torso &&
+            Vector3.Dot(hips.position-lk.position, up) > 0.025f*torso &&
+            Vector3.Dot(hips.position-rk.position, up) > 0.025f*torso;
         return true;
     }
 }
@@ -84,8 +80,6 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     private float exitProgress;
     private float restProgress;
     private float restBaselineProgress;
-    private float minimumQuality;
-    private float minimumPartQuality;
     private float tolerance;
     private float targetHoldSeconds;
     private float maximumStableSpeed;
@@ -101,9 +95,10 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     public float CurrentChestBendQuality { get; private set; }
     public float CurrentSymmetryQuality { get; private set; }
     public float CurrentNeckQuality { get; private set; }
-    public float CurrentLegQuality { get; private set; }
-    public float CurrentKneeQuality { get; private set; }
-    public float CurrentArmQuality { get; private set; }
+    public float PostureQuality => .65f * CurrentCurlQuality + .10f * CurrentChestBendQuality +
+        .15f * CurrentSymmetryQuality + .10f * CurrentNeckQuality;
+    private LyingCatPose baseline;
+    private bool hasBaseline;
     public float StabilityQuality { get; private set; }
     public float LastRoundScore { get; private set; }
     public bool HasCompletedRound { get; private set; }
@@ -125,7 +120,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         user = trackedUser;
         restReference = restPose;
         holdReference = holdPose;
-        calibrated = Mathf.Abs(holdPose.SpineBend - restPose.SpineBend) > 0.15f;
+        calibrated = Mathf.Abs(holdPose.SpineBend - restPose.SpineBend) > 0.04f;
         tracker = FindTracker();
         constraint = user != null ? user.GetComponent<LyingCatAnatomicalConstraint>() : null;
         ApplyDifficultyProfile(DifficultyMode);
@@ -135,15 +130,21 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     {
         if (!calibrated || user == null || !user.isHuman) return false;
         active = true;
+        hasBaseline = false;
+        TrackingAvailable = SupportAvailable = false;
+        ResetForNextRepetition();
+        SessionStarted?.Invoke(int.MaxValue);
+        return true;
+    }
+
+    public void ResetForNextRepetition()
+    {
         preparationSeen = false;
         progressInitialized = false;
-        TrackingAvailable = SupportAvailable = false;
         missingSeconds = 0f;
         HasCompletedRound = false;
         LastRoundScore = 0f;
         ResetRound();
-        SessionStarted?.Invoke(int.MaxValue);
-        return true;
     }
 
     public void CancelSession()
@@ -159,8 +160,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     {
         if (!calibrated || worldUp.sqrMagnitude < 0.0001f ||
             !LyingCatPose.TryCapture(avatar, out LyingCatPose pose)) return false;
-        return pose.Supported && GetProgress(pose) <= restProgress + 0.08f &&
-            Mathf.Abs(pose.KneeAngle - restReference.KneeAngle) <= 35f;
+        return hasBaseline && pose.Supported && GetProgress(pose) <= restProgress;
     }
 
     public void SetDifficultyMode(HipThrustDifficultyMode mode)
@@ -176,19 +176,16 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         switch (mode)
         {
             case HipThrustDifficultyMode.Easy:
-                startProgress = 0.03f; enterProgress = 0.40f; exitProgress = 0.28f; restProgress = 0.30f;
-                minimumQuality = 42f; tolerance = 1.55f; targetHoldSeconds = 0.6f; maximumStableSpeed = 0.25f;
-                minimumPartQuality = 35f;
+                startProgress = 0.010f; enterProgress = 0.040f; exitProgress = 0.020f; restProgress = 0.030f;
+                tolerance = 3.50f; targetHoldSeconds = 0.15f; maximumStableSpeed = 1.00f;
                 break;
             case HipThrustDifficultyMode.Hard:
-                startProgress = 0.05f; enterProgress = 0.72f; exitProgress = 0.56f; restProgress = 0.38f;
-                minimumQuality = 72f; tolerance = 0.88f; targetHoldSeconds = 1.5f; maximumStableSpeed = 0.15f;
-                minimumPartQuality = 55f;
+                startProgress = 0.018f; enterProgress = 0.090f; exitProgress = 0.050f; restProgress = 0.070f;
+                tolerance = 2.30f; targetHoldSeconds = 0.30f; maximumStableSpeed = 0.65f;
                 break;
             default:
-                startProgress = 0.04f; enterProgress = 0.56f; exitProgress = 0.40f; restProgress = 0.34f;
-                minimumQuality = 58f; tolerance = 1.18f; targetHoldSeconds = 1.0f; maximumStableSpeed = 0.20f;
-                minimumPartQuality = 45f;
+                startProgress = 0.012f; enterProgress = 0.060f; exitProgress = 0.030f; restProgress = 0.045f;
+                tolerance = 2.90f; targetHoldSeconds = 0.20f; maximumStableSpeed = 0.80f;
                 break;
         }
     }
@@ -219,8 +216,10 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         if (!pose.Supported) { LoseTracking(dt); TrackingAvailable = true; return; }
         TrackingAvailable = true;
         missingSeconds = 0f;
+        if (!hasBaseline) { baseline = pose; hasBaseline = true; }
         RawProgress = GetProgress(pose);
-        CurrentProgress = progressInitialized
+        // A brief return between beats must not inherit the preceding peak.
+        CurrentProgress = progressInitialized && preparationSeen
             ? Mathf.Lerp(CurrentProgress, RawProgress, 1f - Mathf.Exp(-14f * dt)) : RawProgress;
         progressInitialized = true;
         float signedSpeed = hasPreviousProgress ? (CurrentProgress - previousProgress) / dt : 0f;
@@ -230,33 +229,26 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         previousProgress = CurrentProgress;
         hasPreviousProgress = true;
 
-        CurrentCurlQuality = Score(Mathf.Abs(pose.SpineBend - holdReference.SpineBend), 0.08f * tolerance, 0.55f * tolerance);
-        CurrentChestBendQuality = Score(Mathf.Abs(pose.ChestBend - holdReference.ChestBend), 0.08f * tolerance, 0.50f * tolerance);
+        CurrentCurlQuality = 100f * CurrentProgress;
+        CurrentChestBendQuality = Score(Mathf.Abs((pose.ChestBend - baseline.ChestBend) -
+            (holdReference.ChestBend - restReference.ChestBend)), .08f * tolerance, .50f * tolerance);
         CurrentSymmetryQuality = 0.5f * Score(Mathf.Abs(pose.ShoulderTilt - holdReference.ShoulderTilt), 0.025f * tolerance, 0.16f * tolerance) +
             0.25f * Score(Mathf.Abs(pose.Twist - holdReference.Twist), 0.08f * tolerance, 0.45f * tolerance) +
             0.25f * Score(Mathf.Abs(pose.SideBend - holdReference.SideBend), 0.08f * tolerance, 0.45f * tolerance);
         CurrentNeckQuality = Score(Mathf.Abs(pose.NeckAngle - holdReference.NeckAngle), 6f * tolerance, 32f * tolerance);
-        CurrentKneeQuality = Mathf.Min(
-            Score(Mathf.Abs(pose.LeftKneeAngle - holdReference.LeftKneeAngle), 6f * tolerance, 35f * tolerance),
-            Score(Mathf.Abs(pose.RightKneeAngle - holdReference.RightKneeAngle), 6f * tolerance, 35f * tolerance));
-        CurrentArmQuality = Mathf.Min(
-            Score(Mathf.Abs(pose.LeftElbowAngle - holdReference.LeftElbowAngle), 8f * tolerance, 42f * tolerance),
-            Score(Mathf.Abs(pose.RightElbowAngle - holdReference.RightElbowAngle), 8f * tolerance, 42f * tolerance));
-        CurrentLegQuality = 0.65f * CurrentKneeQuality + 0.35f * CurrentArmQuality;
         StabilityQuality = Score(progressSpeed, maximumStableSpeed * 0.35f, maximumStableSpeed * 1.8f);
-        float posture = 0.45f * CurrentCurlQuality + 0.15f * CurrentChestBendQuality +
-            0.15f * CurrentSymmetryQuality + 0.10f * CurrentNeckQuality + 0.15f * CurrentLegQuality;
+        float posture = PostureQuality;
 
         if (!preparationSeen)
         {
-            preparationSeen = Confirm(HipThrustPhase.WaitingForRaise, CurrentProgress <= restProgress, dt, 0.10f);
+            preparationSeen = Confirm(HipThrustPhase.WaitingForRaise, CurrentProgress <= restProgress, dt, 0.025f);
             if (preparationSeen) restBaselineProgress = CurrentProgress;
             CurrentLiveComparisonScore = 0f;
             LiveScoreChanged?.Invoke(0f);
             return;
         }
         UpdatePhase(posture, dt);
-        if (Phase == HipThrustPhase.Holding && !roundSettled && validSamples > 0 && FormAcceptable(posture))
+        if (Phase == HipThrustPhase.Holding && !roundSettled && validSamples > 0 && CurrentProgress >= enterProgress)
         {
             float durationScore = 100f * Mathf.Clamp01(validHoldSeconds / targetHoldSeconds);
             CurrentLiveComparisonScore = 0.75f * posture + 0.20f * durationScore + 0.05f * StabilityQuality;
@@ -274,16 +266,16 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                 // Depart from the observed A baseline, including a partial A.
                 // A stationary pose in the expanded rest zone never auto-starts.
                 restBaselineProgress = Mathf.Min(restBaselineProgress, CurrentProgress);
-                float minimumDeparture = DifficultyMode == HipThrustDifficultyMode.Easy ? 0.10f :
-                    DifficultyMode == HipThrustDifficultyMode.Hard ? 0.14f : 0.12f;
+                float minimumDeparture = DifficultyMode == HipThrustDifficultyMode.Easy ? 0.030f :
+                    DifficultyMode == HipThrustDifficultyMode.Hard ? 0.050f : 0.040f;
                 float departureProgress = Mathf.Max(minimumDeparture, restBaselineProgress + startProgress);
-                if (Confirm(HipThrustPhase.Raising, CurrentProgress >= departureProgress && signedProgressSpeed > 0.015f, dt, 0.06f))
+                if (Confirm(HipThrustPhase.Raising, CurrentProgress >= departureProgress, dt, 0.02f))
                     ChangePhase(HipThrustPhase.Raising);
                 break;
             case HipThrustPhase.Raising:
                 if (CurrentProgress >= enterProgress)
                 {
-                    if (Confirm(HipThrustPhase.Holding, true, dt, 0.08f))
+                    if (Confirm(HipThrustPhase.Holding, true, dt, 0.035f))
                         ChangePhase(HipThrustPhase.Holding);
                 }
                 // A return trend can re-enter the wider A zone; continued
@@ -291,14 +283,11 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                 else if (Confirm(HipThrustPhase.WaitingForRaise,
                     CurrentProgress <= restProgress && (signedProgressSpeed < -0.015f ||
                     (phaseSeconds > 0.35f && Mathf.Abs(signedProgressSpeed) < 0.02f && progressSpeed < 0.04f)),
-                    dt, 0.10f)) ResetRound();
+                    dt, 0.025f)) ResetRound();
                 break;
             case HipThrustPhase.Holding:
                 peakProgress = Mathf.Max(peakProgress, CurrentProgress);
-                // A high torso average cannot compensate for a severely
-                // malformed neck or leg. Keep amplitude states permissive,
-                // but only count time when all key body parts are acceptable.
-                if (!roundSettled && FormAcceptable(posture))
+                if (!roundSettled && CurrentProgress >= enterProgress)
                 {
                     validHoldSeconds += dt;
                     postureTotal += posture;
@@ -307,9 +296,9 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                 }
                 // Notice an intentional return near B, without waiting until
                 // the user has crossed most of the full A/B span.
-                bool returning = signedProgressSpeed < -0.04f && peakProgress - CurrentProgress >= 0.06f;
-                if (Confirm(HipThrustPhase.Lowering, phaseSeconds >= 0.12f &&
-                    (CurrentProgress <= exitProgress || returning), dt, 0.10f))
+                bool returning = signedProgressSpeed < -0.012f && peakProgress - CurrentProgress >= Mathf.Max(.020f, peakProgress * .25f);
+                if (Confirm(HipThrustPhase.Lowering, phaseSeconds >= 0.035f &&
+                    (CurrentProgress <= exitProgress || returning), dt, 0.025f))
                 {
                     CompleteRound();
                     ChangePhase(HipThrustPhase.Lowering);
@@ -317,17 +306,17 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                 break;
             case HipThrustPhase.Lowering:
                 troughProgress = Mathf.Min(troughProgress, CurrentProgress);
-                if (phaseSeconds >= 0.12f && CurrentProgress <= restProgress)
+                if (phaseSeconds >= 0.035f && CurrentProgress <= restProgress)
                 {
-                    if (Confirm(HipThrustPhase.WaitingForRaise, true, dt, 0.10f))
+                    if (Confirm(HipThrustPhase.WaitingForRaise, true, dt, 0.025f))
                     {
                         CommitRound();
                         ResetRound();
                     }
                 }
                 else if (Confirm(HipThrustPhase.Raising,
-                    CurrentProgress >= enterProgress && CurrentProgress >= troughProgress + 0.05f &&
-                    signedProgressSpeed > 0.04f, dt, 0.10f)) ChangePhase(HipThrustPhase.Raising);
+                    CurrentProgress >= enterProgress && CurrentProgress >= troughProgress + 0.029f &&
+                    signedProgressSpeed > 0.010f, dt, 0.025f)) ChangePhase(HipThrustPhase.Raising);
                 break;
         }
     }
@@ -355,12 +344,6 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         hasPendingRound = false;
         RoundCompleted?.Invoke(LastRoundScore);
     }
-
-    private bool FormAcceptable(float posture) => posture >= minimumQuality &&
-        CurrentCurlQuality >= minimumPartQuality && CurrentChestBendQuality >= minimumPartQuality &&
-        CurrentSymmetryQuality >= minimumPartQuality && CurrentNeckQuality >= minimumPartQuality &&
-        CurrentKneeQuality >= minimumPartQuality && CurrentArmQuality >= minimumPartQuality && CurrentLegQuality >= minimumPartQuality &&
-        progressSpeed <= maximumStableSpeed;
 
     private void LoseTracking(float dt)
     {
@@ -431,7 +414,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     }
 
     private float GetProgress(LyingCatPose pose) => Mathf.Clamp01(
-        ReferenceProgress(pose.SpineBend, restReference.SpineBend, holdReference.SpineBend));
+        ReferenceProgress(pose.SpineBend - baseline.SpineBend, 0f, holdReference.SpineBend - restReference.SpineBend));
 
     private static float Score(float error, float perfect, float zero) =>
         100f * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(perfect, zero, error)));

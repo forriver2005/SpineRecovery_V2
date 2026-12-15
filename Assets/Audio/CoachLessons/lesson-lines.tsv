@@ -108,6 +108,7 @@ calibration_guide,sidebridge_right,跟我向右侧卧。右肘放在右肩下，
 calibration_guide,crunch,跟我仰卧屈膝，双脚踩地，肩胛贴垫。双手放在头后，肘尖朝两侧。
 calibration_guide,lyingcat,跟我双手双膝撑地，手在肩下，膝在髋下。背部自然平直，先不拱背。
 calibration_guide,ready,准备好了，开始跟练。
+calibration_guide,resume,动作校准完成，继续训练。
 calibration_guide,retry,对照教练调整一下姿势，我们再来一次。
 calibration_guide,connection,没有收到稳定的姿态，请检查传感器连接。
 calibration_guide,prepare,摆好以后，稳住就好。

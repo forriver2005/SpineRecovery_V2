@@ -10,24 +10,11 @@ public class DeadBugStartMenuController : MonoBehaviour
 {
     public const float PracticeControlTopY = 350f;
     public const float PracticeControlVerticalSpacing = 175f;
-    private static bool showPracticeControlsOnNextLoad;
-    private static bool showPracticeStartOnNextLoad;
-
-    public static void ShowPracticeStartOnNextLoad()
-    {
-        showPracticeControlsOnNextLoad = false;
-        showPracticeStartOnNextLoad = true;
-    }
-
-    public static void ShowPracticeControlsOnNextLoad()
-    {
-        showPracticeStartOnNextLoad = false;
-        showPracticeControlsOnNextLoad = true;
-    }
     public event Action TrainingStarted;
     public Func<bool> TrainingStartAllowed { get; set; }
     public Func<string> TrainingStartBlockedReason { get; set; }
     public Func<bool> ExternalTrainingStart { get; set; }
+    internal bool UsesCustomStartMenu { private get; set; }
     public bool IsFlowTestCalibrationBypassed => poseScorer != null && poseScorer.IsFlowTestCalibrationBypassed;
     public string SelectedDifficultyKey => selectedDifficulty == Difficulty.Simple ? "simple" : selectedDifficulty == Difficulty.Hard ? "hard" : "standard";
     public Button TrainingStartButton => startButton;
@@ -113,27 +100,38 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void Awake()
     {
+        ResolvePracticeCoachController();
+        ResolvePracticeSessionController();
+        if (UsesCustomStartMenu)
+            SetPracticeActionMenuCanvasVisible(false);
+        else
+            ConfigurePracticeActionMenu();
+        if (!UsesCustomStartMenu && practiceCoachController != null)
+        {
+            practiceCoachController.OnAllComplete += ShowEndMenu;
+        }
+
+        // Current lessons start automatically. The host is the active PracticeSession,
+        // so it must never be used as a menu root or hidden during playback.
+        if (PracticeSessionController.IsCurrentCoachScene(gameObject.scene.name))
+        {
+            SetPracticeActionMenuCanvasVisible(false);
+            SelectDifficulty(defaultDifficulty);
+            return;
+        }
+
         if (menuRoot == null)
         {
             menuRoot = gameObject;
         }
 
-        ResolvePracticeCoachController();
-        ResolvePracticeSessionController();
-        ConfigurePracticeActionMenu();
         ResolveTimesText();
         ResolveGamingCanvasRoot();
         ResolveEndMenuRoot();
         SpineFlowTrainingSession.PracticeStartConfirmationReset +=
             HandlePracticeStartConfirmationReset;
         SpineFlowTrainingSession.MobileSessionAccepted += RefreshTrainingVolumeText;
-        bool returningFromActionLibrary = IsPracticeCoachMode &&
-            showPracticeControlsOnNextLoad;
-        if (returningFromActionLibrary) showPracticeControlsOnNextLoad = false;
-        InitializePresentation(
-            showPracticeStartOnNextLoad || (!returningFromActionLibrary &&
-            SpineFlowTrainingSession.ShouldShowPracticeStartConfirmation));
-        showPracticeStartOnNextLoad = false;
+        InitializePresentation(SpineFlowTrainingSession.ShouldShowPracticeStartConfirmation);
 
         if (endMenuRoot != null)
         {
@@ -165,16 +163,9 @@ public class DeadBugStartMenuController : MonoBehaviour
             coachActionController = FindObjectOfType<CoachActionController>();
         }
 
-        if (coachActionController != null)
+        if (!UsesCustomStartMenu && coachActionController != null)
         {
             coachActionController.ActionCompleted += ShowEndMenu;
-        }
-
-        ResolvePracticeCoachController();
-
-        if (practiceCoachController != null)
-        {
-            practiceCoachController.OnAllComplete += ShowEndMenu;
         }
 
         if (sideFeedback == null)
@@ -210,17 +201,21 @@ public class DeadBugStartMenuController : MonoBehaviour
         }
 
         ResolveDifficultyButtons();
-        RegisterDifficultyButton(simpleDifficultyButton, Difficulty.Simple);
-        RegisterDifficultyButton(standardDifficultyButton, Difficulty.Standard);
-        RegisterDifficultyButton(hardDifficultyButton, Difficulty.Hard);
-        SelectDifficulty(defaultDifficulty);
-        if (SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true)
+        // Some games reuse a coach scene. Only a free coach lesson owns a difficulty picker.
+        if (IsPracticeCoachMode && !CoachModeNavigation.TryGetCoachSceneForGame(gameObject.scene.name, out _) &&
+            SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription != true)
         {
-            // Preserve the normal free-training menu; prescriptions are configured by the doctor.
+            RegisterDifficultyButton(simpleDifficultyButton, Difficulty.Simple);
+            RegisterDifficultyButton(standardDifficultyButton, Difficulty.Standard);
+            RegisterDifficultyButton(hardDifficultyButton, Difficulty.Hard);
+        }
+        else
+        {
             if (simpleDifficultyButton != null) simpleDifficultyButton.gameObject.SetActive(false);
             if (standardDifficultyButton != null) standardDifficultyButton.gameObject.SetActive(false);
             if (hardDifficultyButton != null) hardDifficultyButton.gameObject.SetActive(false);
         }
+        SelectDifficulty(defaultDifficulty);
     }
 
     private void ConfigurePracticeStartPresentation()
@@ -256,10 +251,6 @@ public class DeadBugStartMenuController : MonoBehaviour
                 label.raycastTarget = false;
             }
         }
-        Transform parent = menuRoot != null && menuRoot.activeSelf
-            ? menuRoot.transform : practiceActionMenu != null ? practiceActionMenu.transform : null;
-        if (parent != null && practiceSessionController != null)
-            practiceSessionController.ShowOrientationSelectionForStart(parent);
     }
 
     private void ResolveGamingCanvasRoot()
@@ -354,7 +345,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
         foreach (Transform child in practiceActionMenu.transform)
         {
-            if (child.name == "Pause" || child.name == "Back")
+            if (child.name == "Pause" || child.name == "Back" || child.name == "PlayBack")
             {
                 child.gameObject.SetActive(false);
                 continue;
@@ -374,14 +365,11 @@ public class DeadBugStartMenuController : MonoBehaviour
                     }
                     columnIndex = 1;
                     break;
-                case "PlayBack":
+                case "Home":
                     columnIndex = 2;
                     break;
-                case "Home":
-                    columnIndex = 3;
-                    break;
                 case "ActionLibrary":
-                    columnIndex = 4;
+                    columnIndex = 3;
                     break;
                 default:
                     continue;
@@ -454,8 +442,7 @@ public class DeadBugStartMenuController : MonoBehaviour
         }
     }
 
-    // StartMenuCanvas is inactive during practice. The persistent practice
-    // controller must drive this gate; this component cannot rely on Update.
+    // The practice controller drives completion on the lesson clock.
     public void UpdatePracticeCompletionGate(float deltaTime)
     {
         // The final score popup and a spoken completion cue can finish in
@@ -510,6 +497,12 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void InitializePresentation(bool shouldShowPracticeStartConfirmation)
     {
+        if (UsesCustomStartMenu)
+        {
+            menuRoot.SetActive(false);
+            return;
+        }
+
         if (!IsPracticeCoachMode || shouldShowPracticeStartConfirmation)
         {
             ShowMenu();
@@ -643,12 +636,9 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public void ShowMenu()
     {
+        if (menuRoot == null || UsesCustomStartMenu) return;
         RefreshTrainingVolumeText();
-
-        if (menuRoot != null)
-        {
-            menuRoot.SetActive(true);
-        }
+        menuRoot.SetActive(true);
 
         HideWorldContentForMenu();
         if (IsPracticeCoachMode)
@@ -764,8 +754,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
         // Keep legacy scenes usable before their explicit gaze-canvas reference
         // is serialized.
-        return candidate.name == "GazedotCanvas" ||
-            candidate.name == "CoachOrientationSelection";
+        return candidate.name == "GazedotCanvas";
     }
 
     private void RestoreSceneVisualsHiddenByMenu()
@@ -883,6 +872,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void ShowPracticeSelectionControlsOnly()
     {
+        if (UsesCustomStartMenu) return;
         practiceCompletionChoicesVisible = false;
         RestorePracticeActionMenuChoices();
         if (menuRoot != null)
@@ -912,6 +902,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public void BeginPracticePlaybackPresentation()
     {
+        if (UsesCustomStartMenu) return;
         practiceCompletionChoicesVisible = false;
         if (menuRoot != null)
         {
@@ -944,14 +935,14 @@ public class DeadBugStartMenuController : MonoBehaviour
     /// </summary>
     public bool ShowPracticePauseControls()
     {
-        if (!IsPracticeCoachMode)
+        if (UsesCustomStartMenu || !IsPracticeCoachMode)
         {
             return false;
         }
 
         if (SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null)
         {
-            SpineRecovery.App.TrainingPauseMenu.ShowCoach(this, GetComponentInChildren<TMP_Text>(true)?.font);
+            SpineRecovery.App.TrainingPauseMenu.ShowCoach(this, practiceActionMenu?.GetComponentInChildren<TMP_Text>(true)?.font);
             return true;
         }
 
@@ -965,27 +956,17 @@ public class DeadBugStartMenuController : MonoBehaviour
         HideSceneVisualsExceptMenus();
         ConfigurePracticeActionMenu();
         ConfigurePauseButton("Start", ResumePracticeFromPause);
-        ConfigurePauseButton("Game", () => OpenGameFromCoachMenu(skipCoach: true));
         ConfigurePauseButton("ActionLibrary", CoachModeNavigation.OpenActionLibraryFromCoach);
-        bool gameAvailable = CoachModeNavigation.IsSupportedCoachScene(gameObject.scene.name);
         foreach (Transform child in practiceActionMenu.transform)
         {
-            bool visible = child.name == "Start" || child.name == "Game" ||
-                child.name == "ActionLibrary";
+            bool visible = child.name == "Start" || child.name == "ActionLibrary";
             child.gameObject.SetActive(visible);
             if (!visible) continue;
             Image background = child.GetComponent<Image>();
             if (background != null) background.overrideSprite = null;
             TMP_Text label = child.GetComponentInChildren<TMP_Text>(true);
             if (label != null) label.gameObject.SetActive(false);
-            if (child.name == "Game" && SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true)
-            {
-                if (background != null) TutorialUI.ApplyTrainingButtonStyle(background);
-                if (label != null) ShowPracticeButtonLabel(label, "跳过教练，进入游戏");
-            }
         }
-        Button gameButton = practiceActionMenu.transform.Find("Game")?.GetComponent<Button>();
-        if (gameButton != null) gameButton.interactable = gameAvailable;
         Image startImage = practiceActionMenu.transform.Find("Start")?.GetComponent<Image>();
         if (startImage != null)
         {
@@ -1048,7 +1029,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void LayoutPauseButtons()
     {
-        string[] names = { "Start", "Game", "ActionLibrary", "SwitchCoach" };
+        string[] names = { "Start", "ActionLibrary", "SwitchCoach" };
         for (int i = 0; i < names.Length; i++)
         {
             RectTransform rect = practiceActionMenu.transform.Find(names[i]) as RectTransform;
@@ -1059,12 +1040,11 @@ public class DeadBugStartMenuController : MonoBehaviour
         }
     }
 
-    private void OpenGameFromCoachMenu(bool skipCoach)
+    private void OpenGameFromCoachMenu()
     {
         if (SpineRecovery.App.AppBootstrap.Instance?.Training.IsPrescribedTraining == true)
         {
-            if (skipCoach) CoachModeNavigation.SkipCoachAndOpenGame();
-            else CoachModeNavigation.OpenGameFromCoach();
+            CoachModeNavigation.OpenGameFromCoach();
             return;
         }
 
@@ -1161,11 +1141,14 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     private void ShowEndMenu()
     {
+        if (UsesCustomStartMenu) return;
         // The playback timeline has already ended. Quality data is summarized
         // after the session and never delays the completion controls.
         if (IsPracticeCoachMode)
         {
-            if (practiceCompletionChoicesVisible)
+            // Prescribed lessons advance from PracticeSessionController after the checkpoint.
+            if (SpineRecovery.App.AppBootstrap.Instance?.Training.IsPrescribedTraining == true ||
+                practiceCompletionChoicesVisible)
             {
                 return;
             }
@@ -1241,6 +1224,8 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public bool ShowPracticeCompletionControls()
     {
+        if (UsesCustomStartMenu || SpineRecovery.App.AppBootstrap.Instance?.Training.IsPrescribedTraining == true)
+            return false;
         ResolvePracticeActionMenu();
         if (practiceActionMenu == null)
         {
@@ -1277,8 +1262,6 @@ public class DeadBugStartMenuController : MonoBehaviour
     {
         ResolvePracticeActionMenu();
         if (practiceActionMenu == null) return;
-        var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
-        bool prescribed = training != null && training.IsPrescribedTraining;
 
         ConfigurePracticeActionMenu();
         foreach (Transform child in practiceActionMenu.transform)
@@ -1298,13 +1281,13 @@ public class DeadBugStartMenuController : MonoBehaviour
 
             bool replay = child.name == "Start";
             bool game = child.name == "Game";
-            child.gameObject.SetActive((replay && !prescribed) || game);
+            child.gameObject.SetActive(replay || game);
 
             if (!replay && !game) continue;
             if (child is RectTransform choiceRect)
             {
                 choiceRect.sizeDelta = new Vector2(640f, 130f);
-                choiceRect.anchoredPosition = new Vector2(0f, prescribed ? 0f : game ? 95f : -95f);
+                choiceRect.anchoredPosition = new Vector2(0f, game ? 95f : -95f);
             }
 
             Image background = child.GetComponent<Image>();
@@ -1315,8 +1298,7 @@ public class DeadBugStartMenuController : MonoBehaviour
             TMP_Text label = child.GetComponentInChildren<TMP_Text>(true);
             if (label != null)
             {
-                ShowPracticeButtonLabel(label, game && training?.IsV2Prescription == true ? training.CoachContinueLabel :
-                    game && prescribed ? "完成处方，进入游戏" : replay
+                ShowPracticeButtonLabel(label, replay
                     ? "还需要学习，再来一次教练模式"
                     : IsGameUnavailableForCurrentPractice()
                         ? "我已学会，进入游戏模式（尚未开放）"
@@ -1324,11 +1306,11 @@ public class DeadBugStartMenuController : MonoBehaviour
                 Button choice = child.GetComponent<Button>();
                 if (choice != null && game)
                 {
-                    bool available = prescribed || !IsGameUnavailableForCurrentPractice();
+                    bool available = !IsGameUnavailableForCurrentPractice();
                     choice.onClick = new Button.ButtonClickedEvent();
                     if (available)
                     {
-                        choice.onClick.AddListener(() => OpenGameFromCoachMenu(skipCoach: false));
+                        choice.onClick.AddListener(OpenGameFromCoachMenu);
                     }
                     choice.interactable = available;
                 }
@@ -1391,12 +1373,11 @@ public class DeadBugStartMenuController : MonoBehaviour
                 button.onClick = new Button.ButtonClickedEvent();
                 if (available)
                 {
-                    button.onClick.AddListener(() => OpenGameFromCoachMenu(skipCoach: false));
+                    button.onClick.AddListener(OpenGameFromCoachMenu);
                 }
                 button.interactable = available;
             }
         }
-        ConfigurePracticeButton("PlayBack", LoadPracticeReplay);
         ConfigurePracticeButton("Home", ReturnToMobileHome);
         ConfigurePracticeButton("ActionLibrary", LoadPracticeActionLibrary);
         ConfigurePracticeActionMenu();
@@ -1420,11 +1401,6 @@ public class DeadBugStartMenuController : MonoBehaviour
         }
     }
 
-    private void LoadPracticeReplay()
-    {
-        FindObjectOfType<SceneSwitcher>(true)?.LoadPlayBackScene();
-    }
-
     private void ReturnToMobileHome()
     {
         practiceSessionController?.StopPractice();
@@ -1438,6 +1414,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public void BeginPracticeCompletionPostureGate()
     {
+        if (UsesCustomStartMenu) return;
         if (!IsPracticeCoachMode || practiceCompletionGateActive || practiceCompletionChoicesVisible)
         {
             return;
@@ -1531,6 +1508,12 @@ public class DeadBugStartMenuController : MonoBehaviour
             return;
         }
 
+        if (UsesCustomStartMenu)
+        {
+            practiceActionMenu.SetActive(false);
+            return;
+        }
+
         practiceActionMenu.SetActive(true);
         Canvas[] actionCanvases =
             practiceActionMenu.GetComponentsInChildren<Canvas>(true);
@@ -1607,6 +1590,17 @@ public class DeadBugStartMenuController : MonoBehaviour
             case Difficulty.Standard:
             default:
                 return CoachActionController.TrainingDifficulty.Standard;
+        }
+    }
+
+    // Alternate game menus use the same authored buttons without serialized references.
+    internal static void HideGameDifficultyButtons(GameObject root)
+    {
+        if (root == null) return;
+        foreach (var button in root.GetComponentsInChildren<Button>(true))
+        {
+            if (button.name == "Simple" || button.name == "Standard" || button.name == "Hard")
+                button.gameObject.SetActive(false);
         }
     }
 

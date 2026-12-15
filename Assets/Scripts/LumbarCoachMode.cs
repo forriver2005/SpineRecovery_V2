@@ -20,11 +20,15 @@ public sealed class LumbarCoachProfile
     public TrackerWearLocation[] targetHapticLocations;
     public HumanBodyBones[][] targetHapticMovementBones;
     public bool positiveHighlightAtTarget;
+    public bool UsesTrunkFlexion => actionId == "cat_camel" || actionId == "curl_up";
     public bool rightSupport;
     public float[] recordedStart, recordedTarget;
     public float feedbackEnterMin = 0.88f, feedbackEnterMax = 1.12f;
     public float feedbackReleaseMin = 0.78f, feedbackReleaseMax = 1.22f;
     public float feedbackStableSeconds = 0.2f;
+    public float readyProgress = 0.15f, relaxedProgress = 0.3f;
+    public float tiltTolerance = 35f, hipTolerance = 60f;
+    public float hapticMinimumSeconds = 0.16f, scoreLeniency = 1.8f, axisMinimumDegrees = 5f;
 }
 
 public static class LumbarCoachMode
@@ -61,9 +65,9 @@ public static class LumbarCoachMode
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
-            feedbackEnterMin = 0.84f, feedbackEnterMax = 1.12f, feedbackReleaseMin = 0.76f, feedbackReleaseMax = 1.20f, feedbackStableSeconds = 0.22f,
-            scoringBones = Join(Torso, Legs, new[] { HumanBodyBones.LeftUpperArm,
-                HumanBodyBones.RightUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm }),
+            feedbackEnterMin = 0.050f, feedbackEnterMax = 1.65f, feedbackReleaseMin = 0.030f, feedbackReleaseMax = 1.80f, feedbackStableSeconds = 0.100f,
+            readyProgress = 0.020f, relaxedProgress = 0.040f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.060f,
+            scoringBones = Torso,
             movementBones = TrunkMotion
         },
         CreateSideBridgeProfile(false),
@@ -79,8 +83,9 @@ public static class LumbarCoachMode
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
-            feedbackEnterMin = 0.86f, feedbackEnterMax = 1.10f, feedbackReleaseMin = 0.78f, feedbackReleaseMax = 1.18f, feedbackStableSeconds = 0.20f,
-            scoringBones = Join(Torso, Legs), movementBones = TrunkMotion
+            feedbackEnterMin = 0.050f, feedbackEnterMax = 1.60f, feedbackReleaseMin = 0.030f, feedbackReleaseMax = 1.75f, feedbackStableSeconds = 0.100f,
+            readyProgress = 0.020f, relaxedProgress = 0.040f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.060f,
+            scoringBones = Torso, movementBones = TrunkMotion
         },
         CreateSideBridgeProfile(true)
     };
@@ -142,14 +147,19 @@ public static class LumbarCoachMode
         SceneManager.sceneLoaded += OnSceneLoaded;
     }
 
+    internal static CoachMotionPackage LoadPracticePackage(LumbarCoachProfile profile)
+    {
+        TextAsset source = Resources.Load<TextAsset>("ActionLibrary/Motions/clip_" + profile.clip);
+        string json = source?.text;
+        var recorded = string.IsNullOrEmpty(json) ? null : JsonUtility.FromJson<CoachMotionPackage>(json);
+        return recorded?.segments?.Length == 1 ? BuildPackage(profile, recorded) : recorded;
+    }
+
     private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         LumbarCoachProfile profile = ForScene(scene.name);
         if (profile == null) return;
-        TextAsset source = Resources.Load<TextAsset>("ActionLibrary/Motions/clip_" + profile.clip);
-        string json = source?.text;
-        var recorded = string.IsNullOrEmpty(json) ? null : JsonUtility.FromJson<CoachMotionPackage>(json);
-        var package = recorded?.segments?.Length == 1 ? BuildPackage(profile, recorded) : recorded;
+        var package = LoadPracticePackage(profile);
         if (package == null || !package.IsValid(out _))
         {
             Debug.LogError($"{profile.displayName}教练录制不可用。");
@@ -186,6 +196,7 @@ public static class LumbarCoachMode
         CoachMotionFrame[] up = Slice(recorded.segments[0].frames, profile.from, profile.peak);
         CoachMotionFrame[] down = Slice(recorded.segments[0].frames, profile.returnFrom, profile.to);
         if (up.Length < 2 || down.Length < 2) return null;
+        var libraryPreparation = profile.rightSupport ? Copy(up[0], 0f) : null;
         if (profile.rightSupport)
             MirrorSideBridge(up, down);
         CoachMotionFrame.AlignSegmentEndpoints(
@@ -197,6 +208,8 @@ public static class LumbarCoachMode
         return new CoachMotionPackage
         {
             actionId = profile.actionId, displayName = profile.displayName,
+            libraryFirstFrame = recorded.segments[0].frames[0],
+            libraryPreparationFrame = libraryPreparation,
             packageId = "clip_" + profile.clip + (profile.rightSupport ? "_right_teaching" : "_teaching"), packageVersion = "1",
             sourceClipName = recorded.sourceClipName, fps = recorded.fps, setCount = 1,
             segments = new[]
@@ -250,7 +263,7 @@ public static class LumbarCoachMode
         return new CoachMotionSegment
         {
             label = label, sourceStateName = label, repeatCount = 1,
-            scoreLeniency = 1.8f, scoringDuration = 2f, applyFormalActionScoreMapping = core,
+            scoreLeniency = profile.scoreLeniency, scoringDuration = 2f, applyFormalActionScoreMapping = core,
             poseGuidanceRule = new SegmentPoseGuidanceRule
             {
                 mode = PoseGuidanceProfileMode.Explicit,
@@ -340,11 +353,11 @@ public sealed class LumbarTeachingEvidence : IDisposable
         progress = 0f;
         if (!HipThrustPoseGuidance.TryCapture(user, out HipThrustPoseGeometry current) ||
             !HipThrustPoseGuidance.TryCapture(coach, out HipThrustPoseGeometry target) ||
-            Mathf.Abs(current.torsoTilt - target.torsoTilt) > 35f ||
-            Mathf.Abs(current.pelvisTilt - target.pelvisTilt) > 35f ||
-            Mathf.Abs(current.hipFlexion - target.hipFlexion) > 60f) return false;
+            Mathf.Abs(current.torsoTilt - target.torsoTilt) > profile.tiltTolerance ||
+            Mathf.Abs(current.pelvisTilt - target.pelvisTilt) > profile.tiltTolerance ||
+            Mathf.Abs(current.hipFlexion - target.hipFlexion) > profile.hipTolerance) return false;
         if (!TryReadPose(user)) return false;
-        if (HasBaseline) progress = ProjectProgress(pose.muscles, baseline,
+        if (HasBaseline) progress = MeasureProgress(pose.muscles, baseline,
             profile.recordedStart, profile.recordedTarget, muscleIndices);
         return true;
     }
@@ -374,7 +387,7 @@ public sealed class LumbarTeachingEvidence : IDisposable
         progress = 0f;
         if (!HasBaseline || profile.recordedStart == null ||
             profile.recordedTarget == null || !TryReadPose(user)) return false;
-        progress = ProjectProgress(pose.muscles, baseline,
+        progress = MeasureProgress(pose.muscles, baseline,
             profile.recordedStart, profile.recordedTarget, indices);
         return !float.IsNaN(progress) && !float.IsInfinity(progress);
     }
@@ -391,7 +404,53 @@ public sealed class LumbarTeachingEvidence : IDisposable
         return pose.muscles != null && pose.muscles.Length >= HumanTrait.MuscleCount;
     }
 
-    public void CaptureBaseline() => baseline = (float[])pose.muscles.Clone();
+    public void CaptureBaseline()
+    {
+        baseline ??= new float[pose.muscles.Length];
+        pose.muscles.CopyTo(baseline, 0);
+    }
+
+    public bool RecoverFlexionBaseline(Animator user, Animator coach)
+    {
+        if (!profile.UsesTrunkFlexion || profile.recordedStart == null || profile.recordedTarget == null ||
+            !Sample(user, coach, out _)) return false;
+
+        // Tracking may start after preparation. Only use the clip's neutral pose
+        // when the first sample already matches the authored end pose.
+        int spine = TorsoProgress.Spine, chest = TorsoProgress.Chest;
+        Vector2 Bend(float[] muscles) => new Vector2(muscles[spine], muscles[chest]);
+        Vector2 target = Bend(profile.recordedTarget);
+        float range = Vector2.Distance(Bend(profile.recordedStart), target);
+        if (Vector2.Distance(Bend(pose.muscles), target) <= range * profile.feedbackEnterMin)
+            baseline = (float[])profile.recordedStart.Clone();
+        else
+            CaptureBaseline();
+        return true;
+    }
+
+    private float MeasureProgress(float[] current, float[] rest, float[] start, float[] target,
+        IReadOnlyList<int> indices)
+    {
+        int spine = TorsoProgress.Spine, chest = TorsoProgress.Chest;
+        if (profile.UsesTrunkFlexion)
+        {
+            // The tracker rig can distribute the same forward bend between
+            // Spine and Chest differently from the recorded coach.
+            float lumbar = current[spine] - rest[spine], thoracic = current[chest] - rest[chest];
+            float spineRange = target[spine] - start[spine], chestRange = target[chest] - start[chest];
+            if (profile.actionId == "cat_camel")
+            {
+                float range = spineRange + chestRange;
+                return Mathf.Abs(range) < .01f ? 0f : (lumbar + thoracic) / range;
+            }
+            // The recorded curl has lumbar counter-rotation. When both joints
+            // flex together, don't let that mismatch cancel chest flexion.
+            if (thoracic * chestRange > 0f && lumbar * spineRange < 0f)
+                lumbar = 0f;
+            return TorsoProgress.Flexion(lumbar, thoracic, spineRange, chestRange);
+        }
+        return ProjectProgress(current, rest, start, target, indices);
+    }
 
     public static float ProjectProgress(float[] current, float[] rest, float[] start,
         float[] target, IReadOnlyList<int> indices)

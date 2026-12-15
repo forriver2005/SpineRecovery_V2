@@ -14,7 +14,7 @@ namespace BridgeWave
         public DeadBugStartMenuController startMenu;
         public BridgeWaveCoachPreview coachPreview;
         [Header("Temporary flow testing")]
-        [Tooltip("Skip calibration, device and low-pose admission to test the full flow. No training hits or results are recorded. Disable to restore sensor training.")]
+        [Tooltip("Skip calibration and device checks to test the full flow. No training hits or results are recorded. Disable to restore sensor training.")]
         public bool skipCalibrationForFlowTest;
         public GameObject visualRoot, finishPanel, countdownRoot;
         public TMP_Text calibrationStatus, countdownText, calibrationLabel, startLabel;
@@ -22,7 +22,8 @@ namespace BridgeWave
         public TMP_Text repetitionsText;
         public GameWorkoutScene workout;
         public event Action Completed;
-        public bool ReadyForTraining => State == RunState.Ready && input.CanStart && input.Height <= .2f;
+        public bool ReadyForTraining => State == RunState.Ready && input.CanStart;
+        bool CanAdvanceCountdown => IsFlowTest || input.Valid;
         public bool WorkoutRunning => workout != null && GameWorkoutSession.Instance.IsRunning;
         public Button startButton, pauseButton, calibrationButton, replayButton, menuButton;
         public enum RunState { Ready, Countdown, Playing, Paused, Finished }
@@ -34,7 +35,7 @@ namespace BridgeWave
         bool Prescribed => SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true;
         public int CompletedRepetitions => Session.Finished ? Session.Repetitions :
             game.standardTrack.Completed(Session.Elapsed, Session.Repetitions);
-        public bool CanStart => (workout?.PrescriptionSets == null || workout.PrescriptionSets.CanStart) && State == RunState.Ready && (skipCalibrationForFlowTest || ReadyForTraining) &&
+        public bool CanStart => workout?.IsPaused != true && (workout?.PrescriptionSets == null || workout.PrescriptionSets.CanStart) && State == RunState.Ready && (skipCalibrationForFlowTest || ReadyForTraining) &&
             (workout != null ? workout.FiveImuReady : FiveImuVmcSession.IsReady(gameObject.scene)) &&
             (!Prescribed || (!skipCalibrationForFlowTest &&
                 SpineRecovery.App.AppBootstrap.Instance.Training.AllowsPrescriptionGame(gameObject.scene.name))) &&
@@ -57,6 +58,8 @@ namespace BridgeWave
             startMenu.TrainingStartAllowed = () => CanStart;
             startMenu.ExternalTrainingStart = () => { Begin(); return State == RunState.Countdown; };
             pauseButton.onClick.AddListener(TogglePause);
+            if (SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null)
+                pauseButton.gameObject.SetActive(false);
             calibrationButton.onClick.AddListener(input.BeginCalibration);
             replayButton.onClick.AddListener(() => { if (!WorkoutRunning) ReturnToSetup(); });
             menuButton.onClick.AddListener(() =>
@@ -136,12 +139,14 @@ namespace BridgeWave
         }
         void LateUpdate()
         {
-            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape)) TogglePause();
+            // Preparation and countdown also consume unscaled time.
+            if (workout != null && workout.IsMenuPaused) return;
+            if (Time.timeScale > 0f && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape)))
+                TogglePause();
             input.Read();
             if (State == RunState.Countdown)
             {
-                // If the sensor is lost, require a fresh calibrated low pose before the countdown resumes.
-                if (IsFlowTest || (input.Valid && input.Height <= .2f)) countdown -= Time.unscaledDeltaTime;
+                if (CanAdvanceCountdown) countdown -= Time.unscaledDeltaTime;
                 if (countdown <= 0) State = RunState.Playing;
             }
             if (State == RunState.Playing)
@@ -179,7 +184,7 @@ namespace BridgeWave
             coachPreview.SetTrainingVisible(!ready && State != RunState.Finished);
             calibrationButton.interactable = ready && input.Fresh && !input.Calibrating;
             calibrationLabel.text = input.Calibrating ? "正在校准…" : input.Calibrated ? "重新躺姿校准" : "躺姿校准";
-            startLabel.text = IsFlowTest ? "开始游戏" : !input.Fresh ? "请先连接传感器" : !input.Calibrated ? (input.UsesFiveImu ? "请先完成 5IMU 校准" : "请先完成躺姿校准") : "开始游戏";
+            startLabel.text = IsFlowTest ? "开始游戏" : !input.Fresh ? "请先连接传感器" : !input.Calibrated ? (input.UsesFiveImu ? "请先完成准备" : "请先完成躺姿校准") : "开始游戏";
             startButton.interactable = CanStart;
             pauseButton.interactable = State == RunState.Countdown || State == RunState.Playing || State == RunState.Paused;
             pauseLabel.text = State == RunState.Paused ? "▶" : "Ⅱ";
@@ -187,13 +192,11 @@ namespace BridgeWave
             totalCountText.text = "/ " + game.totalCount;
             repetitionsText.text = game.totalCount.ToString();
             string status = IsFlowTest ? "流程测试 · 已跳过校准，本次不记录成绩" : input.Message;
-            if (!IsFlowTest && input.CanStart && input.Height > .2f && (ready || State == RunState.Countdown))
-                status = "请回到放平位置，准备开始训练";
             calibrationStatus.text = status;
             statusText.text = status;
             countdownRoot.SetActive(State == RunState.Countdown);
             countdownText.text = Mathf.CeilToInt(Mathf.Max(0, countdown)).ToString();
-            if (State == RunState.Countdown) judgmentText.text = IsFlowTest || (input.Valid && input.Height <= .2f) ? "准备开始" : "请连接传感器并回到放平位置";
+            if (State == RunState.Countdown) judgmentText.text = CanAdvanceCountdown ? "准备开始" : "等待有效姿态数据";
             else if (State == RunState.Paused) judgmentText.text = "已暂停";
             else if (ready) judgmentText.text = "臀桥";
             else if (State == RunState.Finished) judgmentText.text = "本组完成";

@@ -9,47 +9,14 @@ namespace SpineRecovery.App
         private HistoryScreen historyScreen;
         private Slider intakePainSlider;
 
-        private GameObject CreateArTrainingPanel(Transform parent)
-        {
-            var root = QuestionnaireUi.CreateScreen(parent, "ArTrainingPanel", null, out var panel);
-            var content = QuestionnaireUi.ScrollArea(root, 56, 124, 660);
-            MobileUi.Text(content, "开始本次 AR 训练", 20, 24, 350, 36, 24, true, QuestionnaireUi.Accent);
-            MobileUi.Text(content, "连接投屏眼镜与追踪器，准备开始训练", 20, 76, 350, 42, 14, false, QuestionnaireUi.Muted);
-            var card = QuestionnaireUi.Card(content, 20, 138, 350, 226);
-            MobileUi.Text(card, "训练前的准备", 20, 20, 310, 28, 18, true);
-            MobileUi.Text(card, "1  连接投屏眼镜\n\n2  佩戴并校准 IMU 追踪器\n\n3  留出足够的活动空间", 20, 62, 310, 144, 15);
-            QuestionnaireUi.PillButton(content, "追踪器连接与校准", 20, 390, 350, 52, false, OpenTrackingCalibrationFromHome);
-            QuestionnaireUi.PillButton(content, "动作示范库", 20, 458, 350, 52, false, OpenActionLibrary);
-            CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20, 526, 350, 52, false, null));
-            var footer = QuestionnaireUi.Footer(root, 124);
-            QuestionnaireUi.PillButton(footer, "开始训练", 20, 12, 350, 52, true, () => StartTraining("SpineV2Minimal", "dead_bug"));
-            arTrainingMessage = MobileUi.Text(footer, "建议先完成追踪器校准，再开始训练。", 20, 72, 350, 44, 12, false, QuestionnaireUi.Muted);
-            MobileUi.Header(root, "AR 训练", () => bootstrap.Router.Navigate(AppRoute.Home));
-            return panel;
-        }
-
         private GameObject CreateHistoryPanel(Transform parent)
         {
             historyScreen = new HistoryScreen();
-            var panel = historyScreen.Build(parent, () => bootstrap.State.Session,
-                () => bootstrap.Router.Navigate(AppRoute.Home), ShowMonthlyQuestionnaire, OpenReplayById, LatestImportedReplayId);
-            historyMessage = historyScreen.Message;
-            return panel;
+            return historyScreen.Build(parent, () => bootstrap.State.Session,
+                () => bootstrap.Router.Navigate(AppRoute.Home), ShowMonthlyQuestionnaire);
         }
 
         private void RefreshHistorySummary() => historyScreen?.Refresh();
-
-        private string LatestImportedReplayId()
-        {
-            if (!NativeMobileService.Available || bootstrap.State.Session == null) return null;
-            try
-            {
-                string ids = NativeMobileService.Call<string>("importedReplayIds", bootstrap.State.Session.accountId);
-                var imported = MobileUi.ReadJson<ImportedReplayList>("{\"items\":" + ids + "}");
-                return imported?.items != null && imported.items.Length > 0 ? imported.items[imported.items.Length - 1] : null;
-            }
-            catch (AndroidJavaException) { return null; }
-        }
 
         private GameObject CreateFormPanel(Transform parent, string title, string subtitle, Action<Transform> build)
         {
@@ -216,8 +183,8 @@ namespace SpineRecovery.App
         {
             if (adminContent == null) return;
             MobileUi.Clear(adminContent);
-            var repo = bootstrap?.AdminConfigs;
-            var config = repo?.CurrentPublished();
+            if (bootstrap?.State?.Session?.IsAdministrator != true) return;
+            var config = bootstrap.AdminConfigs?.CurrentPublished();
             bool locked = config != null && config.trackerBindingsLocked && !config.trackerBindingsDisabled;
             var device = QuestionnaireUi.Card(adminContent, 20, 20, 350, 186);
             MobileUi.Text(device, "IMU 追踪器", 20, 17, 200, 32, 20, true);
@@ -225,63 +192,20 @@ namespace SpineRecovery.App
             MobileUi.Text(chip.transform, locked ? "已绑定" : config == null ? "状态未知" : "未绑定",
                 0, 0, 88, 28, 13, true, QuestionnaireUi.Accent, TextAnchor.MiddleCenter);
             MobileUi.Text(device, locked ? "查看五台设备的佩戴部位、连接状态和电量。" :
-                "为五台追踪器分配佩戴部位，再绑定到患者端。", 20, 58, 310, 54, 15, false, QuestionnaireUi.Muted);
+                "设置五台追踪器的佩戴部位并绑定到患者端。", 20, 58, 310, 54, 15, false, QuestionnaireUi.Muted);
             AdminButton(device, locked ? "管理已绑定设备" : "管理 IMU 绑定", 20, 120, 310, true, OpenAdminImuBinding);
 
-            var plan = QuestionnaireUi.Card(adminContent, 20, 222, 350, 156);
-            MobileUi.Text(plan, "已发布训练方案", 20, 16, 310, 34, 20, true);
-            float y = 62;
-            void Detail(string value, bool bold)
-            {
-                var label = MobileUi.Text(plan, value, 20, y, 310, 24, bold ? 15 : 14, bold,
-                    bold ? QuestionnaireUi.Ink : QuestionnaireUi.Muted, TextAnchor.UpperLeft);
-                float h = Mathf.Max(24, label.preferredHeight * label.rectTransform.localScale.y);
-                label.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, h / label.rectTransform.localScale.y);
-                y += h + 8;
-            }
-            if (config == null) Detail("暂无已发布的训练配置", false);
-            else
-            {
-                Detail("当前版本   " + config.versionName, true);
-                var names = new System.Collections.Generic.List<string>();
-                foreach (var item in config.actions ?? Array.Empty<AdminActionDefinition>())
-                    if (item != null && !string.IsNullOrWhiteSpace(item.displayName)) names.Add(item.displayName);
-                Detail("训练动作   " + (names.Count == 0 ? "暂无" : string.Join("、", names)), false);
-                foreach (var rule in config.recommendationRules ?? Array.Empty<AdminRecommendationRule>())
-                {
-                    if (rule == null || !rule.enabled) continue;
-                    var targets = Array.ConvertAll(rule.ResolveActions(config.actions), action => action.displayName);
-                    if (targets.Length > 0) Detail(rule.userTag + "：推荐" + string.Join("、", targets), false);
-                }
-            }
-            var versions = repo?.ListConfigurations();
-            if (versions != null && repo is JsonAdminConfigRepository editable)
-            {
-                AdminTrainingConfiguration ready = null, archived = null;
-                foreach (var v in versions)
-                {
-                    if (v.state == AdminConfigState.ArTestPassed && ready == null) ready = v;
-                    if (v.state == AdminConfigState.Archived &&
-                        (archived == null || string.CompareOrdinal(v.updatedAt, archived.updatedAt) > 0)) archived = v;
-                }
-                void VersionAction(string caption, Func<bool> apply)
-                {
-                    AdminButton(plan, caption, 20, y, 310, false, () => {
-                        bool ok = apply(); RefreshAdminSummary();
-                        adminMessage.text = ok ? "配置已更新" : "配置未更新，请检查版本状态";
-                    });
-                    y += 60;
-                }
-                if (ready != null) VersionAction("发布已验证版本 " + ready.versionName, () => editable.Publish(ready.configId));
-                if (archived != null) VersionAction("回滚至 " + archived.versionName, () => editable.RollbackTo(archived.configId));
-            }
-            plan.sizeDelta = new Vector2(350, y + 12);
-            var shadow = (RectTransform)adminContent.GetChild(plan.GetSiblingIndex() - 1);
-            shadow.sizeDelta = new Vector2(352, y + 16);
-            float bottom = 222 + y + 28;
-            adminMessage = MobileUi.Text(adminContent, "", 22, bottom, 346, 26, 13, false, QuestionnaireUi.Accent);
-            AdminButton(adminContent, "退出登录", 20, bottom + 32, 350, false, () => bootstrap.State.ClearSession());
-            MobileUi.Height(adminContent, bottom + 104);
+            var workstation = QuestionnaireUi.Card(adminContent, 20, 222, 350, 168);
+            MobileUi.Text(workstation, "医生端", 20, 16, 310, 32, 20, true);
+            HospitalLogo.Place(workstation, 294, 16, 36);
+            string name = NativeMobileService.Available
+                ? NativeMobileService.Call<string>("workstationName") : "请在 Android 设备上扫码绑定";
+            MobileUi.Text(workstation, name, 20, 50, 310, 44, 15, false, QuestionnaireUi.Muted);
+            AdminButton(workstation, "扫码绑定 / 更换医生端", 20, 102, 310, true,
+                NativeMobileService.OpenWorkstationScanner);
+
+            AdminButton(adminContent, "退出登录", 20, 414, 350, false, () => bootstrap.State.ClearSession());
+            MobileUi.Height(adminContent, 486);
         }
 
         private static void AdminButton(Transform parent, string caption, float x, float y, float width,

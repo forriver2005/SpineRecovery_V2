@@ -153,7 +153,14 @@ public sealed class AnatomicalMotionScoringEngine
     public Dictionary<HumanBodyBones, Vector3> CaptureRawPose(Animator animator)
     {
         var result = new Dictionary<HumanBodyBones, Vector3>();
-        if (animator == null || !TryGetBodyFrame(animator, out Quaternion bodyFrame)) return result;
+        CaptureRawPose(animator, result);
+        return result;
+    }
+
+    internal static void CaptureRawPose(Animator animator, Dictionary<HumanBodyBones, Vector3> result)
+    {
+        result.Clear();
+        if (animator == null || !TryGetBodyFrame(animator, out Quaternion bodyFrame)) return;
         Quaternion worldToBody = Quaternion.Inverse(bodyFrame);
 
         AddSegment(animator, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, worldToBody, result);
@@ -167,7 +174,6 @@ public sealed class AnatomicalMotionScoringEngine
         AddSegment(animator, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, worldToBody, result);
         AddSegment(animator, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, worldToBody, result);
         AddOrientation(animator, HumanBodyBones.Head, worldToBody, result);
-        return result;
     }
     public Dictionary<HumanBodyBones,Vector3> CaptureAlignedPose(Animator animator)
     {

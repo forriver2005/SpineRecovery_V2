@@ -6,13 +6,24 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-internal sealed class CoachAvatarPicker : MonoBehaviour
+public sealed class CoachAvatarPicker : MonoBehaviour
 {
     private const string PreferenceKey = "Training.CoachAppearance";
+    private const int BoxerIndex = 3;
     private static readonly string[] ModelFiles =
-        { "Coach06_Rain", "Coach07_Snow", "Coach09_FemaleAthlete", "Coach10_Boxer" };
-    private static readonly string[] Labels = { "Rain", "Snow", "Female Athlete", "Boxer", "原版" };
-    private static int Selection => Mathf.Clamp(PlayerPrefs.GetInt(PreferenceKey, 0), 0, ModelFiles.Length);
+        { "CoachAvatars/Coach06_Rain", "CoachAvatars/Coach07_Snow",
+          "CoachAvatars/Coach09_FemaleAthlete", "CoachAvatars/Coach10_Boxer" };
+    public static IReadOnlyList<string> ModelPaths => ModelFiles;
+    private static readonly string[] Labels = { "Rain", "Snow", "Female Athlete", "Boxer" };
+    internal static int Selection
+    {
+        get
+        {
+            // Keep existing avatar indices. The retired original used index 4.
+            int saved = PlayerPrefs.GetInt(PreferenceKey, BoxerIndex);
+            return saved >= 0 && saved < ModelFiles.Length ? saved : BoxerIndex;
+        }
+    }
     private static event Action SelectionChanged;
 
     private Button button;
@@ -143,7 +154,7 @@ internal sealed class CoachAvatarPicker : MonoBehaviour
 
     private static void Cycle()
     {
-        PlayerPrefs.SetInt(PreferenceKey, (Selection + 1) % Labels.Length);
+        PlayerPrefs.SetInt(PreferenceKey, (Selection + 1) % ModelFiles.Length);
         PlayerPrefs.Save();
         SelectionChanged?.Invoke();
     }
@@ -167,17 +178,17 @@ internal sealed class CoachAvatarPicker : MonoBehaviour
             int next = Selection;
             if (current != next)
             {
-                if (next < ModelFiles.Length && loadedModels[next] == null) yield return LoadModel(next);
+                if (loadedModels[next] == null) yield return LoadModel(next);
                 if (Selection != next) continue;
-                GameObject model = next < ModelFiles.Length ? loadedModels[next] : null;
-                foreach (var display in displays) display.SetModel(model);
+                if (loadedModels[next] == null) break;
+                foreach (var display in displays) display.SetModel(loadedModels[next]);
                 current = next;
             }
 
             // The picker advances one model at a time. Warm the next one without
             // scanning the entire scene for unused assets between switches.
-            int upcoming = (current + 1) % Labels.Length;
-            if (upcoming < ModelFiles.Length && loadedModels[upcoming] == null) yield return LoadModel(upcoming);
+            int upcoming = (current + 1) % ModelFiles.Length;
+            if (loadedModels[upcoming] == null) yield return LoadModel(upcoming);
             if (current == Selection) break;
         }
         loading = null;
@@ -185,7 +196,7 @@ internal sealed class CoachAvatarPicker : MonoBehaviour
 
     private IEnumerator LoadModel(int index)
     {
-        ResourceRequest request = Resources.LoadAsync<GameObject>("CoachAvatars/" + ModelFiles[index]);
+        ResourceRequest request = Resources.LoadAsync<GameObject>(ModelFiles[index]);
         yield return request;
         loadedModels[index] = request.asset as GameObject;
         if (loadedModels[index] == null) Debug.LogError("Missing coach appearance " + ModelFiles[index]);

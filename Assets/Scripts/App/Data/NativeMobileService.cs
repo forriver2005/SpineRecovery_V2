@@ -77,6 +77,7 @@ namespace SpineRecovery.App
         public static void OpenWorkstationScanner()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
+            if (AppBootstrap.Instance?.State?.Session?.IsAdministrator != true) return;
             using (var unity = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
             using (var activity = unity.GetStatic<AndroidJavaObject>("currentActivity"))
                 Call("openWorkstationScanner", activity, Instance.gameObject.name);

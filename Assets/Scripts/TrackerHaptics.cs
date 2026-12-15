@@ -94,8 +94,6 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         new Dictionary<TrackerWearLocation, int>();
     private readonly Dictionary<TrackerWearLocation, UnityWebRequest> inFlightRequests =
         new Dictionary<TrackerWearLocation, UnityWebRequest>();
-    private readonly HashSet<TrackerWearLocation> activeLocations =
-        new HashSet<TrackerWearLocation>();
     // Device status is independent of motor request success. Fresh VMC bones
     // alone may be synthesized by the solver after an IMU disconnects.
     private readonly HashSet<TrackerWearLocation> trackedLocations =
@@ -106,6 +104,9 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
 
     private bool phaseWasEnabled;
     private bool hasGuidanceGroupPulse;
+    private bool allowWaistRetry;
+    private UnityWebRequest retryableWaistRequest;
+    private float retryAfter;
     private Coroutine discoveryCoroutine;
 
     public string DiscoveryStatus { get; private set; } = "等待连接修改版 SlimeVR";
@@ -275,7 +276,7 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
 
     /// <summary>
     /// Advances haptic state for one guidance frame. Only confirmed body
-    /// regions are accepted; invalid or stale input cancels the active state.
+    /// regions with fresh input may start a pulse.
     /// </summary>
     public void Tick(
         bool guidancePhaseEnabled,
@@ -347,12 +348,10 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         bool guidanceInputIsFresh,
         bool coachIsPaused)
     {
-        bool canPulse = isActiveAndEnabled && !applicationPaused &&
-            !MobileCoachControls.IsPaused && enabledForDemo &&
-            guidancePhaseEnabled && guidanceInputIsFresh && !coachIsPaused;
-        if (!canPulse)
+        if (!isActiveAndEnabled || applicationPaused || MobileCoachControls.IsPaused ||
+            !enabledForDemo || !guidancePhaseEnabled || coachIsPaused)
         {
-            if (phaseWasEnabled || activeLocations.Count > 0)
+            if (phaseWasEnabled)
             {
                 StopAllHaptics();
             }
@@ -362,35 +361,20 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         }
 
         phaseWasEnabled = true;
-        return true;
+        // A pulse has a fixed duration. Losing the pose only blocks new pulses.
+        return guidanceInputIsFresh;
     }
 
     private void TickRequestedLocations(
         HashSet<TrackerWearLocation> requestedLocations)
     {
 
-        foreach (TrackerWearLocation location in requestedLocations)
-        {
-            activeLocations.Add(location);
-        }
-
-        foreach (TrackerWearLocation location in activeLocations)
-        {
-            if (!requestedLocations.Contains(location) &&
-                inFlightRequests.TryGetValue(location, out UnityWebRequest request))
-            {
-                request.Abort();
-                inFlightRequests.Remove(location);
-            }
-        }
-        activeLocations.RemoveWhere(location => !requestedLocations.Contains(location));
-
         if (requestedLocations.Count == 0)
         {
             return;
         }
 
-        if (hasGuidanceGroupPulse)
+        if (hasGuidanceGroupPulse || Time.realtimeSinceStartup < retryAfter)
         {
             return;
         }
@@ -398,6 +382,12 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         if (SendGuidancePulseGroup(requestedLocations))
         {
             hasGuidanceGroupPulse = true;
+            if (allowWaistRetry && requestedLocations.Count == 1 &&
+                requestedLocations.Contains(TrackerWearLocation.Abdomen))
+            {
+                inFlightRequests.TryGetValue(TrackerWearLocation.Abdomen, out retryableWaistRequest);
+                allowWaistRetry = false;
+            }
         }
     }
 
@@ -454,13 +444,15 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         }
 
         inFlightRequests.Clear();
-        activeLocations.Clear();
         phaseWasEnabled = false;
     }
 
-    public void ResetGuidancePulse()
+    public void ResetGuidancePulse(bool retryWaistOnFailure = false)
     {
         hasGuidanceGroupPulse = false;
+        allowWaistRetry = retryWaistOnFailure;
+        retryableWaistRequest = null;
+        retryAfter = 0f;
     }
 
     private void RebuildEndpointMap()
@@ -870,6 +862,17 @@ public sealed class CoachHapticFeedbackController : MonoBehaviour
         if (isCurrentRequest)
         {
             inFlightRequests.Remove(location);
+            // Re-arm only the same repetition. The next guidance tick still
+            // requires a confirmed pose, fresh tracking and a valid endpoint.
+            if (request == retryableWaistRequest)
+            {
+                retryableWaistRequest = null;
+                if (request.result == UnityWebRequest.Result.ConnectionError || request.responseCode >= 500)
+                {
+                    hasGuidanceGroupPulse = false;
+                    retryAfter = Time.realtimeSinceStartup + 0.15f;
+                }
+            }
         }
 
         if (request.result != UnityWebRequest.Result.Success)

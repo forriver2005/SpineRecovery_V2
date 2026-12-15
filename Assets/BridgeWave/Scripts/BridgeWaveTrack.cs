@@ -62,6 +62,11 @@ namespace BridgeWave
         public float Elapsed { get; private set; }
         public float InTrackSeconds { get; private set; }
         public float SampledSeconds { get; private set; }
+        public const float HitInterval = .3f;
+        public int ExpectedHits { get; private set; }
+        public int JudgedHits { get; private set; }
+        public event Action<bool> HitJudged;
+        readonly System.Collections.Generic.List<float> hitTimes = new System.Collections.Generic.List<float>();
         public int Hits { get; private set; }
         public int Combo { get; private set; }
         public bool Inside { get; private set; }
@@ -74,6 +79,15 @@ namespace BridgeWave
         {
             Track = track; Repetitions = Mathf.Max(1, repetitions); Tolerance = tolerance;
             SpeedPixels = Mathf.Max(1, speedPixels); HeightPixels = Mathf.Max(1, heightPixels); SamplePixels = Mathf.Max(.25f,samplePixels);
+            for(int i=0;i<Repetitions;i++)
+            {
+                float start=Track.CycleStart(i),duration=Track.cycles[i%Track.cycles.Length].Duration;
+                int count=Mathf.CeilToInt(duration/HitInterval);
+                // Fixed opportunities, independent of frame rate, misses and re-entry.
+                for(int n=0;n<count;n++)hitTimes.Add(start+Mathf.Min((n+.5f)*HitInterval,duration-.001f));
+            }
+            ExpectedHits=hitTimes.Count;
+            NextPulseAt=hitTimes.Count>0?hitTimes[0]:float.PositiveInfinity;
         }
         /// <summary>Distance to the centre polyline in design pixels. A point inside a constant-width stroke
         /// must have a closest point within one radius horizontally, so only this small neighbourhood is needed.
@@ -110,10 +124,16 @@ namespace BridgeWave
             Inside = active && dt <= .1f && IsInsideCurve(Elapsed,BridgeWaveHeightInput.LimitToQualifiedHeight(height),fresh);
             if (active) SampledSeconds += step;
             if (Inside) InTrackSeconds += step; else Combo = 0;
-            if (!Inside || Elapsed < NextPulseAt) return false;
-            NextPulseAt = Elapsed + .3f;
-            Hits++; Combo++;
-            return true;
+            bool pulse=false;
+            while(JudgedHits<hitTimes.Count && Elapsed+1e-5f>=hitTimes[JudgedHits])
+            {
+                float at=hitTimes[JudgedHits++];
+                bool hit=fresh&&dt<=.1001f&&IsInsideCurve(at,BridgeWaveHeightInput.LimitToQualifiedHeight(height),true);
+                if(hit){Hits++;Combo++;pulse=true;}else Combo=0;
+                HitJudged?.Invoke(hit);
+            }
+            NextPulseAt=JudgedHits<hitTimes.Count?hitTimes[JudgedHits]:float.PositiveInfinity;
+            return pulse;
         }
     }
 }

@@ -1,0 +1,8 @@
+{
+  "displayName": "北京大学第三医院",
+  "logoOnly": true,
+  "hospitalKey": "hospital-a",
+  "aliases": ["医院 A", "医院A", "北医三院"],
+  "logo": "logo.png",
+  "source": "https://www.puh3.net.cn/info/2641/100461.htm"
+}

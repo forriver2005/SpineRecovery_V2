@@ -10,7 +10,7 @@ using UnityEngine.UI;
 /// </summary>
 public sealed class CoachFlowPresentation : MonoBehaviour
 {
-    private const string ChineseFontResourcePath =
+    internal const string ChineseFontResourcePath =
         "CoachFlow/SourceHanSansSC-Heavy SDF";
     private static readonly Vector2 ToolbarButtonSize = new Vector2(198f, 78f);
     private static readonly Dictionary<string, string> TechniqueCards =

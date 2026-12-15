@@ -220,7 +220,7 @@ public bool HasCurrentUserInput
     public Animator CoachAnimator => coachAnimator;
     public Animator UserAnimator => userAnimator;
     public string CalibrationInstruction => UsesFiveImuCalibration
-        ? (IsCalibrated ? "5IMU 校准完成，可以开始训练" : "请完成 5IMU 校准并等待姿态数据")
+        ? (IsCalibrated ? "准备完成，可以开始训练" : "请完成准备并等待姿态数据")
         : GetComponent<SupineGameCalibration>() != null
         ? GetComponent<SupineGameCalibration>().PoseInstruction : "请自然站立进行校准";
 
@@ -328,7 +328,7 @@ public bool HasCurrentUserInput
         calibrating = !ready;
         CalibrationStateChanged?.Invoke(ready);
         ReportCalibrationProgress(ready ? 1f : 0f,
-            ready ? "5IMU 校准完成，可以开始训练" : "请完成 5IMU 校准并等待姿态数据");
+            ready ? "准备完成，可以开始训练" : "请完成准备并等待姿态数据");
     }
 
     private void LateUpdate()
@@ -510,6 +510,7 @@ public bool HasCurrentUserInput
 
         while (sampleElapsed < calibrationSampleDuration)
         {
+            if (Time.timeScale <= 0f) { yield return null; continue; }
             if (supine != null) supine.SampleReference();
             int validBones = CountValidCalibrationBones();
             int sharedSegments = CountSharedCalibrationSegments();

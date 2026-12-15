@@ -3,6 +3,9 @@
     package="com.metaspine.unity.trackerbindings">
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:usesCleartextTraffic="true">
+        <activity android:name="com.metaspine.mobile.StandingCalibrationActivity"
+            android:screenOrientation="portrait" android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity android:name="com.metaspine.mobile.SupineCalibrationActivity"
             android:screenOrientation="portrait" android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />

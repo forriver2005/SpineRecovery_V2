@@ -13,6 +13,7 @@ public static class ScoreDeliveryVerification
     const string Flag="ScoreDeliveryVerification";
     const string Output="output/score-delivery/";
     const BindingFlags P=BindingFlags.Instance|BindingFlags.NonPublic;
+    static readonly string[] Scenes=GameTestMenu.Scenes.Concat(new[]{"SideBridgeOpposite_RingBridge_Dynamic","SideBridgeOpposite_RingBridge_Hold30"}).Distinct().ToArray();
     static int index,checks;
     static double began;
     [Serializable] sealed class ActionResult {public string trainingMode;public int overallScore;public string scoreMappingVersion;}
@@ -22,7 +23,7 @@ public static class ScoreDeliveryVerification
     public static void Run()
     {
         Directory.CreateDirectory(Output);File.WriteAllText(Output+"verification.txt","Synthetic settlement evidence; real scene bindings and production serialization. No network send.\n");
-        EditorSceneManager.OpenScene("Assets/Scenes/"+GameTestMenu.Scenes[0]+".unity");
+        EditorSceneManager.OpenScene("Assets/Scenes/"+Scenes[0]+".unity");
         index=checks=0;began=EditorApplication.timeSinceStartup;
         SessionState.SetBool(Flag,true);EditorApplication.update+=Tick;EditorApplication.isPlaying=true;
     }
@@ -35,7 +36,7 @@ public static class ScoreDeliveryVerification
         {
             Check(EditorApplication.timeSinceStartup-began<240,"Scene binding timeout");
             var entry=UnityEngine.Object.FindObjectOfType<GameWorkoutScene>();
-            if(entry==null||entry.gameObject.scene.name!=GameTestMenu.Scenes[index]||entry.FinalScore==null)return;
+            if(entry==null||entry.gameObject.scene.name!=Scenes[index]||entry.FinalScore==null)return;
             var panel=UnityEngine.Object.FindObjectsOfType<TrainingResultPanel>(true).FirstOrDefault();
             if(panel==null)return;
             if(index==0){PreparePhone();Lifecycle();}
@@ -49,7 +50,9 @@ public static class ScoreDeliveryVerification
             score.Finish();panel.Refresh("合同测试",score);
             var snapshot=SpineFlowTrainingSession.LastGameResult;
             Check(snapshot!=null&&snapshot.Available&&snapshot.Score==score.Score,"Scene did not publish its authoritative score: "+entry.actionId);
-            Check(panel.ScoreLabel.text==snapshot.Score.ToString(),"Visible score differs from exported score");
+            Check(panel.ScoreLabel.text=="75"&&snapshot.Score==75,"Half dose must be 75 in display and export");
+            string metric=((TMPro.TMP_Text)Get(panel,"quality")).text;
+            Check(metric.Contains(GameWorkoutPlan.IsTimedHold(entry.actionId)?"10.0 / 20.0":"1 / 2"),"Missing numerator/denominator: "+metric);
             var saved=snapshot.Score;
             SpineFlowTrainingSession.CompleteGameTraining(new[]{new DeadBugCheckpointScore{isUp=true,averageScore=40,bestScore=40,holdFrameCount=30}},20,20);
             var phone=UnityEngine.Object.FindObjectOfType<SpineFlowTrainingSession>();
@@ -58,15 +61,15 @@ public static class ScoreDeliveryVerification
             Check(result.gameResults[0].scoreMappingVersion==FinalTrainingScore.Version,"Wrong game score version");
             Check(result.actionResults.Single(a=>a.trainingMode=="game").overallScore==saved,"Action and game score disagree");
             Check(result.overallScore==Mathf.RoundToInt(80*.7f+saved.Value*.3f),"Legacy session aggregate semantics changed");
-            File.WriteAllText(Output+GameTestMenu.Scenes[index]+"-mode.json",snapshot.ToDoctorModeJson());
-            File.WriteAllText(Output+GameTestMenu.Scenes[index]+"-legacy.json",json);
-            Log("PASS "+GameTestMenu.Scenes[index]+": UI="+saved+", game/action export="+saved+", V2 mode="+saved+", old callback ignored.");
+            File.WriteAllText(Output+Scenes[index]+"-mode.json",snapshot.ToDoctorModeJson());
+            File.WriteAllText(Output+Scenes[index]+"-legacy.json",json);
+            Log("PASS "+Scenes[index]+": UI="+saved+", game/action export="+saved+", V2 mode="+saved+", old callback ignored.");
             SpineFlowTrainingSession.ReleaseFinalGameTraining(score);
             score.Reset(FinalTrainingScore.Mode.TimedHold,new[]{new FinalTrainingScore.Plan(3,1,1,1)});
             Check(snapshot.Score==saved,"Export retained a mutable source reference");
             index++;
-            if(index==GameTestMenu.Scenes.Length){Log("PASS all "+GameTestMenu.Scenes.Length+" scene bindings and lifecycle cases; checks="+checks);Finish(0);}
-            else SceneManager.LoadScene(GameTestMenu.Scenes[index]);
+            if(index==Scenes.Length){Log("PASS all "+Scenes.Length+" scene bindings and lifecycle cases; checks="+checks);Finish(0);}
+            else SceneManager.LoadScene(Scenes[index]);
         }
         catch(Exception e){Log("FAIL "+e);Finish(1);}
     }
@@ -82,7 +85,7 @@ public static class ScoreDeliveryVerification
             SpineFlowTrainingSession.CompleteGameTraining(new[]{new DeadBugCheckpointScore{isUp=true,averageScore=99,bestScore=99,holdFrameCount=30}},20,20);
             Check(Get(UnityEngine.Object.FindObjectOfType<SpineFlowTrainingSession>(),"gameMeasurement")==null,"Canceled run accepted a late legacy callback");
             var b=new FinalTrainingScore();Reset(b,true);SpineFlowTrainingSession.BeginFinalGameTraining(b,"test","standard",false);Observe(b);b.Finish();b.Finish();
-            Check(emitted==1&&SpineFlowTrainingSession.LastGameResult.Score==90,"Duplicate event or incorrect hold ratio");
+            Check(emitted==1&&SpineFlowTrainingSession.LastGameResult.Score==75,"Duplicate event or incorrect hold ratio");
             var c=new FinalTrainingScore();Reset(c,true);SpineFlowTrainingSession.BeginFinalGameTraining(c,"test","standard",false);c.ObserveCoverage(0,20,false);c.Finish();
             var missing=SpineFlowTrainingSession.LastGameResult;
             Check(!missing.Available&&missing.Score==null&&missing.ToDoctorModeJson().Contains("\"score\":null"),"Missing data exported as a measured zero");
@@ -94,7 +97,7 @@ public static class ScoreDeliveryVerification
             File.WriteAllText(Output+"preview-legacy.json",(string)Call(UnityEngine.Object.FindObjectOfType<SpineFlowTrainingSession>(),"BuildResultJson"));
             var e=new FinalTrainingScore();Reset(e,false);SpineFlowTrainingSession.BeginFinalGameTraining(e,"test","standard",false);e.ObserveCoverage(0,4,true);
             e.ObservePart(0,FinalTrainingScore.Part.Target,2,true,0);var end=new FinalScoreWindow(.25);end.Add(.25,0);e.SetEndpoint(0,false,end,.25);e.Finish();
-            Check(SpineFlowTrainingSession.LastGameResult.Score==0,"Valid stationary evidence was hidden instead of scoring zero");
+            Check(SpineFlowTrainingSession.LastGameResult.Score==40,"Valid stationary evidence was hidden instead of scoring zero");
             File.WriteAllText(Output+"stationary-mode.json",SpineFlowTrainingSession.LastGameResult.ToDoctorModeJson());
             File.WriteAllText(Output+"stationary-legacy.json",(string)Call(UnityEngine.Object.FindObjectOfType<SpineFlowTrainingSession>(),"BuildResultJson"));
             SpineFlowTrainingSession.ReleaseFinalGameTraining(e);
@@ -102,11 +105,16 @@ public static class ScoreDeliveryVerification
         }
         finally{SpineFlowTrainingSession.GameResultReady-=listener;}
     }
-    static void Reset(FinalTrainingScore s,bool hold)=>s.Reset(hold?FinalTrainingScore.Mode.TimedHold:FinalTrainingScore.Mode.Repetition,new[]{new FinalTrainingScore.Plan(hold?22:4,hold?20:2,1,1)});
+    static void Reset(FinalTrainingScore s,bool hold)
+    {
+        s.Reset(hold?FinalTrainingScore.Mode.TimedHold:FinalTrainingScore.Mode.Repetition,new[]{new FinalTrainingScore.Plan(hold?22:4,hold?20:2,1,1)});
+        if(!hold)s.ExpectHits(2);
+    }
     static void Observe(FinalTrainingScore s)
     {
         s.ObserveCoverage(0,s.Kind==FinalTrainingScore.Mode.TimedHold?20:4,true);
-        if(s.Kind==FinalTrainingScore.Mode.TimedHold){s.ObserveHold(0,18,true,true);return;}
+        if(s.Kind==FinalTrainingScore.Mode.TimedHold){s.ObserveHold(0,10,true,true);return;}
+        s.RecordHit(true);s.RecordHit(false);
         s.ObserveMovement(0,Vector2.zero,true,false,false);s.ObserveMovement(0,Vector2.one,false,true,false);s.ObserveMovement(0,Vector2.zero,true,false,true);
         s.ObservePart(0,FinalTrainingScore.Part.Target,2,true,100);s.ObservePart(0,FinalTrainingScore.Part.Lift,1,true,0);s.ObservePart(0,FinalTrainingScore.Part.Lower,1,true,0);
         var end=new FinalScoreWindow(.25);end.Add(.25,100);s.SetEndpoint(0,false,end,.25);

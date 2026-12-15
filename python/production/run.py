@@ -25,7 +25,7 @@ import torch
 import websockets
 import yaml
 
-from production.calibration import identity_heading
+from production.calibration import bone_orientation, identity_heading
 from production.model_backends import (
     apply_input_offsets,
     DEFAULT_MODEL, WAIST_CHECKPOINT_ROOT, WAIST_MODEL_FILES, WAIST_MODEL_LABELS,
@@ -58,7 +58,6 @@ MAX_CATCHUP_TICKS = 4   # missed 60 Hz ticks that are re-filled (hold-last) befo
 MAX_TRACKER_STALENESS_SECONDS = 0.15
 DEFAULT_RUNTIME_MODEL = DEFAULT_MODEL
 SOURCE_SWITCH_WARMUP_FRAMES = 12
-START_POSE_SEARCH_FRAMES = 8 * 60  # Unity's bird-dog start hold is 8 s
 PREP_RESET_FRAMES = 30             # end-of-preparation reset: mean of the last 0.5 s
 CODE_CHECK_SECONDS = 5.0
 
@@ -101,6 +100,12 @@ def _slerp_xyzw(left, right, amount):
     scale = np.sin(angle)
     return (np.sin((1.0 - amount) * angle) / scale * left
             + np.sin(amount * angle) / scale * right).astype(np.float32)
+
+
+def _preparation_samples(history, frames, labels):
+    """Include the countdown boundary tick, but never the first hold tick."""
+    tail = [bone_orientation(frame[0], labels).numpy() for frame in frames[-PREP_RESET_FRAMES:]]
+    return np.asarray((list(history)[-PREP_RESET_FRAMES:] + tail)[-PREP_RESET_FRAMES:])
 
 
 def _interpolate_snapshot(history, target_time, keys, acceleration_source):
@@ -638,11 +643,8 @@ async def main_async(args: argparse.Namespace) -> None:
     from production.exercise_countdown import PendingExerciseCalibration
     exercise_calibration = ExerciseCalibration(calibrator, simple_start_only=True)
     from production.reach_heading import ReachHeading
-    from production.start_pose_fit import fit_calibrator as fit_start_pose
-    # Forearm heading from held reaches (bird dog), after the start-pose fit (start_pose_fit.py).
     reach_heading = ReachHeading(resolved.labels)
     pending_start_pose_fit = None    # (action, start pose): fit at the end of this update, then rebase
-    pending_prep_reset = None        # (action, start pose): rebase after the end-of-preparation reset
     # Replay headers contain the action used when the raw IMU was captured.  Restore it
     # before the first inference so action-conditioned small models do not emit identity T-pose.
     runtime_action = startup_replay.runtime_action if startup_replay is not None else None
@@ -668,7 +670,7 @@ async def main_async(args: argparse.Namespace) -> None:
     # constraint, every contact/leg rule state, the model's recurrent/window history and the sensor
     # history the lagged rules read.  All of it is rebuilt at an action switch or a calibration start
     # (reset_action_state).  Only the wearer's mounting calibration (headings/corrections) survives;
-    # every start-pose fit overwrites it completely (start_pose_fit.fit_calibrator).
+    # every start-pose fit overwrites it completely (start_pose_fit.reset_calibrator).
     calibration_session_id = 0
     active_start_pose = None        # start pose of the last successful calibration of runtime_action
     last_reset = None
@@ -909,7 +911,7 @@ async def main_async(args: argparse.Namespace) -> None:
             pending_exercise_start = PendingExerciseCalibration(
                 action, requested_pose, int(PREPARE_SECONDS * MODEL_FPS), MODEL_FPS,
                 f"请摆好姿势：{pose_spec['instruction']}；倒计时结束后开始采集")
-            control_message = "按网页姿势提示完成校准；切换动作会取消本次校准"
+            control_message = "按提示完成校准，切换动作会取消本次校准"
         elif name == "exerciseCalibrationCancel":
             # The selected action stays (its route); its start pose is not established.
             was_active = exercise_calibration.active
@@ -1267,14 +1269,12 @@ async def main_async(args: argparse.Namespace) -> None:
             pending = pending_exercise_start
             countdown_frames_left = pending.duration_frames - pending.elapsed_frames
             if pending.advance(frame_steps):
-                # WHY: samples accumulated during preparation are discarded at the reset boundary.
-                frames = frames[max(0, countdown_frames_left):]
+                # reset_action_state clears history. Save only the last half second first.
+                preparation_samples = _preparation_samples(
+                    calibrator._history, frames[:countdown_frames_left], resolved.labels)
+                frames = frames[countdown_frames_left:]
                 action, requested_pose = pending.action, pending.start_pose
                 pending_exercise_start = None
-                # The end of the preparation is the first, unconditional reset: whatever the user is
-                # doing now becomes the start pose.  Capture samples BEFORE reset_action_state()
-                # clears calibrator._history.
-                preparation_samples = np.asarray(calibrator._history)[-PREP_RESET_FRAMES:].copy()
                 await reset_action_state("exerciseCalibrationStart", action)
                 prior_before_start = arm_prior_enabled
                 reach_heading.activate(None)
@@ -1284,7 +1284,9 @@ async def main_async(args: argparse.Namespace) -> None:
                 prep_passed, prep_message = reset_start_pose(
                     calibrator, preparation_samples, action, exercise_calibration.start_pose)
                 if prep_passed:
-                    pending_prep_reset = (action, exercise_calibration.start_pose)
+                    # The session is already fresh. Apply the provisional reference before
+                    # feeding any hold samples. Only publish a startPose after the final reset.
+                    leg_chain.activate_start_pose(action, exercise_calibration.start_pose)
                 print(prep_message, file=sys.stderr)
                 if exercise_arm_prior_backup is None:
                     exercise_arm_prior_backup = prior_before_start
@@ -1373,37 +1375,8 @@ async def main_async(args: argparse.Namespace) -> None:
         calibration_message = calibrator.advance(frame_steps)
         exercise_event = exercise_calibration.advance(frame_steps)
         rebase = None     # (action, start pose): activate the calibrated start pose
-        if pending_prep_reset is not None:
-            # WHY: The model restarts from the start pose right after the preparation; the hold's
-            # end gives the second (final) reset and rebase below.
-            rebase, pending_prep_reset = pending_prep_reset, None
-        preserve_start_context = False  # retained for replay event compatibility; live calibration always rebases
         if exercise_event is not None:
             calibration_message = exercise_event["message"]
-            # The lying-cat start hold is also the mounting-calibration pose.  Older
-            # calibration recordings could report cat_neutral as successfully checked
-            # while leaving all limb mounting corrections at identity.  That makes the
-            # contact rule receive incorrectly oriented wrist/shank measurements.  Make
-            # the fit explicit immediately before the context rebase; fitting from raw
-            # history is idempotent when ExerciseCalibration already performed it.
-            if (exercise_calibration.action == "lyingcat"
-                    and exercise_event.get("pose") == "cat_neutral"
-                    and "start pose fit" not in exercise_event.get("message", "")
-                    and exercise_calibration.outcome == "complete"):
-                fitted, fit_message = fit_start_pose(
-                    calibrator,
-                    np.asarray(calibrator._history)[-START_POSE_SEARCH_FRAMES:],
-                    "lyingcat",
-                    exercise_calibration.start_pose,
-                )
-                if fitted:
-                    calibration_message += f"；{fit_message}"
-                else:
-                    # Do not rebase a lying-cat model on uncalibrated limb axes.  Keep
-                    # the previous calibration and require the user to repeat the hold.
-                    calibration_message += f"；{fit_message}"
-                    exercise_calibration.outcome = "failed"
-                    exercise_calibration.active = False
             if input_recorder is not None:
                 input_recorder.write_event("exercisePoseCalibrate", **exercise_event)
             lifecycle("calibrationPoseStep", pose=exercise_event.get("pose"),
@@ -1419,17 +1392,13 @@ async def main_async(args: argparse.Namespace) -> None:
                                                startPose=exercise_calibration.start_pose)
                 if outcome == "complete":
                     rebase = (exercise_calibration.action, exercise_calibration.start_pose)
-                    # WHY: the hold was captured with the pre-fit model context.  Once its
-                    # sensor corrections are committed, that context is no longer valid.
-                    preserve_start_context = False
                 await apply_control({"command": "calibrationSessionEnd"})
-                calibration_message += ((f"；全部校准完成，模型沿用点击重置时的特征参考")
+                calibration_message += ((f"；校准完成，已根据保持姿势重建模型参考")
                                         if outcome == "complete" else
                                         "；校准未通过，已恢复原校准；模型继续输出，动作后处理已停用，可重新校准")
         if pending_start_pose_fit is not None:
             fit_action, fit_pose = pending_start_pose_fit
             pending_start_pose_fit = None
-            preserve_start_context = False
             # WHY: A start pose is an unconditional reset (start_pose_fit.reset_calibrator), not a check.
             passed, calibration_message = reset_start_pose(
                 calibrator, np.asarray(calibrator._history)[-int(START_HOLD_SECONDS * MODEL_FPS):],
@@ -1492,6 +1461,9 @@ async def main_async(args: argparse.Namespace) -> None:
                 input_recorder.write_event("poseCalibrationResult", message=calibration_message,
                                            corrections=calibrator.corrections.tolist())
         frame_index += frame_steps
+        # A rebuilt adapter has no input yet and would send an identity pose to Unity.
+        if rebase is not None:
+            continue
         since_inference += frame_steps
         model_frame = frame_index - 1      # index of the newest frame in the window
         if warmup_frames > 0:
@@ -1538,9 +1510,7 @@ async def main_async(args: argparse.Namespace) -> None:
         # Model inference is CPU-bound, so keep SolarXR's WebSocket reader responsive.
         if hasattr(session, "set_action"):
             session.set_action(runtime_action)          # V7 small model: action-conditioned
-        # WHY: Viser runs the action-conditioned network from the first post-reset
-        # sample.  The calibration hold observes the same prediction stream; it never
-        # substitutes an exact template or rebuilds the click-time feature reference.
+        # The calibration hold observes the live action-conditioned prediction stream.
         output = await asyncio.to_thread(session.infer)
         root_translation = None
         if hasattr(session, "support_translation"):

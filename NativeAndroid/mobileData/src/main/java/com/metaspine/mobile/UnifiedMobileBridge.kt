@@ -2,6 +2,8 @@ package com.metaspine.mobile
 
 import android.content.Context
 import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.os.Handler
 import android.os.Looper
 import com.metaspine.mobile.data.*
@@ -62,16 +64,32 @@ object UnifiedMobileBridge {
         foreground()
     }
 
-    @JvmStatic fun workstationName(): String = LocalServerDiscovery.binding?.hospitalName ?: "未绑定医生端"
+    private val brand by lazy { HospitalBrand(application) }
+    @JvmStatic fun beihangLogo(): String =
+        application.resources.openRawResource(com.metaspine.mobile.unified.R.drawable.beihang).use {
+            android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP)
+        }
+    @JvmStatic fun hospitalLogo(): String = brand.logo()
+    @JvmStatic fun showHospitalLogo(): Boolean = brand.matches(LocalServerDiscovery.binding)
+    // Wired glasses and wireless casting both expose a presentation display.
+    @JvmStatic fun hasTrainingDisplay(): Boolean {
+        val manager = application.getSystemService(DisplayManager::class.java) ?: return false
+        return manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).any {
+            it.displayId != Display.DEFAULT_DISPLAY && it.isValid && it.state == Display.STATE_ON
+        }
+    }
+
+    @JvmStatic fun workstationName(): String = LocalServerDiscovery.binding?.let {
+        if (brand.matches(it)) "已绑定" else it.hospitalName
+    } ?: "未绑定医生端"
     @JvmStatic fun workstationBound(): Boolean = LocalServerDiscovery.binding != null
     @JvmStatic fun openWorkstationScanner(host: android.app.Activity, target: String) {
         check(users.activeAccountId() == null) { "请先退出患者账号再更换工作站" }
         callbackTarget = target
         host.runOnUiThread { host.startActivity(Intent(host, WorkstationPairingActivity::class.java)) }
     }
-    suspend fun acceptWorkstation(binding: WorkstationBinding) = withContext(Dispatchers.Main) {
+    suspend fun acceptWorkstation(access: AuthorizedWorkstation) = withContext(Dispatchers.Main) {
         check(users.activeAccountId() == null) { "请先退出登录" }
-        if (binding == LocalServerDiscovery.binding) return@withContext
         identityGeneration.incrementAndGet()
         sync.close()
         liveTraining.stop()
@@ -81,10 +99,11 @@ object UnifiedMobileBridge {
         jobs.joinAll()
         users.close()
         routineStore.close()
-        WorkstationBinding.save(application, binding)
+        WorkstationBinding.save(application, access)
         LocalServerDiscovery.initialize(application)
         initializeStores()
-        unityMessage("OnWorkstationBound", "已绑定：${binding.hospitalName}，请注册或登录")
+        unityMessage("OnWorkstationBound", if (brand.matches(access.binding)) "绑定成功，请注册或登录"
+            else "已绑定：${access.binding.hospitalName}，请注册或登录")
     }
 
     @JvmStatic fun authenticate(account: String, password: String): Boolean = false

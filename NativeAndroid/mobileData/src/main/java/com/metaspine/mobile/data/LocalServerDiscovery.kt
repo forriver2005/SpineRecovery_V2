@@ -39,14 +39,26 @@ object LocalServerDiscovery {
 
     @Synchronized fun initialize(context: Context) {
         resolver?.close()
-        binding = WorkstationBinding.read(context)
-        resolver = binding?.let { Resolver(context.applicationContext, it.trust, it.origin) }
+        val saved = WorkstationBinding.read(context)
+        val token = saved?.let { WorkstationBinding.token(context, it) }
+        binding = saved?.takeIf { token != null }
+        resolver = binding?.let { Resolver(context.applicationContext, it.trust, it.origin, token) }
+    }
+
+    @Synchronized internal fun authorizationLost(connection: HttpURLConnection) {
+        val current = resolver ?: return
+        if (current.connectionKey(connection) == null) return
+        binding?.let { WorkstationBinding.forgetToken(current.context, it) }
+        binding = null
+        resolver = null
+        current.close()
     }
 
     fun openConnection(url: URL): HttpURLConnection =
         configuredResolver().open(url)
 
-    fun redeem(context: Context, code: PairingCode, installationId: String): WorkstationBinding {
+    fun redeem(context: Context, code: PairingCode): AuthorizedWorkstation {
+        val installationId = PatientCredentials.installationId(WorkstationStorageContext(context, code.binding.workstationId))
         val candidate = Resolver(context.applicationContext, code.binding.trust, code.binding.origin)
         val connection = candidate.open(URL(code.binding.origin + "/api/patient/workstation-pair"))
         try {
@@ -56,7 +68,8 @@ object LocalServerDiscovery {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use { it.write(JSONObject().put("token", code.token)
-                .put("installationId", installationId).toString().toByteArray()) }
+                .put("installationId", installationId).put("authorizationVersion", 2)
+                .put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").toString().toByteArray()) }
             val status = connection.responseCode
             val stream = if (status == 200) connection.inputStream else connection.errorStream
             val bytes = stream?.use { input ->
@@ -72,9 +85,12 @@ object LocalServerDiscovery {
             require(bytes.size <= 8192) { "医生端响应过长" }
             val json = JSONObject(String(bytes, Charsets.UTF_8))
             check(status == 200 && json.optInt("code", -1) == 0) { json.optString("message", "绑定失败，请重新扫码") }
-            val result = WorkstationBinding.parse(json.getJSONObject("data"))
+            val data = json.getJSONObject("data")
+            val result = WorkstationBinding.parse(data)
             check(result == code.binding) { "医生端身份与二维码不一致" }
-            return result
+            val token = data.optString("phoneToken")
+            check(token.matches(Regex("[A-Za-z0-9_-]{43}"))) { "请先升级医生端，再扫码绑定" }
+            return AuthorizedWorkstation(result, token, data.getString("phoneId"))
         } finally { connection.disconnect(); candidate.close() }
     }
 
@@ -90,7 +106,8 @@ object LocalServerDiscovery {
     private data class Endpoint(val candidate: LocalServerCandidate, val wifi: WifiSnapshot,
                                 val epoch: Long, val checkedAt: Long)
 
-    private class Resolver(context: Context, private val trust: LocalServerTrust, private val origin: String) {
+    private class Resolver(val context: Context, private val trust: LocalServerTrust, private val origin: String,
+                           private val phoneToken: String? = null) {
         @Volatile private var closed = false
         fun close() {
             closed = true
@@ -232,6 +249,8 @@ object LocalServerDiscovery {
         fun open(url: URL): HttpURLConnection {
             val captured = resolve(LocalServerProtocol.origin(url))
             val connection = pinnedConnection(LocalServerProtocol.physicalUrl(url, captured.candidate), captured.wifi)
+            if (phoneToken != null && (url.path.startsWith("/api/patient/") || url.path.startsWith("/api/training/")))
+                connection.setRequestProperty("X-MetaSpine-Phone", phoneToken)
             connections[connection] = captured
             validate(connection)
             return connection

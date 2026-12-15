@@ -10,6 +10,11 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
     public SideBridgePoseScoring sideBridge;
     public RecordedActionHoldScoring recordedAction;
     public readonly HipThrustHoldRule Rule = new HipThrustHoldRule();
+    public event System.Action HoldHitEntered;
+    bool previousHoldHit;
+    public bool IsTimedHold => transport!=null&&transport.Hold30Timeline!=null&&!transport.Hold30Timeline.UsesRecordedTiming;
+    public bool HoldAccepted => recordedAction!=null?recordedAction.Accepted:
+        sideBridge!=null?MatchesSideBridgeCoach():MatchesHipCoach();
     public float Progress { get; private set; }
     public float Quality { get; private set; }
     public bool TargetsReady { get; private set; }
@@ -36,6 +41,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
         sideBridge.Rule.HoldingCorrectly?"姿势达标 · 有效保持中":
         sideBridge.Rule.Phase==SideBridgeHoldRule.Stage.Lowering?"请完全放下后计次":"请按教练调整抬起幅度和姿势";
     readonly HipThrustHoldGeometry geometry = new HipThrustHoldGeometry();
+    internal HipThrustHoldGeometry Geometry => geometry;
     readonly HipThrustHoldGeometry coachGeometry = new HipThrustHoldGeometry();
     AvatarMotionSource motion;
     int lastCounter;
@@ -64,7 +70,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
         if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name.StartsWith("SideBridgeOpposite"))
             supportSide = SideBridgePoseGeometry.SupportSide.Right;
         if (sideBridge != null) sideBridge.SetSupportSide(supportSide);
-        Rule.Reset(difficulty); Progress=Quality=MatchedDelay=0; InputFresh=false;coachHistory.Clear();
+        previousHoldHit=false; Rule.Reset(difficulty); Progress=Quality=MatchedDelay=0; InputFresh=false;coachHistory.Clear();
         minimumTrackingQuality=GameDifficultyPolicy.FollowingThreshold(difficulty);
         progressTolerance=GameDifficultyPolicy.BridgeProgressTolerance(difficulty);
         if(sideBridge!=null) sideBridge.Begin(difficulty);
@@ -81,27 +87,14 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
     {
         var animator=transport.CoachAnimator; var timeline=transport.PhaseTimeline;
         if(animator==null || !animator.isHuman || timeline==null) return false;
-        var state=animator.GetCurrentAnimatorStateInfo(0); float speed=animator.speed;
-        try
-        {
-            if(sideBridge!=null) return sideBridge.CaptureTargets(transport);
-            using(var patient=new PatientPoseReference(animator,calibration!=null?calibration.UserAnimator:null))
-            {
-            Sample(timeline.cycles[0].liftStartFrame);
-            patient.Apply();
-            if(!geometry.TryMeasurePose(patient.Animator,out geometry.restTarget)||!coachGeometry.TryMeasurePose(animator,out coachGeometry.restTarget)) return false;
-            Sample(HipThrustHold30Timeline.PeakFrame(timeline,0));
-            patient.Apply();
-            if(!geometry.TryMeasurePose(patient.Animator,out geometry.holdTarget)||!coachGeometry.TryMeasurePose(animator,out coachGeometry.holdTarget)) return false;
-            if(geometry.restTarget.hasBridgeLift && geometry.holdTarget.hasBridgeLift &&
-               geometry.restTarget.bridgeLiftRatio>geometry.holdTarget.bridgeLiftRatio)
-            { var swap=geometry.restTarget; geometry.restTarget=geometry.holdTarget; geometry.holdTarget=swap; }
-            return true;
-            }
-        }
-        finally { animator.Play(state.fullPathHash,0,state.normalizedTime); animator.Update(0); animator.speed=speed; }
-        void Sample(int frame)
-        { animator.Play(transport.RoutineStateName,0,frame/timeline.sourceClip.frameRate/timeline.sourceClip.length); animator.Update(0); }
+        if (sideBridge == null)
+            return geometry.CaptureTargets(animator, calibration != null ? calibration.UserAnimator : null,
+                timeline, transport.RoutineStateName, coachGeometry, Rule.ContinuousHold);
+
+        var state = animator.GetCurrentAnimatorStateInfo(0);
+        float speed = animator.speed;
+        try { return sideBridge.CaptureTargets(transport); }
+        finally { animator.Play(state.fullPathHash, 0, state.normalizedTime); animator.Update(0); animator.speed = speed; }
     }
 
     // Observe packet freshness even while the transport is paused. Otherwise a
@@ -124,7 +117,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
         {
             recordedAction.Tick(deltaTime,valid);HasMeasurement=recordedAction.Measured;
             Progress=recordedAction.Progress;Quality=TrackingQuality=recordedAction.Quality;
-            return;
+            ObserveHoldHit();return;
         }
         if(sideBridge!=null&&TargetsReady)sideBridge.UpdateReference();
         Progress=Quality=TrackingQuality=CoachProgress=0;HasMeasurement=false;
@@ -144,6 +137,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
                 valid=valid&&HipThrustHoldGeometry.HasSupineSupport(pose,geometry.holdTarget);
                 if(valid)
                 {
+                    geometry.CorrectSetOffset(pose);
                     Progress=geometry.CalculateProgress(pose); Quality=geometry.CalculatePoseQuality(pose,geometry.holdTarget,true);
                     if(geometry.TryMeasurePose(transport.CoachAnimator,out var expected))
                     {
@@ -184,9 +178,20 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
                 ?Mathf.Min(Quality,TrackingQuality):0;
             Rule.Step(Progress,holdQuality,deltaTime,valid,eligible);
         }
+        ObserveHoldHit();
+    }
+    void ObserveHoldHit()
+    {
+        bool hit=false;
+        if(IsTimedHold && (recordedAction==null||!recordedAction.IsLimbAction))
+            foreach(var rep in transport.AssessmentRepetitions())
+                if(transport.Elapsed>=rep.top&&transport.Elapsed<rep.lower){hit=HoldAccepted;break;}
+        if(hit&&!previousHoldHit)HoldHitEntered?.Invoke();
+        previousHoldHit=hit;
     }
     public void BreakContinuity()
     {
+        previousHoldHit=false;
         recordedAction?.BreakContinuity();
         Rule.BreakContinuity();
         if (sideBridge != null) sideBridge.Rule.BreakContinuity();

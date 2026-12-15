@@ -32,6 +32,12 @@ public static class MainIntegrationVerification
             "Existing scene tracking references resolve to the mobile adapter");
         Check(AssetDatabase.LoadAssetAtPath<MonoScript>(bridge).GetClass() == typeof(VmcGameModeSourceBridge),
             "New VMC bridge resolves to its own script");
+        foreach (var scene in EditorBuildSettings.scenes.Where(s => s.enabled &&
+                     PracticeSessionController.IsCurrentCoachScene(Path.GetFileNameWithoutExtension(s.path))))
+        {
+            Check(AssetDatabase.GetDependencies(scene.path, false).Contains(adapter),
+                "Coach scene references the imported tracking adapter: " + scene.path);
+        }
     }
 
     private static void VerifyBuildScenes()

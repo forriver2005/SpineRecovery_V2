@@ -48,7 +48,7 @@ public static class PrescriptionGameSetsVerification
         Directory.CreateDirectory(Folder);
         string save=JsonFileStore.PathFor("unified-training-session.json");
         SessionState.SetBool(Flag+"HadSave",File.Exists(save));if(File.Exists(save))File.Copy(save,Folder+"session.backup",true);
-        File.WriteAllText(Report,"Integrated app and games. Synthetic model acceptance, real UDP. Natural gameplay at 4x, prescribed real-time rests and real 10s auto-start. Survey submitted at service boundary; no live doctor server.\n");
+        File.WriteAllText(Report,"Integrated app and games. Synthetic model acceptance, real UDP. Natural gameplay at "+(limb?1:4)+"x, prescribed real-time rests and real 10s auto-start. Survey submitted at service boundary; no live doctor server.\n");
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
         SessionState.SetBool(Flag,true);Subscribe();EditorApplication.isPlaying=true;
     }
@@ -62,10 +62,20 @@ public static class PrescriptionGameSetsVerification
         var joints=new float[96];for(int i=0;i<24;i++)joints[i*4+3]=1;
         Set(frame,"joints",joints);Set(frame,"rootTranslation",new float[3]);Set(frame,"actionState",state);
         Set(model,"action",action);Set(model,"startPose","synthetic-accepted");Set(model,"calibrationSessionId",1);Set(model,"newestFrame",-1);
-        Set(model,"calibrationFrame",frame);Set(model,"calibrationRevision",(int)Get(model,"calibrationRevision")+1);
-        Set(model,"lifetime",new CancellationTokenSource());frames=0;
+        Set(model,"lifetime",new CancellationTokenSource());Model.GetMethod("BeginPoseApplication",F)?.Invoke(model,null);frames=0;
     }
-    static void Feed(){Set(frame,"frame",++frames);Call(model,"Accept",frame);}
+    static PatientPoseReference limbPose;
+    static void Feed()
+    {
+        Set(frame,"frame",++frames);Call(model,"Accept",frame);
+        if(!Limb || game.rhythm==null) return;
+        // Apply the recording after the synthetic tracker frame so the real notes can be judged.
+        Call(model,"LateUpdate");
+        var scorer=game.scorer;
+        if(scorer.CoachAnimator==null || scorer.UserAnimator==null) return;
+        limbPose??=new PatientPoseReference(scorer.CoachAnimator,scorer.UserAnimator);
+        limbPose.Apply();
+    }
     static void Result(FinalTrainingResult result)
     {
         Check(ids.Add(result.AttemptId),"Duplicate settled attempt");publishes++;results.Add(result);
@@ -93,6 +103,31 @@ public static class PrescriptionGameSetsVerification
             if(observedRep==i&&seenHold&&clock>=reps[i].lower){Check(Math.Abs(clock-holdAt-target)<.5,"Natural hold duration mismatch");Log("HOLD "+(clock-holdAt).ToString("F3")+" / "+target+" game seconds");seenHold=false;}
         }
     }
+    static double nextProgressCheck;
+    static void CheckLiveProgress(PrescriptionGameSets adapter)
+    {
+        double now=EditorApplication.timeSinceStartup;
+        if(now<nextProgressCheck && adapter.CompletedSets==previousSet) return;
+        nextProgressCheck=now+.25;
+        var live=service.CaptureLiveProgress();
+        if(live.side!="none")
+        {
+            var games=service.CurrentPlan.actions.Where(a=>
+                a.prescriptionItemId==live.prescriptionItemId && a.arTaskType=="game_training" && a.actionId==live.actionId).ToArray();
+            int offset=Array.IndexOf(games,service.CurrentPlan.actions[live.stepIndex]);
+            Check(live.oneSetPerStep && live.setCount==games.Length && live.setIndex==offset,
+                "Incorrect live side round");
+        }
+        else if(adapter.RestRemaining>0)
+            Check(live.state=="resting" && live.setIndex==adapter.CompletedSets-1 && live.completedReps==adapter.Reps,
+                "Rest must report the set that just finished");
+        else if(adapter.CanStart && game.IsMenuVisible)
+            Check(live.state=="preparing" && live.setIndex==adapter.CompletedSets && live.completedReps==0 && live.holdRemaining==0,
+                "Preparation retained the previous set's counters");
+        if(game.rhythm!=null && game.rhythm.IsRunning)
+            Check(live.state=="training" && live.completedReps==game.coach.CompletedActionRepetitions,
+                "Dynamic limb progress must follow the playing action");
+    }
     static void Tick()
     {
         if(!EditorApplication.isPlaying||EditorApplication.isCompiling)return;
@@ -109,7 +144,9 @@ public static class PrescriptionGameSetsVerification
                 var plan=Plan();
                 Check(TrainingSessionService.PreparePrescriptionPlan(plan),"Doctor plan rejected");SetAuto(service,"CurrentPlan",plan);
                 Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan),"Cannot initialize prescribed session");
-                SpineFlowTrainingSession.GameResultReady+=Result;Time.timeScale=4;
+                SpineFlowTrainingSession.GameResultReady+=Result;
+                // Rhythm notes use the unscaled audio clock. Keep the coach animation in sync.
+                Time.timeScale=Limb?1:4;
                 SceneManager.LoadScene(service.SkipRemainingPrescriptionCoaches());stage=1;return;
             }
             // Coach/survey orchestration uses existing app service; no AppShell UI or real sensor-fitting claim.
@@ -120,6 +157,7 @@ public static class PrescriptionGameSetsVerification
             }
             if(current!=game)
             {
+                limbPose?.Dispose();limbPose=null;
                 game=current;fed=false;at=EditorApplication.timeSinceStartup;previousSet=-1;restObserved=restClicked=restSkipped=false;
                 game.menu.TrainingStarted+=Started;readyAt=EditorApplication.timeSinceStartup;
             }
@@ -142,17 +180,26 @@ public static class PrescriptionGameSetsVerification
                 ConfigureModel();readyAt=EditorApplication.timeSinceStartup;stage=3;Log("PASS disconnect blocked start; recalibrated model resumed");
             }
             Feed();
-            if(EditorApplication.timeSinceStartup-at>.5)
-                foreach(var p in UnityEngine.Object.FindObjectsOfType<CoachCalibrationPanel>())UnityEngine.Object.DestroyImmediate(p);
             if(!lossTested&&game.CanStartTraining)
             {lossTested=true;at=EditorApplication.timeSinceStartup;stage=2;return;}
             if(stage==2)return;
             var adapter=game.PrescriptionSets;Check(adapter!=null,"No game-side set adapter");
+            CheckLiveProgress(adapter);
+            if(Limb && game.rhythm!=null && game.IsPlaying && game.coach.AssessmentDurations.Length>0)
+                Check(game.coach.AssessmentDurations.Length==adapter.Reps && game.coach.CurrentTotalScoredSegments==2*adapter.Reps,
+                    "Dynamic limb playback must schedule only the current set: "+game.gameObject.scene.name);
             if(starts==0&&EditorApplication.timeSinceStartup-readyAt>25)
                 throw new Exception("No auto start: ready="+game.CanStartTraining+" gate="+game.menu.TrainingStartAllowed()+" timer="+auto?.IsCounting+" seconds="+auto?.SecondsRemaining+" focused="+(auto==null?"null":Get(auto,"focused"))+" sets="+adapter.Sets+" allowed="+adapter.CanStart+" autoGate="+typeof(GameWorkoutScene).GetProperty("CanAutoStartFromPreparation",F).GetValue(game)+" active="+auto?.isActiveAndEnabled+" button="+auto?.GetComponent<UnityEngine.UI.Button>().IsInteractable()+" paused="+(auto==null?"null":Get(auto,"paused"))+" time="+Time.timeScale+" audio="+AudioListener.pause+" playing="+game.IsPlaying+" menu="+game.IsMenuVisible+" panel="+((GameObject)Get(game,"panel")).activeInHierarchy);
             if(adapter.CompletedSets!=previousSet)
             {
                 if(previousSet>=0){sets++;restAt=EditorApplication.timeSinceStartup;restObserved=true;restClicked=restSkipped=false;
+                    if(Limb && game.rhythm!=null)
+                    {
+                        var score=game.FinalScore;
+                        Log($"HITS {game.gameObject.scene.name} set={adapter.CompletedSets} {score.SuccessfulHits}/{score.ExpectedHits}");
+                        Check(score.ExpectedHits==2*adapter.Reps && score.SuccessfulHits==score.ExpectedHits,
+                            "Expected one hand and one foot hit per repetition in every set");
+                    }
                     Check(Math.Abs(adapter.RestRemaining - ((!adapter.Finished || service.RestAfterCurrentPrescriptionStep) ? adapter.RestSeconds : 0)) < 1, "Wrong prescribed rest");
                     restObserved = adapter.RestRemaining > 0;
                     Check(adapter.Finished==SpineFlowTrainingSession.CurrentPrescriptionGameCompleted,"App completed partial sets");
@@ -206,8 +253,9 @@ public static class PrescriptionGameSetsVerification
             Log("ITEM completed; next="+(nextScene??"end"));
             if(nextScene==null)
             {
-                Check(starts==(Star?5:Limb?4:9)&&sets==(Star?5:Limb?4:9)&&publishes==(Star?3:Limb?3:7),"Unexpected total sets/results: "+starts+"/"+sets+"/"+publishes);
-                Log(Star?"PASS star prescription: bird-dog, dead-bug, repeated bird-dog; 3 items, 5 sets, zero/two-second rests and no final rest, 3 surveys":Limb?"PASS limb prescription: bird-dog, dead-bug, lying-cat; 4 natural sets, explicit rest skip, real rests, single results and feedback":"PASS full prescription: 4 items, 9 sets, 7 phone game steps, rest gates (explicit skip="+SkipRests+"), 10s auto starts, exact hold targets, one result per step, feedback and next-action calibration");Finish(0);return;
+                int expectedSets=Star||Limb?5:9;
+                Check(starts==expectedSets&&sets==expectedSets&&publishes==(Star||Limb?3:7),"Unexpected total sets/results: "+starts+"/"+sets+"/"+publishes);
+                Log(Star?"PASS star prescription: bird-dog, dead-bug, repeated bird-dog; 3 items, 5 sets, zero/two-second rests and no final rest, 3 surveys":Limb?"PASS bird-dog and dead-bug each played two sets of three, followed by one lying-cat set":"PASS full prescription: 4 items, 9 sets, 7 phone game steps, rest gates (explicit skip="+SkipRests+"), 10s auto starts, exact hold targets, one result per step, feedback and next-action calibration");Finish(0);return;
             }
             SceneManager.LoadScene(service.SkipRemainingPrescriptionCoaches());
         }
@@ -216,28 +264,29 @@ public static class PrescriptionGameSetsVerification
     static TrainingPlan Plan()
     {
         var actions = new List<TrainingAction>(); int position = 0;
-        void Item(string key, int sets, int hold, int rest, bool bilateral = false)
+        void Item(string key, int sets, int hold, int rest, bool bilateral = false, int reps = 1)
         {
             foreach (string side in bilateral ? new[] { key, "side_bridge_right_hold30" } : new[] { key })
             {
                 var entry = TrainingActionCatalog.Find(side);
                 actions.Add(new TrainingAction { actionId = side+"_coach", actionName = bilateral ? "侧桥" : side,
-                    arTaskType = "coach_training", sceneName = entry.Coach, sets = 1, reps = bilateral ? 2 : 4,
+                    arTaskType = "coach_training", sceneName = entry.Coach, level = "standard", sets = 1, reps = bilateral ? 2 : 4,
                     holdSeconds = 0, restSeconds = rest, prescriptionItemId = 100+position, prescriptionPosition = position });
                 for (int i=0; i<(bilateral?sets:1); i++) actions.Add(new TrainingAction {
                     actionId=side+"_game", actionName=bilateral?"侧桥":side, arTaskType="game_training", sceneName=entry.Game,
-                    sets=bilateral?1:sets,reps=1,holdSeconds=hold,restSeconds=rest,prescriptionItemId=100+position,prescriptionPosition=position });
+                    level="standard",sets=bilateral?1:sets,reps=reps,holdSeconds=hold,restSeconds=rest,prescriptionItemId=100+position,prescriptionPosition=position });
             }
             position++;
         }
         if (Star) { Item("bird_dog_star_hold",2,5,0); Item("dead_bug_star_hold",2,7,2); Item("bird_dog_star_hold",1,3,600); }
-        else if (Limb) { Item("bird_dog",2,0,7); Item("dead_bug",1,0,17); Item("cat_camel",1,0,600); }
-        else { Item("hip_thrust_hold30",2,20,0); Item("side_bridge_hold30",2,45,2,true); Item("curl_up",2,0,7); Item("hip_thrust_curve",1,0,600); }
+        else if (Limb) { Item("bird_dog",2,0,7,reps:3); Item("dead_bug",2,0,17,reps:3); Item("cat_camel",1,0,600); }
+        else { Item("hip_thrust_hold30",2,20,30); Item("side_bridge_hold30",2,45,2,true); Item("curl_up",2,0,7); Item("hip_thrust_curve",1,0,600); }
         return new TrainingPlan { accountId="audit-synthetic",patientId="audit-synthetic",sessionId="sets-verification",
             startedAt="2026-12-08T00:00:00.000Z",prescriptionOrderId=9001,prescriptionContractVersion=2,gender="female",actions=actions.ToArray() };
     }
     static void Finish(int code)
     {
+        limbPose?.Dispose();limbPose=null;
         SessionState.SetBool(Flag,false);SessionState.SetBool(Flag+"Star",false);EditorApplication.update-=Tick;Application.logMessageReceived-=Observe;
         SpineFlowTrainingSession.GameResultReady-=Result;Time.timeScale=1;
         string save=JsonFileStore.PathFor("unified-training-session.json");

@@ -9,7 +9,7 @@ public class PracticeSessionController : MonoBehaviour
 {
     public enum CoachOrientationMode
     {
-        FollowUser = 0,
+        FixedCoach = 0,
         AlignUserToCoach = 1
     }
 
@@ -50,11 +50,10 @@ public class PracticeSessionController : MonoBehaviour
     [SerializeField] private GameObject coachLabel;
 
     [Header("Avatar Direction")]
-    [Tooltip("A: coach follows the user's display heading. B: user display aligns to the authored coach view.")]
+    [Tooltip("A: align the user once after calibration. B: continuously align the user to the coach.")]
     [SerializeField] private CoachOrientationMode orientationMode =
-        CoachOrientationMode.FollowUser;
+        CoachOrientationMode.FixedCoach;
     [SerializeField] private float coachFollowRotationSpeed = 5f;
-    [SerializeField] private TMP_FontAsset orientationFont;
     [Tooltip("Keep the user avatar's rendered direction aligned with the coach " +
         "inside their shared camera-facing presentation space, independent of " +
         "the tracked person's room heading.")]
@@ -111,17 +110,22 @@ public class PracticeSessionController : MonoBehaviour
     // 是否已经配置过难度
     private DisplayYawRestore displayYawRestore;
     private DisplayYawRestore userDisplayYawRestore;
+    private DisplayYawRestore floorDisplayRestore;
+    private FiveImuVmcSession imuSession;
+    private CoachAvatarVisual coachVisual;
+    private Camera practiceCamera;
+    private bool previousOrthographic;
+    private float previousSize;
+    private CoachAvatarVisual.GroundSampler userGround;
+    private int groundPoseVersion = -1;
+    private float userFloor;
     private float coachDisplayYaw;
+    internal float? LibraryPitch { get; private set; }
+    private Vector3 preparationHeading;
     private float preparationCoachScale = 1f;
     private float userDisplayYaw;
-    private bool aligningInitialUserYaw;
-    private enum FollowHeadingAxis { None, Upright, Headward }
-    private FollowHeadingAxis followHeadingAxis;
-    private FollowHeadingAxis pendingFollowAxis;
-    private float pendingFollowYaw;
-    private float pendingFollowSeconds;
-    private float acceptedFollowYaw;
-    private bool hasFollowTarget;
+    private float targetUserDisplayYaw;
+    private int alignedCalibration = -1;
     private bool difficultyConfigured;
     private string coachingDifficultyKey = "simple";
     private bool practiceRunning;
@@ -144,9 +148,9 @@ public class PracticeSessionController : MonoBehaviour
     private Transform authoredCoachRoot;
     private Quaternion authoredCoachLocalRotation = Quaternion.identity;
     private bool hasAuthoredCoachRotation;
-    private GameObject orientationSelectionRoot;
     private bool trainingPlaybackStarted;
     private bool coachResultFinalized;
+    private bool prescriptionGamePending;
     private float introductionWaitElapsed;
     private int introductionGeneration;
     private bool introductionVoiceFinished;
@@ -245,6 +249,7 @@ public class PracticeSessionController : MonoBehaviour
 
         displayYawRestore = gameObject.AddComponent<DisplayYawRestore>();
         userDisplayYawRestore = gameObject.AddComponent<DisplayYawRestore>();
+        floorDisplayRestore = gameObject.AddComponent<DisplayYawRestore>();
         ApplyDefaultDifficulty();
         SpineFlowTrainingSession.MobileSessionAccepted += ApplyPlannedTrainingVolume;
         CoachEventBus.CoachSessionCompleted += HandleCoachTimelineCompleted;
@@ -279,7 +284,7 @@ public class PracticeSessionController : MonoBehaviour
         string scene = gameObject.scene.name;
         bool tutorial = CoachModeNavigation.ConsumeTutorial(scene, out string difficulty);
         if (!tutorial && !IsCurrentCoachScene(scene)) return;
-        orientationMode = CoachOrientationMode.FollowUser;
+        orientationMode = CoachOrientationMode.FixedCoach;
         if (tutorial) SetCoachingDifficultyKey(difficulty);
         StartPractice();
     }
@@ -300,7 +305,6 @@ public class PracticeSessionController : MonoBehaviour
         CoachEventBus.CoachHardStopRequested -= HandleLessonHardStop;
         CancelPracticeIntroduction(false);
         ResetUserDirectionLock();
-        DestroyOrientationSelection();
 
         if (coachActionController != null)
         {
@@ -335,6 +339,18 @@ public class PracticeSessionController : MonoBehaviour
 
     private void LateUpdate()
     {
+        // Wait until every OnAllComplete listener has finished recording the coach result.
+        if (prescriptionGamePending)
+        {
+            var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
+            if (training?.CanAutoAdvance == true && training.AllowsPrescriptionCoach(gameObject.scene.name) &&
+                SpineFlowTrainingSession.CurrentPrescriptionCoachReady)
+            {
+                prescriptionGamePending = false;
+                CoachModeNavigation.OpenGameFromCoach(gameObject.scene.name);
+            }
+            return;
+        }
         if (MobileCoachControls.IsPaused)
         {
             if (practiceRunning) ApplyDisplayOrientation(0f);
@@ -364,41 +380,48 @@ public class PracticeSessionController : MonoBehaviour
         // Sample the source pose, never the display correction from a previous call.
         displayYawRestore.Restore();
         userDisplayYawRestore.Restore();
+        floorDisplayRestore.Restore();
+        if (avatarDirectionReference == null)
+            avatarDirectionReference = FindSharedDisplayReference(user.transform, coach.transform);
+        if (LibraryPitch is float pitch)
+        {
+            if (practiceCamera != null)
+            {
+                // Reserve the full turning radius of a lying avatar in each half.
+                practiceCamera.orthographic = true;
+                practiceCamera.orthographicSize = Mathf.Max(.60f, 1.19f / practiceCamera.aspect);
+            }
+            floorDisplayRestore.ApplyPitch(avatarDirectionReference, coach.transform.position, pitch);
+        }
+        // Use the presentation floor, independent of the camera's tilt.
+        Vector3 up = avatarDirectionReference != null ? avatarDirectionReference.up : ResolveWorldUp();
         bool allowPreparationZoom = !trainingPlaybackStarted && deltaTime > 0f;
         bool showCorrection = flowPresentation != null && flowPresentation.ShouldMagnifyPreparationCorrection;
         preparationCoachScale = allowPreparationZoom
             ? Mathf.MoveTowards(preparationCoachScale, showCorrection ? 1.38f : 1f, 2.4f * deltaTime)
             : 1f;
+        if (orientationMode == CoachOrientationMode.FixedCoach)
+        {
+            if (deltaTime > 0f) AlignCalibratedUser(user, up, deltaTime);
+            if (alignedCalibration >= 0)
+            {
+                // Yaw around the common normal preserves height between IMU samples.
+                if (imuSession != null && groundPoseVersion != imuSession.AppliedPoseVersion)
+                {
+                    userFloor = userGround.Height(avatarDirectionReference.position, up);
+                    if (!float.IsInfinity(userFloor)) groundPoseVersion = imuSession.AppliedPoseVersion;
+                }
+                float lift = coachVisual != null && !float.IsInfinity(userFloor) ? coachVisual.PracticeFloor - userFloor : 0f;
+                userDisplayYawRestore.Apply(user.transform, up, userDisplayYaw, lift);
+            }
+        }
         if (preparationCoachScale > 1f)
         {
-            displayYawRestore.ApplyScale(coach.transform, preparationCoachScale);
+            displayYawRestore.ApplyScale(coach.transform, preparationCoachScale, up, coachDisplayYaw);
             return;
         }
-        if (orientationMode == CoachOrientationMode.FollowUser)
+        if (orientationMode == CoachOrientationMode.FixedCoach)
         {
-            if (avatarDirectionReference == null)
-                avatarDirectionReference = FindSharedDisplayReference(user.transform, coach.transform);
-            // A camera tilt must not change what counts as lying or upright.
-            Vector3 up = avatarDirectionReference != null ? avatarDirectionReference.up : ResolveWorldUp();
-            if (deltaTime > 0f)
-            {
-                bool fresh = aligningInitialUserYaw
-                    ? FiveImuVmcSession.IsReady(gameObject.scene)
-                    : (poseScorer != null ? poseScorer.HasFreshGuidanceInput : HasFreshUserTrackerData());
-                if (fresh && TryGetFollowHeadings(user, coach, up, out Vector3 userDirection,
-                        out Vector3 coachDirection, out FollowHeadingAxis axis) &&
-                    TryCalculateYawAlignmentDegrees(coachDirection, userDirection, up, out float targetYaw))
-                {
-                    if (aligningInitialUserYaw)
-                        AlignInitialUserYaw(-targetYaw, deltaTime);
-                    else
-                        UpdateFollowYaw(axis, Mathf.DeltaAngle(0f, targetYaw + userDisplayYaw), deltaTime);
-                }
-                else
-                    ResetFollowHeadingAcquisition();
-            }
-            if (userDisplayYaw != 0f)
-                userDisplayYawRestore.Apply(user.transform, up, userDisplayYaw);
             displayYawRestore.Apply(coach.transform, up, coachDisplayYaw);
             return;
         }
@@ -410,6 +433,57 @@ public class PracticeSessionController : MonoBehaviour
         if (!TryCalculateYawAlignmentDegrees(coachHeading, userHeading,
                 avatarDirectionReference.up, out float coachToUser)) return;
         displayYawRestore.Apply(user.transform, avatarDirectionReference.up, -coachToUser);
+    }
+
+    private void InitializeCoachView()
+    {
+        Animator coach = motionRecorder.CoachAnimator;
+        if (coach == null) return;
+        var group = coach.GetComponentInParent<ViewFollowGroup>();
+        var motion = SpineFlowTrainingSession.CachedMotionPackage;
+        if (group == null || !CoachingActionLibrary.TryGetPracticeViewDirection(coach, motion, out var view)) return;
+
+        group.CalculateLibraryView(coach, view, out float pitch, out coachDisplayYaw);
+        practiceCamera = Camera.main;
+        if (practiceCamera == null) return;
+        previousOrthographic = practiceCamera.orthographic;
+        previousSize = practiceCamera.orthographicSize;
+        userGround = new CoachAvatarVisual.GroundSampler(motionRecorder.UserAnimator);
+        LibraryPitch = pitch;
+        imuSession = FiveImuVmcSession.ForScene(gameObject.scene);
+        coachVisual = coach.GetComponent<CoachAvatarVisual>();
+        coachVisual?.CapturePreparation(motion.segments[0].frames[0]);
+        avatarDirectionReference = group.transform;
+        TryGetBodyHeadwardDirection(coach, out var torso);
+        preparationHeading = Quaternion.AngleAxis(coachDisplayYaw, Vector3.up) *
+            group.transform.InverseTransformDirection(torso);
+    }
+
+    private void AlignCalibratedUser(Animator user, Vector3 up, float deltaTime)
+    {
+        // Reacquire only on a new calibration, never on pause, transient tracking loss
+        // or a change of coach appearance. Use the start pose even when resuming mid-rep.
+        if (imuSession == null || !LibraryPitch.HasValue) return;
+        if (alignedCalibration != imuSession.CalibrationGeneration)
+        {
+            if (!imuSession.HasAppliedPose ||
+                (introductionUserRenderers.Length > 0 &&
+                    !System.Array.Exists(introductionUserRenderers, r => r != null && r.enabled)) ||
+                !TryGetBodyHeadwardDirection(user, out var torso) ||
+                Vector3.ProjectOnPlane(torso, up).sqrMagnitude < torso.sqrMagnitude * .6f ||
+                !TryCalculateYawAlignmentDegrees(torso, avatarDirectionReference.TransformDirection(preparationHeading),
+                    up, out float yaw)) return;
+            targetUserDisplayYaw = yaw;
+            alignedCalibration = imuSession.CalibrationGeneration;
+        }
+
+        if (userDisplayYaw == targetUserDisplayYaw) return;
+        float dt = Mathf.Min(deltaTime, .1f);
+        float smooth = 1f - Mathf.Exp(-Mathf.Max(.1f, coachFollowRotationSpeed) * dt);
+        float error = Mathf.Abs(Mathf.DeltaAngle(userDisplayYaw, targetUserDisplayYaw));
+        userDisplayYaw = Mathf.MoveTowardsAngle(userDisplayYaw, targetUserDisplayYaw, Mathf.Min(error * smooth, 180f * dt));
+        if (Mathf.Abs(Mathf.DeltaAngle(userDisplayYaw, targetUserDisplayYaw)) <= 1f)
+            userDisplayYaw = targetUserDisplayYaw;
     }
 
     private void CaptureAuthoredCoachRotation()
@@ -631,13 +705,6 @@ public class PracticeSessionController : MonoBehaviour
             return;
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-        if (PlayerPrefs.GetInt("FiveImuCoachCalibrationDebug") != 0 &&
-            FiveImuVmcSession.RequireCalibration(this, StartPracticeDirectly)) return;
-#endif
-
-        DestroyOrientationSelection();
-
         if (motionRecorder == null || coachActionController == null)
         {
             Debug.LogError("PracticeSessionController references are missing.");
@@ -657,12 +724,13 @@ public class PracticeSessionController : MonoBehaviour
         practiceRunning = true;
         trainingPlaybackStarted = false;
         coachResultFinalized = false;
+        prescriptionGamePending = false;
         Debug.Log(
             "PracticeSessionController: starting coach-mode introduction.",
             this);
         ResetUserDirectionLock();
-        aligningInitialUserYaw = orientationMode == CoachOrientationMode.FollowUser &&
-            FiveImuVmcSession.UsesModel(gameObject.scene);
+        if (orientationMode == CoachOrientationMode.FixedCoach)
+            InitializeCoachView();
         if (!FiveImuVmcSession.IsReady(gameObject.scene))
             CoachCalibrationPanel.WarmUpModel();
         ApplyPlannedTrainingVolume();
@@ -993,9 +1061,9 @@ public class PracticeSessionController : MonoBehaviour
         coachOverlayRect.pivot = new Vector2(0.5f, 0f);
 
         coachOverlayText = textObject.GetComponent<TextMeshProUGUI>();
-        coachOverlayText.text = "Coach";
+        coachOverlayText.text = "教练示范";
         coachOverlayText.font = Resources.Load<TMP_FontAsset>(
-            "Fonts & Materials/LiberationSans SDF");
+            CoachFlowPresentation.ChineseFontResourcePath);
         coachOverlayText.fontSize = 42f;
         coachOverlayText.fontStyle = FontStyles.Normal;
         coachOverlayText.alignment = TextAlignmentOptions.Center;
@@ -1573,127 +1641,6 @@ public class PracticeSessionController : MonoBehaviour
             TryGetBodyFacingDirection(coach, up, out coachHeading);
     }
 
-    private bool TryGetFollowHeadings(Animator user, Animator coach, Vector3 up,
-        out Vector3 userHeading, out Vector3 coachHeading, out FollowHeadingAxis axis)
-    {
-        userHeading = coachHeading = Vector3.zero;
-        axis = FollowHeadingAxis.None;
-        if (up.sqrMagnitude < .0001f) return false;
-        up.Normalize();
-        if (!TryGetFollowTorsoDirection(user, out Vector3 u) ||
-            !TryGetFollowTorsoDirection(coach, out Vector3 c)) return false;
-        axis = SelectFollowHeadingAxis(u, c, up, followHeadingAxis);
-        if (axis == FollowHeadingAxis.Headward)
-        {
-            userHeading = Vector3.ProjectOnPlane(u, up).normalized;
-            coachHeading = Vector3.ProjectOnPlane(c, up).normalized;
-            return true;
-        }
-        return axis == FollowHeadingAxis.Upright &&
-            TryGetPelvisFacing(user, up, out userHeading) &&
-            TryGetPelvisFacing(coach, up, out coachHeading);
-    }
-
-    private static bool TryGetFollowTorsoDirection(Animator animator, out Vector3 direction)
-    {
-        direction = Vector3.zero;
-        if (animator == null) return false;
-        Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
-        Transform chest = animator.GetBoneTransform(HumanBodyBones.UpperChest) ??
-            animator.GetBoneTransform(HumanBodyBones.Chest);
-        if (hips == null || chest == null) return false;
-        // The ten-tracker setup has no head tracker. Use the trunk, not Head.forward
-        // or distal limbs; hip-joint positions are unaffected by knee/arm motion.
-        direction = chest.position - hips.position;
-        return direction.sqrMagnitude >= .0001f;
-    }
-
-    private static FollowHeadingAxis SelectFollowHeadingAxis(Vector3 userTorso,
-        Vector3 coachTorso, Vector3 up, FollowHeadingAxis previous)
-    {
-        if (userTorso.sqrMagnitude < .0001f || coachTorso.sqrMagnitude < .0001f ||
-            up.sqrMagnitude < .0001f) return FollowHeadingAxis.None;
-        up.Normalize();
-        float userVertical = Vector3.Dot(userTorso.normalized, up);
-        float coachVertical = Vector3.Dot(coachTorso.normalized, up);
-        float userHorizontal = Mathf.Clamp01(1f - userVertical * userVertical);
-        float coachHorizontal = Mathf.Clamp01(1f - coachVertical * coachVertical);
-        // Lying/prone/sideways: compare the head-end axis on BOTH bodies.
-        // Retain it during bridge lifts and curl-ups until projection degenerates.
-        float headwardThreshold = previous == FollowHeadingAxis.Headward ? .40f : .60f;
-        if (Mathf.Min(userHorizontal, coachHorizontal) >= headwardThreshold)
-            return FollowHeadingAxis.Headward;
-        // Only two upright bodies may use the pelvis axis. Never fall back to it
-        // for a standing/lying mismatch, or for a side bridge's near-vertical hips.
-        float uprightThreshold = previous == FollowHeadingAxis.Upright ? .35f : .20f;
-        if (userVertical > 0f && coachVertical > 0f &&
-            Mathf.Max(userHorizontal, coachHorizontal) <= uprightThreshold)
-            return FollowHeadingAxis.Upright;
-        return FollowHeadingAxis.None;
-    }
-
-    private void AlignInitialUserYaw(float targetYaw, float deltaTime)
-    {
-        float dt = Mathf.Clamp(deltaTime, 0f, .1f);
-        float smooth = 1f - Mathf.Exp(-Mathf.Max(.1f, coachFollowRotationSpeed) * dt);
-        float error = Mathf.Abs(Mathf.DeltaAngle(userDisplayYaw, targetYaw));
-        userDisplayYaw = Mathf.MoveTowardsAngle(userDisplayYaw, targetYaw, Mathf.Min(error * smooth, 180f * dt));
-        if (Mathf.Abs(Mathf.DeltaAngle(userDisplayYaw, targetYaw)) > 1f) return;
-
-        // Keep this visual offset for the session so later turns start from the authored view.
-        userDisplayYaw = targetYaw;
-        aligningInitialUserYaw = false;
-    }
-
-    private void UpdateFollowYaw(FollowHeadingAxis axis, float targetYaw, float deltaTime)
-    {
-        float dt = Mathf.Clamp(deltaTime, 0f, .1f);
-        // One confirmation covers acquisition, axis changes and isolated large
-        // packet jumps. Normal continuous turns need no additional waiting.
-        if (pendingFollowAxis != axis || Mathf.Abs(Mathf.DeltaAngle(pendingFollowYaw, targetYaw)) > 12f)
-        {
-            pendingFollowAxis = axis;
-            pendingFollowYaw = targetYaw;
-            pendingFollowSeconds = 0f;
-        }
-        pendingFollowSeconds += dt;
-        bool needsConfirmation = !hasFollowTarget || axis != followHeadingAxis ||
-            Mathf.Abs(Mathf.DeltaAngle(acceptedFollowYaw, targetYaw)) > 45f;
-        if (needsConfirmation && pendingFollowSeconds < .2f) return;
-
-        hasFollowTarget = true;
-        followHeadingAxis = axis;
-        acceptedFollowYaw = targetYaw;
-        float error = Mathf.DeltaAngle(coachDisplayYaw, targetYaw);
-        // Subtract the dead zone instead of stopping abruptly at its boundary.
-        float correction = Mathf.Sign(error) * Mathf.Max(0f, Mathf.Abs(error) - 1.5f);
-        float smooth = 1f - Mathf.Exp(-Mathf.Max(.1f, coachFollowRotationSpeed) * dt);
-        coachDisplayYaw = Mathf.DeltaAngle(0f,
-            coachDisplayYaw + Mathf.Clamp(correction * smooth, -60f * dt, 60f * dt));
-    }
-
-    private void ResetFollowHeadingAcquisition()
-    {
-        hasFollowTarget = false;
-        pendingFollowAxis = FollowHeadingAxis.None;
-        pendingFollowSeconds = 0f;
-    }
-
-    private static bool TryGetPelvisFacing(Animator animator, Vector3 up, out Vector3 heading)
-    {
-        heading = Vector3.zero;
-        if (animator == null) return false;
-        Transform left = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
-        Transform right = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
-        if (left == null || right == null) return false;
-        Vector3 lateral = right.position - left.position;
-        Vector3 projected = Vector3.ProjectOnPlane(lateral, up);
-        if (lateral.sqrMagnitude < .0001f || projected.sqrMagnitude / lateral.sqrMagnitude < .35f)
-            return false;
-        heading = Vector3.Cross(projected.normalized, up).normalized;
-        return true;
-    }
-
     private static bool TryGetStableAvatarHeading(
         Animator animator,
         Vector3 worldUp,
@@ -1946,7 +1893,7 @@ public class PracticeSessionController : MonoBehaviour
             : Vector3.up;
     }
 
-    private static bool TryGetBodyHeadwardDirection(
+    internal static bool TryGetBodyHeadwardDirection(
         Animator animator,
         out Vector3 bodyHeadward)
     {
@@ -2065,12 +2012,6 @@ public class PracticeSessionController : MonoBehaviour
         return null;
     }
 
-    public void SkipToPrescriptionGame()
-    {
-        StopForTrainingNavigation();
-        SpineFlowTrainingSession.SkipPrescriptionCoach();
-    }
-
     public void StopForTrainingNavigation()
     {
         // Finalize measured progress before stopping the timeline, without the
@@ -2087,6 +2028,7 @@ public class PracticeSessionController : MonoBehaviour
 
     public void StopPractice()
     {
+        prescriptionGamePending = false;
         bool shouldFinalize = trainingPlaybackStarted && !coachResultFinalized;
         practiceRunning = false;
         CancelPracticeIntroduction();
@@ -2133,11 +2075,13 @@ public class PracticeSessionController : MonoBehaviour
 
     private void HandlePracticeCompleted()
     {
+        if (coachResultFinalized) return;
         practiceRunning = false;
         trainingPlaybackStarted = false;
         ResetUserDirectionLock();
         preparationDirectionAlignmentActive = false;
-        BeginCompletionPostureGate();
+        bool prescribed = SpineRecovery.App.AppBootstrap.Instance?.Training.IsPrescribedTraining == true;
+        if (!prescribed) BeginCompletionPostureGate();
         if (motionRecorder != null)
         {
             motionRecorder.RequestFinish();
@@ -2153,6 +2097,7 @@ public class PracticeSessionController : MonoBehaviour
                 ? coachActionController.CompletedRepetitions
                 : 0);
         coachResultFinalized = true;
+        prescriptionGamePending = prescribed;
     }
 
     private void HandleLessonHardStop(CoachEndReason reason)
@@ -2492,11 +2437,20 @@ public class PracticeSessionController : MonoBehaviour
     {
         displayYawRestore?.Restore();
         userDisplayYawRestore?.Restore();
+        floorDisplayRestore?.Restore();
         coachDisplayYaw = 0f;
-        userDisplayYaw = 0f;
-        aligningInitialUserYaw = false;
-        followHeadingAxis = FollowHeadingAxis.None;
-        ResetFollowHeadingAcquisition();
+        if (practiceCamera != null)
+        {
+            practiceCamera.orthographic = previousOrthographic;
+            practiceCamera.orthographicSize = previousSize;
+            practiceCamera = null;
+        }
+        userGround?.Dispose();
+        userGround = null;
+        groundPoseVersion = -1;
+        LibraryPitch = null;
+        userDisplayYaw = targetUserDisplayYaw = 0f;
+        alignedCalibration = -1;
         RestoreUserRotationBeforeDirectionLock();
         RestoreAuthoredCoachRotation();
         preparationDirectionAlignmentActive = false;
@@ -2510,174 +2464,10 @@ public class PracticeSessionController : MonoBehaviour
         avatarDirectionReference = null;
     }
 
-    private void ShowOrientationSelection(Transform parent)
-    {
-        if (orientationSelectionRoot != null)
-        {
-            return;
-        }
-
-        orientationMode = CoachOrientationMode.FollowUser;
-        orientationSelectionRoot = new GameObject("CoachOrientationSelection");
-        RectTransform selectionRect = orientationSelectionRoot.AddComponent<RectTransform>();
-        selectionRect.SetParent(parent, false);
-        selectionRect.anchorMin = Vector2.zero;
-        selectionRect.anchorMax = Vector2.one;
-        selectionRect.offsetMin = Vector2.zero;
-        selectionRect.offsetMax = Vector2.zero;
-
-        GameObject panelObject = new GameObject("Panel");
-        panelObject.transform.SetParent(orientationSelectionRoot.transform, false);
-        RectTransform panel = panelObject.AddComponent<RectTransform>();
-        panel.anchorMin = new Vector2(0.5f, 0f);
-        panel.anchorMax = new Vector2(0.5f, 0f);
-        panel.pivot = new Vector2(0.5f, 0.5f);
-        panel.anchoredPosition = new Vector2(0f, 100f);
-        panel.sizeDelta = new Vector2(900f, 160f);
-        Image panelImage = panelObject.AddComponent<Image>();
-        panelImage.color = new Color(0.04f, 0.06f, 0.09f, 0.96f);
-
-        TMP_Text title = CreateOrientationText(
-            panelObject.transform,
-            "教练朝向（默认 A）",
-            new Vector2(0f, 52f),
-            new Vector2(800f, 40f),
-            26f);
-        title.alignment = TextAlignmentOptions.Center;
-        CreateOrientationButton(
-            panelObject.transform,
-            "A  教练跟随我的方向",
-            new Vector2(-210f, 0f),
-            () => SelectOrientation(CoachOrientationMode.FollowUser));
-        CreateOrientationButton(
-            panelObject.transform,
-            "B  我跟随教练的方向",
-            new Vector2(210f, 0f),
-            () => SelectOrientation(CoachOrientationMode.AlignUserToCoach));
-        TMP_Text hint = CreateOrientationText(
-            panelObject.transform,
-            "A 教练持续跟随你转向 · B 你的显示模型对齐教练",
-            new Vector2(0f, -55f),
-            new Vector2(850f, 36f),
-            22f);
-        hint.alignment = TextAlignmentOptions.Center;
-        SelectOrientation(CoachOrientationMode.FollowUser);
-    }
-
-    private TMP_Text CreateOrientationText(
-        Transform parent,
-        string text,
-        Vector2 position,
-        Vector2 size,
-        float fontSize)
-    {
-        GameObject textObject = new GameObject("Text");
-        textObject.transform.SetParent(parent, false);
-        RectTransform rect = textObject.AddComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = position;
-        rect.sizeDelta = size;
-        TMP_Text label = textObject.AddComponent<TextMeshProUGUI>();
-        label.text = text;
-        label.font = ResolveOrientationFont();
-        label.fontSize = fontSize;
-        label.color = Color.white;
-        label.alignment = TextAlignmentOptions.MidlineLeft;
-        return label;
-    }
-
-    private TMP_FontAsset ResolveOrientationFont()
-    {
-        if (orientationFont != null)
-        {
-            return orientationFont;
-        }
-
-        foreach (TMP_Text existingText in FindObjectsOfType<TMP_Text>(true))
-        {
-            if (existingText.font != null &&
-                existingText.font.name.IndexOf("SourceHan", System.StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                orientationFont = existingText.font;
-                return orientationFont;
-            }
-        }
-
-        foreach (TMP_FontAsset loadedFont in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
-        {
-            if (loadedFont != null &&
-                loadedFont.name.IndexOf("SourceHan", System.StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                orientationFont = loadedFont;
-                return orientationFont;
-            }
-        }
-
-        return TMP_Settings.defaultFontAsset;
-    }
-
-    private void CreateOrientationButton(
-        Transform parent,
-        string text,
-        Vector2 position,
-        UnityEngine.Events.UnityAction action)
-    {
-        GameObject buttonObject = new GameObject(text);
-        buttonObject.transform.SetParent(parent, false);
-        RectTransform rect = buttonObject.AddComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = position;
-        rect.sizeDelta = new Vector2(390f, 60f);
-        Image image = buttonObject.AddComponent<Image>();
-        image.color = new Color(0.15f, 0.55f, 0.72f, 1f);
-        Button button = buttonObject.AddComponent<Button>();
-        button.targetGraphic = image;
-        button.onClick.AddListener(action);
-        TMP_Text label = CreateOrientationText(
-            buttonObject.transform,
-            text,
-            Vector2.zero,
-            rect.sizeDelta,
-            26f);
-        label.alignment = TextAlignmentOptions.Center;
-    }
-
     private void SelectOrientation(CoachOrientationMode mode)
     {
-        RestoreUserRotationBeforeDirectionLock();
-        RestoreAuthoredCoachRotation();
-        orientationMode = mode;
         ResetUserDirectionLock();
-        if (orientationSelectionRoot != null)
-        {
-            Button[] buttons = orientationSelectionRoot.GetComponentsInChildren<Button>();
-            for (int i = 0; i < buttons.Length; i++)
-                buttons[i].image.color = i == (int)mode
-                    ? new Color(0.08f, 0.55f, 0.65f, 1f)
-                    : new Color(0.23f, 0.28f, 0.33f, 1f);
-        }
-    }
-
-    private void DestroyOrientationSelection()
-    {
-        if (orientationSelectionRoot != null)
-        {
-            Destroy(orientationSelectionRoot);
-            orientationSelectionRoot = null;
-        }
-
-    }
-
-    public void ShowOrientationSelectionForStart(Transform parent)
-    {
-        if (!practiceRunning)
-        {
-            ShowOrientationSelection(parent);
-        }
+        orientationMode = mode;
     }
 
     private void DisableLegacyDifficultySelectionPanel()
@@ -2722,22 +2512,41 @@ public class DisplayYawRestore : MonoBehaviour
     private Quaternion rawLocalRotation;
     private Vector3 rawLocalScale;
     private bool scaleOverridden;
+    private Vector3 rawLocalPosition;
+    private bool positionOverridden;
 
-    public void Apply(Transform target, Vector3 up, float yaw)
+    public void ApplyPitch(Transform floor, Vector3 pivot, float pitch)
+    {
+        Restore();
+        root = floor;
+        rawLocalRotation = floor.localRotation;
+        rawLocalPosition = floor.localPosition;
+        positionOverridden = true;
+        floor.RotateAround(pivot, floor.right, -pitch);
+    }
+
+    public void Apply(Transform target, Vector3 up, float yaw, float lift = 0f)
     {
         Restore();
         root = target;
         rawLocalRotation = root.localRotation;
         root.rotation = Quaternion.AngleAxis(yaw, up) * root.rotation;
+        if (lift != 0f)
+        {
+            rawLocalPosition = root.localPosition;
+            positionOverridden = true;
+            root.position += up * lift;
+        }
     }
 
-    public void ApplyScale(Transform target, float scale)
+    public void ApplyScale(Transform target, float scale, Vector3 up, float yaw)
     {
         Restore();
         root = target;
         rawLocalRotation = root.localRotation;
         rawLocalScale = root.localScale;
         scaleOverridden = true;
+        root.rotation = Quaternion.AngleAxis(yaw, up) * root.rotation;
         root.localScale = rawLocalScale * scale;
     }
 
@@ -2747,8 +2556,9 @@ public class DisplayYawRestore : MonoBehaviour
         {
             root.localRotation = rawLocalRotation;
             if (scaleOverridden) root.localScale = rawLocalScale;
+            if (positionOverridden) root.localPosition = rawLocalPosition;
         }
-        scaleOverridden = false;
+        scaleOverridden = positionOverridden = false;
         root = null;
     }
 

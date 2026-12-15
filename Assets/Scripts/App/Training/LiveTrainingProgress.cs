@@ -11,7 +11,7 @@ namespace SpineRecovery.App
         public long sequence, prescriptionItemId;
         public int itemIndex, itemCount, stepIndex, stepCount, setIndex, setCount;
         public int completedReps, targetReps, holdRemaining, elapsedSeconds;
-        public bool itemCompleted;
+        public bool itemCompleted, oneSetPerStep;
     }
 
     public sealed partial class TrainingSessionService
@@ -68,7 +68,7 @@ namespace SpineRecovery.App
         {
             if (!liveSession || CurrentPlan == null) return;
             lastLiveProgress = CaptureLiveProgress();
-            lastLiveProgress.state = CurrentResult?.completed == true ? "completed" : "stopped";
+            lastLiveProgress.state = CurrentResult?.FinishedTraining == true ? "completed" : "stopped";
             terminalAccount = CurrentPlan.accountId;
             terminalRetryUntil = Time.realtimeSinceStartup + 30f;
             liveSession = false;
@@ -85,11 +85,12 @@ namespace SpineRecovery.App
         {
             var steps = CurrentPlan.actions;
             var step = steps[Mathf.Clamp(actionOffset, 0, steps.Length - 1)];
+            var actionKey = TrainingActionCatalog.Find(step.actionId)?.Key ?? step.actionId;
             var value = new LiveTrainingProgress {
                 sessionId = CurrentPlan.sessionId, prescriptionItemId = step.prescriptionItemId,
                 actionId = step.actionId, actionName = string.IsNullOrEmpty(step.actionName) ? GameWorkoutPlan.ActionName(step.actionId) : step.actionName,
                 sceneName = step.sceneName, mode = step.arTaskType == "coach_training" ? "coach" : "game",
-                side = step.actionId.Contains("right") ? "right" : step.actionId.Contains("side_bridge") ? "left" : "none",
+                side = actionKey.Contains("right") ? "right" : actionKey.Contains("side_bridge") ? "left" : "none",
                 itemIndex = IsV2Prescription ? CurrentItemIndex : 0, itemCount = FeedbackActionCount,
                 stepIndex = actionOffset, stepCount = steps.Length, setCount = Mathf.Max(1, step.sets),
                 targetReps = Mathf.Max(1, step.reps), state = "preparing",
@@ -100,17 +101,45 @@ namespace SpineRecovery.App
             if (scene.name == step.sceneName) LiveTrainingSceneProgress.Read(value);
             if (SpineFlowTrainingSession.CurrentPrescriptionGameCompleted && value.mode == "game")
             {
+                value.setIndex = value.setCount - 1;
                 value.completedReps = value.targetReps; value.state = "resting";
                 value.itemCompleted = !HasNextStepInItem;
             }
+            if (value.mode == "game" && value.state == "preparing")
+            {
+                // Some players retain the last result until their next countdown ends.
+                value.completedReps = 0;
+                value.holdRemaining = 0;
+            }
+            if (IsV2Prescription && value.mode == "game" && value.side != "none" && step.sets == 1)
+                ApplyBilateralRound(value, steps, actionKey);
             if (value.mode == "coach" && SpineFlowTrainingSession.CurrentPrescriptionCoachReady)
                 value.state = "resting";
+            if (value.mode == "game" && Time.timeScale <= 0 && AudioListener.pause) value.state = "paused";
             if (openingSurvey) value.state = "feedback";
-            if (!string.IsNullOrEmpty(CurrentResult?.endReason) && CurrentResult?.completed != true) value.state = "stopped";
+            if (!string.IsNullOrEmpty(CurrentResult?.endReason) && !CurrentResult.ReachedEnd) value.state = "stopped";
             if (liveBackground && value.state != "stopped") value.state = "paused";
             value.completedReps = Mathf.Clamp(value.completedReps, 0, value.targetReps);
             value.setIndex = Mathf.Clamp(value.setIndex, 0, value.setCount - 1);
             return value;
+        }
+
+        private static void ApplyBilateralRound(LiveTrainingProgress value, TrainingAction[] steps, string actionKey)
+        {
+            // Count only this side within this item, even when the prescription repeats it.
+            int round = 0, rounds = 0;
+            for (int i = 0; i < steps.Length; i++)
+            {
+                var candidate = steps[i];
+                if (candidate.prescriptionItemId != value.prescriptionItemId ||
+                    candidate.arTaskType != "game_training" || TrainingActionCatalog.Find(candidate.actionId)?.Key != actionKey) continue;
+                if (i < value.stepIndex) round++;
+                rounds++;
+            }
+            if (rounds <= 1) return;
+            value.setIndex = round;
+            value.setCount = rounds;
+            value.oneSetPerStep = true;
         }
     }
 
@@ -132,13 +161,15 @@ namespace SpineRecovery.App
             var prescribed = UnityEngine.Object.FindObjectOfType<PrescriptionGameSets>();
             if (prescribed != null)
             {
-                value.setIndex = Mathf.Min(prescribed.CompletedSets, prescribed.Sets - 1);
-                if (prescribed.RestRemaining > 0)
+                // The player can stop before the set is committed in LateUpdate.
+                if (prescribed.IsSettling || prescribed.RestRemaining > 0)
                 {
+                    value.setIndex = prescribed.IsSettling ? prescribed.CompletedSets : prescribed.CompletedSets - 1;
                     value.completedReps = value.targetReps;
                     value.state = Time.timeScale <= 0 || AudioListener.pause ? "paused" : "resting";
                     return;
                 }
+                value.setIndex = prescribed.CurrentSet - 1;
             }
             var workout = UnityEngine.Object.FindObjectOfType<GameWorkoutSession>();
             if (workout != null && workout.IsRunning) {
@@ -164,6 +195,14 @@ namespace SpineRecovery.App
                 value.completedReps = transport.LiveCompletedRepetitions;
                 value.holdRemaining = transport.LiveHoldRemaining;
                 value.state = transport.IsPaused ? "paused" : transport.IsRunning ? "training" : "preparing";
+                return;
+            }
+            var game = prescribed != null ? prescribed.Game : UnityEngine.Object.FindObjectOfType<GameWorkoutScene>();
+            if (game != null && game.rhythm != null && game.coach != null)
+            {
+                var action = game.coach;
+                value.completedReps = action.CompletedActionRepetitions;
+                value.state = action.IsActionPaused ? "paused" : action.IsPlayingAction ? "training" : "preparing";
                 return;
             }
             var coach = UnityEngine.Object.FindObjectOfType<SegmentedCoachController>();

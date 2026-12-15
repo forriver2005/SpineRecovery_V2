@@ -34,6 +34,10 @@ public class CoachMotionPackage
 
     public CoachMotionSegment[] segments = Array.Empty<CoachMotionSegment>();
 
+    // The library frames the full recording before practice trims or mirrors it.
+    [NonSerialized] internal CoachMotionFrame libraryFirstFrame;
+    [NonSerialized] internal CoachMotionFrame libraryPreparationFrame;
+
     public bool IsValid(out string error)
     {
         if (formatVersion != CurrentFormatVersion)

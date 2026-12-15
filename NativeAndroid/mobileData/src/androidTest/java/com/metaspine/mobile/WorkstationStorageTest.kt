@@ -47,8 +47,16 @@ class WorkstationStorageTest {
         val pixels = IntArray(360000) { index -> if (bitmap[index % 600, index / 600]) 0xff000000.toInt() else 0xffffffff.toInt() }
         val decoded = MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(600, 600, pixels)))).text
         val binding = PairingCode.parse(decoded).binding
-        WorkstationBinding.save(base, binding)
+        val phoneToken = "c".repeat(43)
+        val store = WorkstationStorageContext(base, binding.workstationId)
+        val installation = PatientCredentials.installationId(store)
+        WorkstationBinding.save(base, AuthorizedWorkstation(binding, phoneToken, UUID.randomUUID().toString()))
         assertEquals(binding, WorkstationBinding.read(base))
+        assertEquals(phoneToken, WorkstationBinding.token(base, binding))
+        assertFalse(base.getSharedPreferences("workstation_binding", 0).all.values.contains(phoneToken))
         assertFalse(base.getSharedPreferences("workstation_binding", 0).getString("current", "")!!.contains("token"))
+        WorkstationBinding.forgetToken(base, binding)
+        assertNull(WorkstationBinding.token(base, binding))
+        assertEquals(installation, PatientCredentials.installationId(WorkstationStorageContext(base, binding.workstationId)))
     }
 }

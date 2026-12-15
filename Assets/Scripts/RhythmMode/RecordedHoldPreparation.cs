@@ -19,7 +19,7 @@ public sealed class RecordedHoldPreparation : MonoBehaviour
         if(reference==null||!DeadBugGamingPoseScorer.FloorOrientation(patient,out float actualFront,out float actualTilt))return false;
         if(Kind==RecordedActionHoldScoring.ActionKind.Crunch||Kind==RecordedActionHoldScoring.ActionKind.LyingCat)
         {
-            if(actualFront*front<=0||Mathf.Abs(actualTilt)>.85f)return false;
+            if(actualFront*front<=0||Mathf.Abs(actualTilt)>.96f)return false;
         }
         else if(Mathf.Abs(actualTilt-tilt)>.35f||Mathf.Abs(actualFront-front)>.45f||actualFront*front<0)return false;
         // Preparation is a relaxed support posture, not an exact copy of the actor's limb angles.
@@ -27,7 +27,9 @@ public sealed class RecordedHoldPreparation : MonoBehaviour
         if(Kind==RecordedActionHoldScoring.ActionKind.LyingCat)return RelaxedPreparation.IsFourPoint(patient);
         var pose=reader.CaptureRawPose(patient);
         foreach(var bone in Required)
-            if(!pose.TryGetValue(bone,out var actual)||!reference.TryGetValue(bone,out var target)||Vector3.Angle(actual,target)>35f)return false;
+            if(!pose.TryGetValue(bone,out var actual)||!reference.TryGetValue(bone,out var target)||Vector3.Angle(actual,target)>
+                (bone==HumanBodyBones.LeftUpperLeg||bone==HumanBodyBones.RightUpperLeg?60f:
+                 bone==HumanBodyBones.LeftLowerLeg||bone==HumanBodyBones.RightLowerLeg?70f:35f))return false;
         return true;
     }
 }

@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -74,6 +73,7 @@ namespace TaikoNight
 
         private void Awake()
         {
+            menu.UsesCustomStartMenu = true;
             chart = taikoRoot.GetComponentInChildren<TaikoNightChart>(true);
             chart.UsePlayerJudgements();
             TaikoNightPracticeClock.IsPaused = false;
@@ -82,11 +82,6 @@ namespace TaikoNight
 
         private void Start()
         {
-            // The copied practice scene's legacy menu initializes after this
-            // component. Keep that menu hidden so this scene owns the start flow.
-            SetMenuRootVisible(false);
-            RestoreMenuHiddenPresentation();
-            SetLegacyActionMenuVisible(false);
             // Use the recorded coach and scorer belonging to this action. The copied
             // practice menu and its checkpoint scorer do not drive the drum session.
             var avatar = recorder.CoachAnimator.transform;
@@ -180,7 +175,7 @@ namespace TaikoNight
             if (running && HasFreshTracker() && scorer.TrackingAvailable && scorer.ValidHoldSeconds >= scorer.TargetHoldSeconds)
             {
                 roundHit=true;
-                chart.ShowPlayerHit(score >= 90f);
+                chart.ShowPlayerHit(score >= 50f);
             }
         }
 
@@ -200,7 +195,7 @@ namespace TaikoNight
             chart.UsePlayerJudgements();
             scoreText.text = "0";
             holdText.text = "等待动作数据";
-            chart.SetPlayerNotes(new[] { new Vector2(phaseSeconds.x, phaseSeconds.x + phaseSeconds.y) });
+            chart.SetActionNotes(phaseSeconds.x, phaseSeconds.x + phaseSeconds.y);
             selection.SetResult("");
             selection.Show(false);
             overlayRoot.SetActive(true);
@@ -232,8 +227,6 @@ namespace TaikoNight
             ResultPanel?.Hide();
             SelectDifficulty(key);
             selection?.SyncDifficulty(difficultyKey);
-            SetMenuRootVisible(false);
-            RestoreMenuHiddenPresentation();
         }
 
         public bool SetRepetitionDose(int count, out string error)
@@ -263,6 +256,7 @@ namespace TaikoNight
 
         private void Update()
         {
+            if (entry != null && entry.IsMenuPaused) return;
             if(IsMenuVisible)Preparation?.Tick();
             if (countdownRunning)
             {
@@ -275,7 +269,7 @@ namespace TaikoNight
                 Assessment?.BeginTaiko(repetitionCount, phaseSeconds, scorer.TargetHoldSeconds, difficultyKey);
                 motion.PlaySegment(1);
                 playbackSegment = 1;
-                pauseButton.gameObject.SetActive(true);
+                pauseButton.gameObject.SetActive(entry == null || entry.PauseMenu == null);
                 return;
             }
             if (!running || TaikoNightPracticeClock.IsPaused) return;
@@ -305,7 +299,7 @@ namespace TaikoNight
                         motion.PlaySegment(1);
                         playbackSegment = 1;
                         chart.UsePlayerJudgements();
-                        chart.SetPlayerNotes(new[] { new Vector2(phaseSeconds.x, phaseSeconds.x + phaseSeconds.y) });
+                        chart.SetActionNotes(phaseSeconds.x, phaseSeconds.x + phaseSeconds.y);
                         return;
                     }
                     FinalScore.Finish();
@@ -333,9 +327,9 @@ namespace TaikoNight
                 holdText.text = scorer.TrackingAvailable ? $"有效保持 {scorer.ValidHoldSeconds:0.0} / {scorer.TargetHoldSeconds:0.0} 秒" : "等待动作数据";
             }
             DesignSpace.ExternalNow = running ? clock : 0f;
-            chart.SetPlayerTime(running ? clock : 0f);
             chart.SetMeasuredHold(running && stage == 1 && scorer.TrackingAvailable && scorer.CurrentLiveComparisonScore > 0f
                 ? (scorer.TargetHoldSeconds > 0 ? scorer.ValidHoldSeconds / scorer.TargetHoldSeconds : 1f) : 0f);
+            chart.SetPlayerTime(DesignSpace.ExternalNow.Value);
             string count = countdownRunning ? Mathf.CeilToInt(countdownRemaining).ToString() : null;
             card.Show(running || countdownRunning, count, stage, progress, remaining, TaikoNightPracticeClock.IsPaused);
         }
@@ -413,38 +407,6 @@ namespace TaikoNight
             label.rectTransform.anchorMin = label.rectTransform.anchorMax = label.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             label.rectTransform.anchoredPosition = Vector2.zero;
             return button;
-        }
-
-        private void SetMenuRootVisible(bool visible)
-        {
-            if (menu == null) return;
-            var field = typeof(DeadBugStartMenuController).GetField("menuRoot", BindingFlags.Instance | BindingFlags.NonPublic);
-            if (field != null && field.GetValue(menu) is GameObject root) root.SetActive(visible);
-        }
-
-        private static void SetLegacyActionMenuVisible(bool visible)
-        {
-            foreach (Transform transform in Resources.FindObjectsOfTypeAll<Transform>())
-            {
-                if (transform == null || transform.gameObject.scene.IsValid() == false ||
-                    !string.Equals(transform.name, "ActionMenu", System.StringComparison.Ordinal)) continue;
-                transform.gameObject.SetActive(visible);
-            }
-        }
-
-        private void RestoreMenuHiddenPresentation()
-        {
-            if (menu == null) return;
-            InvokePrivate(menu, "RestoreModelsHiddenByMenu");
-            InvokePrivate(menu, "RestoreSceneVisualsHiddenByMenu");
-            InvokePrivate(menu, "RestoreOccludedWorldRoots");
-        }
-
-        private static void InvokePrivate(object target, string method)
-        {
-            if (target == null) return;
-            MethodInfo info = target.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic);
-            if (info != null) info.Invoke(target, null);
         }
 
         private void EnableTaikoRenderers(bool visible)

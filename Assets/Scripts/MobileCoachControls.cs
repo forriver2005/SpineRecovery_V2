@@ -18,6 +18,22 @@ public sealed class MobileCoachControls : MonoBehaviour
     private Button pauseButton;
     private Sprite pauseSprite;
     public static bool IsPaused => pausedOwner != null;
+    internal static MobileCoachControls PausedOwner => pausedOwner;
+    internal CoachCalibrationPanel Preparation => session != null ? session.GetComponent<CoachCalibrationPanel>() : null;
+    internal bool IsTrainingActive => session != null && session.HasTrainingPlaybackStarted;
+
+    private void Start()
+    {
+        if (session != null && FiveImuVmcSession.UsesModel(gameObject.scene) &&
+            SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null)
+            SpineRecovery.App.TrainingPauseMenu.AttachCoach(this, pauseLabel?.font);
+    }
+
+    // Only the pose receiver may run during manual calibration. Keep the lesson clock paused.
+    internal void SetCalibrationInput(bool enabled)
+    {
+        if (pausedOwner == this && input != null) input.Freeze = !enabled;
+    }
     public static float TotalPausedSeconds =>
         accumulatedPauseSeconds +
         (pausedOwner != null && pausedStartedAt >= 0f

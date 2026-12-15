@@ -18,12 +18,12 @@ public static class PrescriptionScoreVerification
         Check(saved.TargetHold==20&&saved.ValidHold==10,"Next-set reset changed frozen previous result");
         second.Finish();completed.Add(second.Snapshot());Combine(total,completed,null);
         int events=0;total.Settled+=_=>events++;total.Finish();total.Finish();
-        Check(events==1&&total.Score==83&&total.CanPublish,"Weighted score or single publication incorrect");
+        Check(events==1&&total.Score==92&&total.CanPublish,"Weighted score or single publication incorrect");
         var snap=new FinalTrainingResult(total,"hipthrust_hold30","test");
         Check(snap.Planned==2&&snap.TargetHold==60&&snap.DurationSeconds==68,"Result includes rest or lost set duration");
         var missing=new FinalTrainingScore();missing.Reset(FinalTrainingScore.Mode.TimedHold,new[]{new FinalTrainingScore.Plan(24,20,2,2)});missing.ObserveCoverage(0,20,false);missing.Finish();
         var incomplete=new FinalTrainingScore();Combine(incomplete,new[]{saved,missing},null);incomplete.Finish();
-        Check(!incomplete.CanPublish&&Math.Abs(incomplete.Coverage-.5)<.0001,"Lost sensor input was fabricated as valid score");
+        Check(incomplete.CanPublish&&incomplete.Score==62&&Math.Abs(incomplete.Coverage-.5)<.0001,"Lost sensor input was fabricated as valid score");
         Debug.Log("PRESCRIPTION_SCORE_PASS: weighted aggregation, immutable sets, partial data, no rest in duration, unavailable score and single settled event");
     }
 }

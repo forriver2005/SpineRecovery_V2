@@ -63,7 +63,7 @@ public static class BilateralGameRuntimeVerification
                 Check(TrainingSessionService.PreparePrescriptionPlan(plan), "Runtime plan validates");
                 SetAuto(service, "CurrentPlan", plan);
                 Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Runtime session starts");
-                Check(service.SkipRemainingPrescriptionCoaches() == TrainingActionCatalog.Find(Key).Game, "Pause skip opens left game");
+                Check(service.SkipRemainingPrescriptionCoaches() == TrainingActionCatalog.Find(Key).Game, "Completed left coach unlocks left game");
                 SpineFlowTrainingSession.MarkPrescriptionGameCompleted(3);
                 Check(service.AdvanceWithinPrescriptionItem() == TrainingActionCatalog.Find(RightKey).Coach, "Left game leads to right coach");
                 string right = service.SkipRemainingPrescriptionCoaches();

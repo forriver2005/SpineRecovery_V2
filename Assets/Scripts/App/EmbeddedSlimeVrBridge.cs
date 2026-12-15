@@ -8,6 +8,18 @@ namespace SpineRecovery.App
     /// </summary>
     public static class EmbeddedSlimeVrBridge
     {
+        internal static readonly string[] ImuRoles = {
+            "body:left_hand", "body:right_hand", "body:left_lower_leg", "body:right_lower_leg", "body:waist" };
+        internal static readonly string[] ImuNames = { "左手腕", "右手腕", "左小腿", "右小腿", "腰部" };
+
+        internal static SlimeVrHapticTrackerSnapshot ConnectedImu(SlimeVrHapticTrackerSnapshot[] trackers, int index)
+        {
+            if (trackers != null)
+                foreach (var tracker in trackers)
+                    if (tracker != null && tracker.connected && tracker.bodyPosition == ImuRoles[index]) return tracker;
+            return null;
+        }
+
         [System.Serializable]
         public sealed class RuntimeState
         {
@@ -67,6 +79,21 @@ namespace SpineRecovery.App
 #endif
             return false;
         }
+        internal static void StartTrackerMonitoring()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var service = new AndroidJavaClass("dev.slimevr.android.SlimeVrForegroundService"))
+                using (var companion = service.GetStatic<AndroidJavaObject>("Companion"))
+                    companion.Call("start", activity);
+            }
+            catch (System.Exception e) { Debug.LogWarning("追踪服务启动失败 " + e.Message); }
+#endif
+        }
+
         private const string ActivityClass = "dev.slimevr.android.EmbeddedSlimeVrActivity";
         internal static void ReloadFixedBindings()
         {
@@ -86,9 +113,12 @@ namespace SpineRecovery.App
 #if UNITY_EDITOR
         // The editor fixture supplies only the Android activity boundary.
         internal static System.Action<string> EditorSupineLaunch;
+        internal static System.Func<bool> EditorSupineValid;
+        internal static System.Action<int> EditorStandingLaunch;
+        internal static System.Func<bool> EditorStandingValid;
 #endif
 
-        public static bool TryOpenSupineCalibration(string attemptId, int heightCm, out string error)
+        public static bool TryOpenSupineCalibration(string attemptId, int heightCm, out string error, bool autoReturn = true)
         {
             error = null;
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -97,7 +127,7 @@ namespace SpineRecovery.App
                 using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
                 using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
                 using (var calibration = new AndroidJavaClass(SupineActivity))
-                    calibration.CallStatic("open", activity, attemptId, heightCm);
+                    calibration.CallStatic("open", activity, attemptId, heightCm, autoReturn);
                 return true;
             }
             catch (System.Exception exception)
@@ -134,6 +164,9 @@ namespace SpineRecovery.App
 
         public static bool HasValidSupineCalibration()
         {
+#if UNITY_EDITOR
+            if (EditorSupineValid != null) return EditorSupineValid();
+#endif
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
             {
@@ -146,10 +179,97 @@ namespace SpineRecovery.App
         }
 
         /// <summary>
-        /// Opens discovery and body-position assignment, including replacement
-        /// sensors whose hardware identifiers were not in the previous selection.
+        /// Either native calibration mode can satisfy the preparation status.
         /// </summary>
-        public static bool TryOpenFullInterface(out string error)
+        public static bool HasValidCalibration() => HasValidSupineCalibration() || HasValidStandingCalibration();
+
+        public static bool HasValidStandingCalibration()
+        {
+#if UNITY_EDITOR
+            return EditorStandingValid?.Invoke() == true;
+#else
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                if (HasValidSupineCalibration()) return false;
+                using (var cls = new AndroidJavaClass("dev.slimevr.android.SlimeVrRuntimeManager"))
+                using (var manager = cls.GetStatic<AndroidJavaObject>("INSTANCE"))
+                using (var snapshot = manager.Call<AndroidJavaObject>("snapshot"))
+                using (var trackers = snapshot.Call<AndroidJavaObject>("getTrackerStates"))
+                {
+                    // Our five-IMU layout has wrists, lower legs and waist, but no foot trackers.
+                    if (!snapshot.Call<bool>("getServerReady") ||
+                        snapshot.Call<bool>("getMountingCalibrationRequired")) return false;
+                    bool mounted = snapshot.Call<string>("getMountingMethod") == "AUTOMATIC" ||
+                        snapshot.Call<bool>("getManualMountingConfigured") || snapshot.Call<bool>("getSavedMountingEnabled");
+                    if (!mounted) return false;
+                    var required = new System.Collections.Generic.HashSet<string>(ImuRoles);
+                    for (int i = 0; i < trackers.Call<int>("size"); i++)
+                        using (var tracker = trackers.Call<AndroidJavaObject>("get", i))
+                        {
+                            string role = tracker.Call<string>("getBodyPosition");
+                            if (!required.Contains(role)) continue;
+                            if (!tracker.Call<bool>("isImu") || !tracker.Call<bool>("getConnected") ||
+                                tracker.Call<bool>("getNeedsReset")) return false;
+                            required.Remove(role);
+                        }
+                    return required.Count == 0;
+                }
+            }
+            catch (System.Exception exception) { Debug.LogWarning("读取 SlimeVR 站姿校准状态失败：" + exception.Message); }
+#endif
+            return false;
+#endif
+        }
+
+        internal static bool ConsumeStandingConfirmation()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var calibration = new AndroidJavaClass("com.metaspine.mobile.StandingCalibrationActivity"))
+                    return calibration.CallStatic<bool>("consumeConfirmed");
+            }
+            catch (System.Exception e) { Debug.LogWarning("读取站姿校准结果失败 " + e.Message); return false; }
+#else
+            return true;
+#endif
+        }
+
+        public static bool TryOpenStandingCalibration(int heightCm, out string error)
+        {
+            error = null;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var calibration = new AndroidJavaClass("com.metaspine.mobile.StandingCalibrationActivity"))
+                    calibration.CallStatic("open", activity, heightCm);
+                return true;
+            }
+            catch (System.Exception exception)
+            {
+                error = "无法打开 SlimeVR 站姿校准：" + exception.Message;
+                Debug.LogError(error);
+                return false;
+            }
+#else
+#if UNITY_EDITOR
+            if (EditorStandingLaunch != null)
+            {
+                EditorStandingLaunch(heightCm);
+                return true;
+            }
+#endif
+            error = "SlimeVR 界面仅可在安装了 Android SlimeVR 插件的设备上使用。";
+            return false;
+#endif
+        }
+
+        public static bool TryOpenFullInterface(out string error) => TryOpenInterface("/", out error);
+
+        private static bool TryOpenInterface(string route, out string error)
         {
             error = null;
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -161,21 +281,21 @@ namespace SpineRecovery.App
                 using (var activityClass = classApi.CallStatic<AndroidJavaObject>("forName", ActivityClass))
                 using (var intent = new AndroidJavaObject("android.content.Intent", activity, activityClass))
                 {
-                    intent.Call<AndroidJavaObject>("putExtra", InitialRouteExtra, "/");
+                    intent.Call<AndroidJavaObject>("putExtra", InitialRouteExtra, route);
                     intent.Call<AndroidJavaObject>("putExtra", AllowDirectRouteExtra, true);
                     activity.Call("startActivity", intent);
-                    Debug.Log("[SlimeVR] full administrator interface started");
+                    Debug.Log("[SlimeVR] embedded interface started; route=" + route);
                     return true;
                 }
             }
             catch (System.Exception exception)
             {
-                error = "无法打开完整 SlimeVR 管理界面：" + exception.Message;
+                error = "无法打开 SlimeVR 界面：" + exception.Message;
                 Debug.LogError(error + "\n" + exception.StackTrace);
                 return false;
             }
 #else
-            error = "完整 SlimeVR 管理界面仅可在安装了 Android SlimeVR 插件的设备上使用。";
+            error = "SlimeVR 界面仅可在安装了 Android SlimeVR 插件的设备上使用。";
             return false;
 #endif
         }

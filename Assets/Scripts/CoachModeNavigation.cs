@@ -174,19 +174,6 @@ public static class CoachModeNavigation
         LoadScene(coachScene);
     }
 
-    public static void SkipCoachAndOpenGame()
-    {
-        var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
-        if (training?.IsV2Prescription == true)
-        {
-            UnityEngine.Object.FindObjectOfType<PracticeSessionController>(true)?.SkipToPrescriptionGame();
-            string next = training.SkipRemainingPrescriptionCoaches();
-            if (next != null) { StopCurrentPractice(); LoadScene(next); }
-            return;
-        }
-        OpenGameFromCoach();
-    }
-
     public static void OpenGameFromCoach(string coachScene = null)
     {
         var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
@@ -219,18 +206,9 @@ public static class CoachModeNavigation
     public static void ReturnToCoachStart()
     {
         StopCurrentPractice();
-        DeadBugStartMenuController presentation =
-            UnityEngine.Object.FindObjectOfType<DeadBugStartMenuController>(true);
-        if (presentation != null && IsSupportedCoachScene(SceneManager.GetActiveScene().name))
-        {
-            presentation.ShowMenu();
-            return;
-        }
-
         string current = SceneManager.GetActiveScene().name;
         if (IsSupportedCoachScene(current))
         {
-            DeadBugStartMenuController.ShowPracticeStartOnNextLoad();
             LoadScene(current);
         }
     }

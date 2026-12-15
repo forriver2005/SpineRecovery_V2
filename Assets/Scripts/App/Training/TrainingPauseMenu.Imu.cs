@@ -47,7 +47,6 @@ namespace SpineRecovery.App
                 imuInterrupted = calibrationRequired = true;
                 CancelCalibration();
                 if (game == null && !MobileCoachControls.IsPaused) coach.SetPaused(true);
-                else if (game != null && !game.IsPaused && !ownsPause) ToggleGamePause();
                 // SetPaused may already have opened the modal via ShowCoach.
                 if (reconnectButton == null) ShowPause();
             }

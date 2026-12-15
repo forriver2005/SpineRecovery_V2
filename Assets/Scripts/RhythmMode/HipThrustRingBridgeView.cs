@@ -61,6 +61,12 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
         foreach (var canvas in FindObjectsOfType<Canvas>(true))
             if (canvas.gameObject.scene == gameObject.scene && canvas.name == "EndMenuCanvas") endMenu = canvas.gameObject;
         EnsureDisplay();
+        if (SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null)
+        {
+            pauseButton.gameObject.SetActive(false);
+            foreach (var icon in artwork.GetComponentsInChildren<SpriteRenderer>(true))
+                if (icon.name.EndsWith("_hud_pause", System.StringComparison.Ordinal)) icon.enabled = false;
+        }
         SetVisible(false);
     }
 

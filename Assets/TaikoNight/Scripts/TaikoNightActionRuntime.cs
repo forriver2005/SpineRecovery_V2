@@ -263,6 +263,7 @@ namespace TaikoNight
 
         private void Update()
         {
+            if (entry != null && entry.IsMenuPaused) return;
             if(IsMenuVisible)Preparation?.Tick();
             if (countdownRunning)
             {
@@ -275,7 +276,7 @@ namespace TaikoNight
                 Assessment?.BeginTaiko(repetitionCount, phaseSeconds, scorer.TargetHoldSeconds, difficultyKey);
                 motion.PlaySegment(1);
                 playbackSegment = 1;
-                pauseButton.gameObject.SetActive(true);
+                pauseButton.gameObject.SetActive(entry == null || entry.PauseMenu == null);
                 return;
             }
             if (!running || TaikoNightPracticeClock.IsPaused) return;

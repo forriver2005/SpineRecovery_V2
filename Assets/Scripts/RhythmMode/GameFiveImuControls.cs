@@ -26,7 +26,7 @@ internal sealed class GameFiveImuControls : MonoBehaviour
         var controls = root.AddComponent<GameFiveImuControls>();
         controls.game = game;
         // Allow the inherited coach stream to bind to the new game avatar.
-        controls.handoffDeadline = Time.realtimeSinceStartup + 2f;
+        controls.handoffDeadline = Time.time + 2f;
         controls.status = Label(rect, "5IMU status", font, new Vector2(0f, 31f), new Vector2(360f, 46f));
         controls.status.enableAutoSizing = true;
         controls.status.fontSizeMin = 15f;
@@ -67,7 +67,7 @@ internal sealed class GameFiveImuControls : MonoBehaviour
 
     private void Update()
     {
-        if (preparing) return;
+        if (preparing || game.IsPaused) return;
         bool hasCalibration = FiveImuVmcSession.HasCalibration(game.gameObject.scene);
         status.text = game.FiveImuReady
             ? (game.PreparationAutoStart?.IsCounting == true
@@ -76,7 +76,7 @@ internal sealed class GameFiveImuControls : MonoBehaviour
         if (game.PrescriptionSets != null && game.PreparationAutoStart?.IsCounting == true)
             status.text = $"第 {game.PrescriptionSets.CurrentSet}/{game.PrescriptionSets.Sets} 组 · {Mathf.CeilToInt(game.PreparationAutoStart.SecondsRemaining)} 秒后开始";
         prepare.gameObject.SetActive(!game.FiveImuReady &&
-            (!hasCalibration || Time.realtimeSinceStartup >= handoffDeadline));
+            (!hasCalibration || Time.time >= handoffDeadline));
         buttonLabel.text = "开始准备";
         prepare.interactable = game.CanPrepareFiveImu;
     }

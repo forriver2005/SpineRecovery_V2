@@ -187,6 +187,15 @@ public static class PostActionFeedbackVerification
             var sets = UnityEngine.Object.FindObjectOfType<PrescriptionGameSets>();
             yield return null;
             while (UnityEngine.Object.FindObjectOfType<SceneLoadingOverlay>() != null) yield return null;
+            var pause = sets.GetComponent<TrainingPauseMenu>();
+            Set(sets, "RestRemaining", 8f);
+            TrainingPauseVerification.Click(TrainingPauseVerification.PauseButton(pause));
+            yield return null;
+            Check(sets.RestRemaining == 8 && service.CaptureLiveProgress().state == "paused",
+                "Pause preserves prescribed rest and reports paused status");
+            TrainingPauseVerification.Continue(pause);
+            Set(sets, "RestRemaining", 0f);
+            yield return null;
             Set(sets, "CompletedSets", sets.Sets);
             SpineFlowTrainingSession.MarkPrescriptionGameCompleted(sets.Sets * sets.Reps);
             var score = new FinalTrainingScore();
@@ -195,6 +204,9 @@ public static class PostActionFeedbackVerification
             var resultPanel = TrainingResultPanel.Create(TMPro.TMP_Settings.defaultFontAsset, () => {});
             resultPanel.Show("死虫", score);
             Call(resultPanel, "LateUpdate");
+            TrainingPauseVerification.Click(TrainingPauseVerification.PauseButton(pause));
+            yield return null;
+            TrainingPauseVerification.Continue(pause);
             Check(resultPanel.CalibrationButton.gameObject.activeSelf == (i < 2), "Recalibration offered only between complete prescription items");
             if (i == 1)
             {

@@ -41,6 +41,7 @@ public sealed class TutorialPauseNavigation : MonoBehaviour
     void Update()
     {
         if (entry == null) return;
+        if (entry.PauseMenu != null) return;
         if (!installed) Install();
         if (fallbackPanel != null) fallbackPanel.SetActive(IsPaused && !IsTutorialOpen);
         if (pauseButton != null) pauseButton.SetActive(!IsTutorialOpen && !entry.IsMenuVisible && !IsPaused);

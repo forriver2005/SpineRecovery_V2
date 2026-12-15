@@ -510,6 +510,7 @@ public bool HasCurrentUserInput
 
         while (sampleElapsed < calibrationSampleDuration)
         {
+            if (Time.timeScale <= 0f) { yield return null; continue; }
             if (supine != null) supine.SampleReference();
             int validBones = CountValidCalibrationBones();
             int sharedSegments = CountSharedCalibrationSegments();

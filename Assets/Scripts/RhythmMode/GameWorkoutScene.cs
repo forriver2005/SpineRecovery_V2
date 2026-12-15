@@ -25,7 +25,10 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public DeadBugGamingPoseScorer Scorer => scorer;
     public FinalTrainingScore FinalScore => bridgeWave!=null?bridgeWave.FinalScore:taikoNightAction!=null?taikoNightAction.FinalScore:GetComponent<GameTrainingAssessment>()?.FinalScore;
     public bool IsPlaying { get; private set; }
-    internal bool IsPaused => bridgeWave != null
+    internal SpineRecovery.App.TrainingPauseMenu PauseMenu { get; set; }
+    internal bool IsMenuPaused => PauseMenu != null && PauseMenu.OwnsPause;
+    internal bool IsPaused => IsMenuPaused || IsPlaybackPaused;
+    internal bool IsPlaybackPaused => bridgeWave != null
         ? bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Paused
         : taikoNightAction != null ? TaikoNight.TaikoNightPracticeClock.IsPaused
         : taiko != null ? taiko.IsPaused : coach != null && coach.IsActionPaused;
@@ -41,14 +44,14 @@ public sealed class GameWorkoutScene : MonoBehaviour
     internal bool UsesFiveImu => usesFiveImu;
     internal bool FiveImuReady => !usesFiveImu || (FiveImuVmcSession.IsReady(gameObject.scene) &&
         GetComponent<CoachCalibrationPanel>()?.IsOpen != true);
-    internal bool CanPrepareFiveImu => UsesFiveImu && IsMenuVisible && !IsPlaying &&
+    internal bool CanPrepareFiveImu => UsesFiveImu && IsMenuVisible && !IsPlaying && !IsPaused &&
         (bridgeWave == null || bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Ready) &&
         GetComponent<CoachCalibrationPanel>()?.IsOpen != true;
     public bool CanStartTraining
     {
         get
         {
-            if (!FiveImuReady || (PrescriptionSets != null && !PrescriptionSets.CanStart)) return false;
+            if (IsPaused || !FiveImuReady || (PrescriptionSets != null && !PrescriptionSets.CanStart)) return false;
             if (bridgeWave != null) return bridgeWave.ReadyForTraining;
             if (taikoNightAction != null) return taikoNightAction.CanStartTraining;
             return scorer == null || (scorer.CanStartTraining && scorer.HasCurrentUserInput);
@@ -80,7 +83,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
         }
         PrescriptionGameSets.Attach(this);
         session = GameWorkoutSession.Instance;
-        menu.TrainingStartAllowed = () => FiveImuReady &&
+        menu.TrainingStartAllowed = () => !IsPaused && FiveImuReady &&
             session.AllowsStart(this) && (taiko == null || taiko.CanStart) &&
             (training?.AllowsPrescriptionGame(gameObject.scene.name) ?? true) &&
             (CanStartTraining || (training?.IsV2Prescription != true && !session.IsRunning && IsCalibrationBypassed));
@@ -252,12 +255,13 @@ public sealed class GameWorkoutScene : MonoBehaviour
             uiRoot.transform.localScale = gameCanvas.transform.localScale;
             ((RectTransform)uiRoot.transform).sizeDelta = ((RectTransform)gameCanvas.transform).rect.size;
         }
-        var toggle = ButtonAt("动作串", uiRoot.transform, new Vector2(24, -24), new Vector2(210, 100), TogglePanel);
-        workoutToggle = toggle.gameObject;
         var app = SpineRecovery.App.AppBootstrap.Instance;
+        float left = app?.Training.CurrentPlan != null && !hideWorkoutToggle && !app.Training.IsV2Prescription ? 245 : 24;
+        var toggle = ButtonAt("动作串", uiRoot.transform, new Vector2(left, -24), new Vector2(210, 100), TogglePanel);
+        workoutToggle = toggle.gameObject;
         toggle.gameObject.SetActive(!hideWorkoutToggle && app?.Training.IsV2Prescription != true);
         if (app?.Training.CurrentPlan != null)
-            ButtonAt("返回手机首页", uiRoot.transform, new Vector2(245, -24), new Vector2(220, 100), () =>
+            ButtonAt("返回手机首页", uiRoot.transform, new Vector2(left + 221, -24), new Vector2(220, 100), () =>
             { session.Cancel(); StopTraining(); app.Training.FinishAndReturn(); });
         summary = toggle.GetComponentInChildren<TMP_Text>();
         summary.fontSize = 25;

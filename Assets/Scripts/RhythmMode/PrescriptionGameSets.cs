@@ -77,6 +77,7 @@ public sealed class PrescriptionGameSets : MonoBehaviour
     {
         double now = Time.realtimeSinceStartupAsDouble;
         float dt = (float)Math.Max(0, now - lastTick); lastTick = now;
+        if (Game.IsPaused) return;
         if (RestRemaining > 0)
         {
             if (!background && Time.timeScale > 0 && !AudioListener.pause)

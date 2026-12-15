@@ -321,13 +321,13 @@ public class CoachActionController : MonoBehaviour
 
     public void TogglePause()
     {
-        if (coachAnimator == null || !hasStarted || isDifficultyHold)
+        if (coachAnimator == null || !hasStarted)
         {
             return;
         }
 
         isPaused = !isPaused;
-        coachAnimator.speed = isPaused ? 0f : activePlaybackSpeed;
+        coachAnimator.speed = isPaused || isDifficultyHold ? 0f : activePlaybackSpeed;
     }
 
     public void StopAtCurrentPose()
@@ -637,6 +637,7 @@ public class CoachActionController : MonoBehaviour
 
         while (hasStarted)
         {
+            if (isPaused) { yield return null; continue; }
             AnimatorStateInfo stateInfo = coachAnimator.GetCurrentAnimatorStateInfo(animatorLayer);
             if (reportScoringProgress && stateInfo.IsName(stateName))
             {
@@ -676,8 +677,9 @@ public class CoachActionController : MonoBehaviour
 
         float elapsed = 0f;
         HoldElapsedSeconds = 0f;
-        while (elapsed < safeHoldSeconds && hasStarted)
+        while (hasStarted && (isPaused || elapsed < safeHoldSeconds))
         {
+            if (isPaused) { yield return null; continue; }
             elapsed += Time.deltaTime;
             HoldElapsedSeconds = elapsed;
             yield return null;

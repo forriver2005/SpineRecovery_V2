@@ -123,11 +123,12 @@ namespace TaikoNight
             scoreText.gameObject.SetActive(false);
             comboText = Text("0 COMBO", overlayRoot.transform, new Vector2(-80f, -92f), new Vector2(320f, 42f), 24f, TextAlignmentOptions.Right, Cyan);
 
-            ButtonAt("暂停", overlayRoot.transform, new Vector2(52f, -42f), new Vector2(150f, 58f), () =>
-            {
-                if (transport != null) transport.TogglePause();
-                SetPausePanel(transport != null && transport.IsPaused);
-            });
+            if (SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan == null)
+                ButtonAt("暂停", overlayRoot.transform, new Vector2(52f, -42f), new Vector2(150f, 58f), () =>
+                {
+                    if (transport != null) transport.TogglePause();
+                    SetPausePanel(transport != null && transport.IsPaused);
+                });
             ButtonAt("返回菜单", overlayRoot.transform, new Vector2(52f, -112f), new Vector2(150f, 58f), () =>
             {
                 if (entry != null) entry.StopTraining();

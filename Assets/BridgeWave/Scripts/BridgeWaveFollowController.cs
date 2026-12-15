@@ -35,7 +35,7 @@ namespace BridgeWave
         bool Prescribed => SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true;
         public int CompletedRepetitions => Session.Finished ? Session.Repetitions :
             game.standardTrack.Completed(Session.Elapsed, Session.Repetitions);
-        public bool CanStart => (workout?.PrescriptionSets == null || workout.PrescriptionSets.CanStart) && State == RunState.Ready && (skipCalibrationForFlowTest || ReadyForTraining) &&
+        public bool CanStart => workout?.IsPaused != true && (workout?.PrescriptionSets == null || workout.PrescriptionSets.CanStart) && State == RunState.Ready && (skipCalibrationForFlowTest || ReadyForTraining) &&
             (workout != null ? workout.FiveImuReady : FiveImuVmcSession.IsReady(gameObject.scene)) &&
             (!Prescribed || (!skipCalibrationForFlowTest &&
                 SpineRecovery.App.AppBootstrap.Instance.Training.AllowsPrescriptionGame(gameObject.scene.name))) &&
@@ -58,6 +58,8 @@ namespace BridgeWave
             startMenu.TrainingStartAllowed = () => CanStart;
             startMenu.ExternalTrainingStart = () => { Begin(); return State == RunState.Countdown; };
             pauseButton.onClick.AddListener(TogglePause);
+            if (SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null)
+                pauseButton.gameObject.SetActive(false);
             calibrationButton.onClick.AddListener(input.BeginCalibration);
             replayButton.onClick.AddListener(() => { if (!WorkoutRunning) ReturnToSetup(); });
             menuButton.onClick.AddListener(() =>
@@ -137,7 +139,8 @@ namespace BridgeWave
         }
         void LateUpdate()
         {
-            // The training modal owns resume during IMU recovery. This game uses unscaled time.
+            // Preparation and countdown also consume unscaled time.
+            if (workout != null && workout.IsMenuPaused) return;
             if (Time.timeScale > 0f && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape)))
                 TogglePause();
             input.Read();

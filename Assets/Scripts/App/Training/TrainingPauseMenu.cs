@@ -10,22 +10,50 @@ namespace SpineRecovery.App
         private GameWorkoutScene game;
         private MobileCoachControls coach;
         private TMP_FontAsset font;
+        private Canvas gameControls;
         private GameObject root;
         private RectTransform card;
         private CoachCalibrationPanel calibration;
         private bool calibrationRequired;
-        private bool ownsPause, leaving;
+        internal bool OwnsPause { get; private set; }
+        private bool leaving;
         private float previousTimeScale;
         private bool previousAudioPause;
         private TrainingSessionService Training => AppBootstrap.Instance?.Training;
-        // Some game adapters cannot toggle their own pause during countdown or a pose hold.
-        private bool IsPaused => game == null ? MobileCoachControls.IsPaused : game.IsPaused || (imuInterrupted && ownsPause);
+        private bool IsPaused => game == null ? MobileCoachControls.IsPaused : game.IsPaused;
 
         public static void Attach(GameWorkoutScene game)
         {
+            if (game.PauseMenu != null) return;
             var menu = game.gameObject.AddComponent<TrainingPauseMenu>();
+            game.PauseMenu = menu;
             menu.game = game;
             menu.font = game.font;
+            menu.BuildGameControls();
+        }
+
+        private void BuildGameControls()
+        {
+            // Above the preparation and report canvases, below scene loading and the pause modal.
+            gameControls = TutorialUI.Canvas("游戏暂停入口", 4000, new Vector2(1920, 1080));
+            var button = TutorialUI.Button(gameControls.transform, font, "暂停", Vector2.zero,
+                new Vector2(198, 78), PauseGame, 36);
+            var rect = button.image.rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
+            rect.anchoredPosition = new Vector2(36, -24);
+            var sprite = Resources.Load<Sprite>("ActionLibrary/PauseButton");
+            if (sprite != null)
+            {
+                button.image.sprite = sprite;
+                button.image.color = Color.white;
+                button.GetComponentInChildren<TMP_Text>().enabled = false;
+            }
+        }
+
+        internal void PauseGame()
+        {
+            if (game == null || root != null || leaving || Training?.CurrentPlan == null) return;
+            if (CheckImus()) ShowPause();
         }
 
         internal static TrainingPauseMenu AttachCoach(MobileCoachControls controls, TMP_FontAsset font)
@@ -46,6 +74,7 @@ namespace SpineRecovery.App
         private void Update()
         {
             if (leaving || Training?.CurrentPlan == null) return;
+            if (game != null && root == null && Input.GetKeyDown(KeyCode.Escape)) PauseGame();
             if (Time.unscaledTime >= nextImuCheck) CheckImus();
             if (IsPaused && root == null) ShowPause();
             else if (!IsPaused && root != null) Close();
@@ -62,9 +91,13 @@ namespace SpineRecovery.App
                 {
                     previousTimeScale = Time.timeScale;
                     previousAudioPause = AudioListener.pause;
-                    ownsPause = true;
+                    OwnsPause = true;
+                    if (gameControls != null) gameControls.gameObject.SetActive(false);
+                    // Countdown and preparation may have no running playback clock yet.
+                    if (game.IsPlaying && !game.IsPlaybackPaused) ToggleGamePause();
                     Time.timeScale = 0;
                     AudioListener.pause = true;
+                    game.GetComponent<CoachCalibrationPanel>()?.SetGuidancePaused(true);
                 }
                 root = TutorialUI.Canvas("训练暂停", 15000, new Vector2(1920, 1080)).gameObject;
                 var shade = TutorialUI.Box(root.transform, "遮罩", Vector2.zero, Vector2.zero, new Color(.025f, .055f, .075f, .97f));
@@ -76,21 +109,22 @@ namespace SpineRecovery.App
                 ShowImuStatus();
                 return;
             }
-            bool prescribed = Training.IsV2Prescription;
+            bool finished = game != null && game.PrescriptionSets?.Finished == true;
+            bool canSkip = Training.IsV2Prescription && (!finished || Training.HasNextStepInItem);
             Page("训练已暂停", calibrationRequired ? "请完成当前动作校准后继续训练" :
-                prescribed ? "跳过动作将跳过本动作剩余的教练和游戏" : "");
+                canSkip ? "跳过动作将跳过本动作剩余的教练和游戏" : "");
             float y = 145;
             if (!calibrationRequired)
             {
                 Add("继续训练", y, Resume);
                 y -= 115;
             }
-            if (FiveImuVmcSession.UsesModel(gameObject.scene))
+            if (!finished && FiveImuVmcSession.UsesModel(gameObject.scene))
             {
                 Add("重新校准", y, Recalibrate);
                 y -= 115;
             }
-            if (prescribed)
+            if (canSkip)
             {
                 Add("跳过动作", y, ShowSkip);
                 y -= 115;
@@ -102,9 +136,9 @@ namespace SpineRecovery.App
         private void Recalibrate()
         {
             if (!IsPaused || leaving || calibration != null || !CheckImus()) return;
-            // A coach paused during the original preparation already owns the calibration flow.
-            var guided = MobileCoachControls.PausedOwner?.Preparation;
-            if (game == null && guided != null && guided.IsOpen)
+            // Reuse the interrupted preparation instead of opening a second sensor session.
+            var guided = game != null ? game.GetComponent<CoachCalibrationPanel>() : MobileCoachControls.PausedOwner?.Preparation;
+            if (guided != null && guided.IsOpen && !calibrationRequired)
             {
                 guided.RestartOnResume();
                 Resume();
@@ -215,9 +249,12 @@ namespace SpineRecovery.App
         private void ResumePlayback()
         {
             Close();
-            if (!IsPaused) return;
-            if (game == null) MobileCoachControls.PausedOwner.SetPaused(false);
-            else ToggleGamePause();
+            if (game == null) MobileCoachControls.PausedOwner?.SetPaused(false);
+            else
+            {
+                if (game.IsPlaybackPaused) ToggleGamePause();
+                game.GetComponent<CoachCalibrationPanel>()?.SetGuidancePaused(false);
+            }
         }
 
         private void ToggleGamePause()
@@ -240,12 +277,27 @@ namespace SpineRecovery.App
         {
             CancelCalibration();
             if (root != null) { RemovePanel(root); root = null; card = null; }
-            if (!ownsPause) return;
-            ownsPause = false;
+            if (!OwnsPause) return;
+            OwnsPause = false;
             Time.timeScale = previousTimeScale;
             AudioListener.pause = previousAudioPause;
+            if (gameControls != null) gameControls.gameObject.SetActive(!leaving && isActiveAndEnabled);
         }
 
-        private void OnDisable() => Close();
+        private void OnEnable()
+        {
+            if (gameControls != null && !leaving) gameControls.gameObject.SetActive(true);
+        }
+
+        private void OnDisable()
+        {
+            Close();
+            if (gameControls != null) gameControls.gameObject.SetActive(false);
+        }
+
+        private void OnDestroy()
+        {
+            if (gameControls != null) RemovePanel(gameControls.gameObject);
+        }
     }
 }

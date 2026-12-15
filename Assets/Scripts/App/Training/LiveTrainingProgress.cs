@@ -115,6 +115,7 @@ namespace SpineRecovery.App
                 ApplyBilateralRound(value, steps, actionKey);
             if (value.mode == "coach" && SpineFlowTrainingSession.CurrentPrescriptionCoachReady)
                 value.state = "resting";
+            if (value.mode == "game" && Time.timeScale <= 0 && AudioListener.pause) value.state = "paused";
             if (openingSurvey) value.state = "feedback";
             if (!string.IsNullOrEmpty(CurrentResult?.endReason) && !CurrentResult.ReachedEnd) value.state = "stopped";
             if (liveBackground && value.state != "stopped") value.state = "paused";

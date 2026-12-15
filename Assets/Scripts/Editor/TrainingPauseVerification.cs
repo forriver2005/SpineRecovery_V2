@@ -3,7 +3,11 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using SpineRecovery.App;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 // Isolated batch verification; restores any existing checkpoint and test account.
@@ -11,6 +15,158 @@ public static class TrainingPauseVerification
 {
     private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private static int checks;
+    private const string PlayKey = "TrainingPauseVerification.Games";
+    private static System.Collections.IEnumerator scenes;
+    private static double deadline;
+
+    public static void RunGames()
+    {
+        if (!Application.isBatchMode) throw new InvalidOperationException("Use batch mode.");
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        SessionState.SetBool(PlayKey, true);
+        Install();
+        EditorApplication.isPlaying = true;
+    }
+
+    [InitializeOnLoadMethod]
+    private static void Install()
+    {
+        if (!SessionState.GetBool(PlayKey, false)) return;
+        EditorApplication.update -= Tick;
+        EditorApplication.update += Tick;
+        deadline = EditorApplication.timeSinceStartup + 300;
+    }
+
+    private static void Tick()
+    {
+        if (!EditorApplication.isPlaying || EditorApplication.isCompiling) return;
+        try
+        {
+            if (EditorApplication.timeSinceStartup > deadline) throw new TimeoutException(SceneManager.GetActiveScene().name);
+            scenes ??= ExerciseGames();
+            if (scenes.MoveNext()) return;
+            Debug.Log("[GamePause] PASS " + checks + " checks");
+            Finish(0);
+        }
+        catch (Exception error) { Debug.LogException(error); Finish(1); }
+    }
+
+    private static void Finish(int code)
+    {
+        SessionState.SetBool(PlayKey, false);
+        EditorApplication.update -= Tick;
+        EditorApplication.Exit(code);
+    }
+
+    // Exercise the real topmost raycast target, including full-screen overlays.
+    internal static void Click(Button button)
+    {
+        Canvas.ForceUpdateCanvases();
+        var rect = (RectTransform)button.transform;
+        var pointer = new PointerEventData(EventSystem.current) {
+            position = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center)) };
+        var hits = new System.Collections.Generic.List<RaycastResult>();
+        EventSystem.current.RaycastAll(pointer, hits);
+        var hit = hits.FirstOrDefault().gameObject;
+        if (hit == null || hit.GetComponentInParent<Button>() != button || !button.IsInteractable())
+            throw new InvalidOperationException(button.name + " blocked by " + hit + " in " + SceneManager.GetActiveScene().name);
+        ExecuteEvents.ExecuteHierarchy(hit, pointer, ExecuteEvents.pointerClickHandler);
+    }
+
+    internal static Button PauseButton(TrainingPauseMenu menu) =>
+        ((Canvas)typeof(TrainingPauseMenu).GetField("gameControls", Private).GetValue(menu)).GetComponentInChildren<Button>();
+    internal static void Continue(TrainingPauseMenu menu) => Click(Buttons(menu).Single(b => b.name == "继续训练"));
+
+    private static System.Collections.IEnumerator ExerciseGames()
+    {
+        var host = new GameObject("Pause verification"); host.SetActive(false);
+        UnityEngine.Object.DontDestroyOnLoad(host);
+        var app = host.AddComponent<AppBootstrap>();
+        var service = host.AddComponent<TrainingSessionService>();
+        Set(app, "Training", service);
+        Set(service, "CurrentPlan", new TrainingPlan { actions = new[] { Action("deadbug", false, 0) } });
+        typeof(AppBootstrap).GetField("<Instance>k__BackingField", Private).SetValue(null, app);
+        foreach (string scene in GameTestMenu.Scenes)
+        {
+            SceneManager.LoadScene(scene);
+            while (SceneManager.GetActiveScene().name != scene) yield return null;
+            var game = UnityEngine.Object.FindObjectOfType<GameWorkoutScene>();
+            while (game.GetComponent<TrainingPauseMenu>() == null || EventSystem.current == null) yield return null;
+            var menu = game.GetComponent<TrainingPauseMenu>();
+            Time.timeScale = 4;
+            yield return null;
+            Click(PauseButton(menu));
+            yield return null;
+            Check(Time.timeScale == 0 && AudioListener.pause && !game.IsPlaying, scene + " pause before calibration");
+            Continue(menu);
+            if (scene == GameTestMenu.Scenes[0])
+            {
+                // Interrupt the opening voice before the calibration service is contacted.
+                yield return null;
+                var prepare = GameObject.Find("5IMU preparation button").GetComponent<Button>();
+                prepare.onClick.Invoke();
+                var guidance = game.GetComponent<CoachCalibrationPanel>();
+                var running = typeof(CoachCalibrationPanel).GetField("running", Private);
+                Check(guidance != null && (bool)running.GetValue(guidance), "Calibration in progress");
+                Click(PauseButton(menu));
+                while ((bool)running.GetValue(guidance)) yield return null;
+                yield return null;
+                Check(!(bool)running.GetValue(guidance) && !game.IsPlaying && Time.timeScale == 0,
+                    "Paused calibration does not retry in the background");
+                Continue(menu);
+                Check((bool)running.GetValue(guidance) && game.GetComponents<CoachCalibrationPanel>().Length == 1,
+                    "Resume restarts one interrupted calibration");
+                Call(guidance, "CloseGuidance");
+                Call(prepare.transform.parent.GetComponent("GameFiveImuControls"), "FinishPreparation");
+                yield return null;
+            }
+            while (!FiveImuGameCalibrationVerification.PrepareAcceptedModelFixture()) yield return null;
+            var timer = (GamePreparationAutoStart)typeof(GameWorkoutScene).GetProperty("PreparationAutoStart", Private).GetValue(game);
+            timer.enabled = false;
+            Call(timer, "OnApplicationFocus", true);
+            while (!timer.IsCounting)
+            {
+                FiveImuGameCalibrationVerification.FeedAcceptedModelFixture();
+                Call(timer, "Tick", 100d);
+                yield return null;
+            }
+            Call(timer, "Tick", 104d);
+            Click(PauseButton(menu));
+            FiveImuGameCalibrationVerification.FeedAcceptedModelFixture();
+            yield return null;
+            Call(timer, "Tick", 130d);
+            Check(timer.SecondsRemaining == 6 && !game.IsPlaying, scene + " frozen preparation timer");
+            Continue(menu);
+            FiveImuGameCalibrationVerification.FeedAcceptedModelFixture();
+            yield return null;
+            Call(timer, "Tick", 150d);
+            Check(timer.SecondsRemaining == 6 && !game.IsPlaying, scene + " resume remaining time");
+            Call(timer, "Tick", 156d);
+            Check(game.IsPlaying, scene + " start once");
+            yield return null;
+            Click(PauseButton(menu));
+            yield return null;
+            Check(Time.timeScale == 0 && AudioListener.pause && game.IsPlaying, scene + " pause in countdown");
+            Continue(menu);
+            while (true)
+            {
+                FiveImuGameCalibrationVerification.FeedAcceptedModelFixture();
+                yield return null;
+                if (game.bridgeWave != null ? game.bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Playing :
+                    game.taikoNightAction != null ? game.taikoNightAction.IsRunning :
+                    game.taiko != null ? game.taiko.IsRunning : game.coach.IsPlayingAction)
+                    break;
+            }
+            Click(PauseButton(menu));
+            yield return null;
+            var playbackPaused = typeof(GameWorkoutScene).GetProperty("IsPlaybackPaused", Private);
+            Check(Time.timeScale == 0 && AudioListener.pause && (bool)playbackPaused.GetValue(game), scene + " pause during gameplay");
+            Continue(menu);
+            Check(Time.timeScale == 4 && !AudioListener.pause && game.IsPlaying && !(bool)playbackPaused.GetValue(game),
+                scene + " restore playback");
+            game.StopTraining();
+        }
+    }
     [Serializable] private class Result { public bool completed; public string endReason; public Step[] actionResults; }
     [Serializable] private class Step {
         public long prescriptionItemId; public string trainingMode;
@@ -175,9 +331,40 @@ public static class TrainingPauseVerification
             Check(!MobileCoachControls.IsPaused, "Coach can resume after returning from unavailable calibration");
 
             var game = host.AddComponent<GameWorkoutScene>();
-            game.taiko = host.AddComponent<HipThrustTaikoController>();
-            typeof(HipThrustTaikoController).GetField("paused", Private).SetValue(game.taiko, true);
             typeof(TrainingPauseMenu).GetField("game", Private).SetValue(menu, game);
+            Set(game, "PauseMenu", menu);
+            float scale = Time.timeScale;
+            bool audio = AudioListener.pause;
+            game.coach = host.AddComponent<CoachActionController>();
+            var animator = host.AddComponent<Animator>();
+            typeof(CoachActionController).GetField("coachAnimator", Private).SetValue(game.coach, animator);
+            typeof(CoachActionController).GetField("hasStarted", Private).SetValue(game.coach, true);
+            Set(game, "IsPlaying", true);
+            var hold = (System.Collections.IEnumerator)Call(game.coach, "HoldCurrentPose", 5f);
+            hold.MoveNext();
+            float elapsed = game.coach.HoldElapsedSeconds;
+            Call(menu, "PauseGame");
+            Check(game.coach.IsActionPaused && hold.MoveNext() && game.coach.HoldElapsedSeconds == elapsed,
+                "Pause during a pose hold freezes the hold and scoring");
+            Buttons(menu).Single(b => b.name == "继续训练").onClick.Invoke();
+            Check(!game.coach.IsActionPaused && game.coach.IsHoldingPose && animator.speed == 0,
+                "Resuming a hold keeps the pose until its remaining time elapses");
+            game.coach.StopAtCurrentPose();
+            game.taiko = host.AddComponent<HipThrustTaikoController>();
+            foreach (bool countingDown in new[] { false, true })
+            {
+                Set(game, "IsPlaying", countingDown);
+                Call(menu, "PauseGame");
+                Call(menu, "Update");
+                Check(Time.timeScale == 0 && AudioListener.pause && !game.taiko.IsPaused &&
+                    !game.CanStartTraining && Buttons(menu).Any(b => b.name == "继续训练"),
+                    "Manual pause persists without a running transport, countdown=" + countingDown);
+                Buttons(menu).Single(b => b.name == "继续训练").onClick.Invoke();
+                Check(Time.timeScale == scale && AudioListener.pause == audio && !game.taiko.IsRunning &&
+                    game.IsPlaying == countingDown, "Resume preserves the current phase and does not start playback");
+            }
+            Set(game, "IsPlaying", false);
+            typeof(HipThrustTaikoController).GetField("paused", Private).SetValue(game.taiko, true);
             Call(menu, "Update");
             Call(menu, "Recalibrate");
             Check(game.taiko.IsPaused && Time.timeScale == 0 && AudioListener.pause,

@@ -25,30 +25,27 @@ public sealed class SideBridgeHoldRule
     public float LiveScore => InputValid && HoldingCorrectly && Phase == Stage.Holding && !RoundFinished
         ? Mathf.Lerp(entryScore,100,Mathf.Clamp01((RequiresContinuousHold?ContinuousHoldSeconds:RoundValidHoldSeconds)/scoreSeconds)) : 0;
     public float EnterProgress { get; private set; }
-    public float SustainProgress => EnterProgress;
+    public float SustainProgress => EnterProgress-.05f;
     public float LowProgress => rest;
     public float QualityTolerance { get; private set; }
-    public SideBridgePoseGeometry.TargetCriteria Criteria { get; private set; }
+    public float StableSpeed { get; private set; }
     public float EnterQuality { get; private set; }
     public float ValidQuality { get; private set; }
     public float DefaultScoreSeconds { get; private set; }
     public void BreakContinuity(){if(RequiresContinuousHold)continuousHold=pendingHold=0;HoldingCorrectly=false;confirmation=badSeconds=0;}
     float exit, rest, entryScore, scoreSeconds, confirmation, badSeconds, missingSeconds;
-    float start, loweringDrop, loweringSpeed, peak, previousProgress, speed, phaseSeconds, supportLoss;
+    float start, recognizeTop, loweringDrop, loweringSpeed, peak, previousProgress, speed, phaseSeconds, supportLoss;
     bool hasProgress;
     double continuousHold,bestContinuous,totalValidHold,roundValidHold,pendingHold;
 
-    public void Reset(string difficulty, SideBridgePoseGeometry.SupportSide side = SideBridgePoseGeometry.SupportSide.Left)
+    public void Reset(string difficulty)
     {
-        Criteria = new SideBridgePoseGeometry.TargetCriteria(difficulty, side);
-        start = Criteria.ready;
-        exit = rest = Criteria.relaxed;
-        EnterProgress = Criteria.amplitude;
-        ValidQuality = Criteria.quality;
-        QualityTolerance = Criteria.tolerance;
-        if(difficulty=="simple") {entryScore=85;DefaultScoreSeconds=3;loweringDrop=.10f;loweringSpeed=.035f;}
-        else if(difficulty=="hard") {entryScore=75;DefaultScoreSeconds=7;loweringDrop=.07f;loweringSpeed=.025f;}
-        else {entryScore=80;DefaultScoreSeconds=5;loweringDrop=.08f;loweringSpeed=.025f;}
+        // Recognition/quality defaults come from the delivered SideBridgeHoldScorer.
+        // The game additionally requires a meaningful high excursion for dose credit;
+        // detecting B at 15/35% is feedback, not proof of a full repetition.
+        if(difficulty=="simple") {start=.11f;recognizeTop=.15f;exit=.10f;EnterProgress=.60f;rest=.24f;ValidQuality=35;entryScore=85;DefaultScoreSeconds=3;QualityTolerance=1.6f;StableSpeed=.060f;loweringDrop=.10f;loweringSpeed=.035f;}
+        else if(difficulty=="hard") {start=.25f;recognizeTop=.45f;exit=.30f;EnterProgress=.70f;rest=.20f;ValidQuality=60;entryScore=75;DefaultScoreSeconds=7;QualityTolerance=1.05f;StableSpeed=.030f;loweringDrop=.07f;loweringSpeed=.025f;}
+        else {start=.20f;recognizeTop=.35f;exit=.24f;EnterProgress=.65f;rest=.22f;ValidQuality=50;entryScore=80;DefaultScoreSeconds=5;QualityTolerance=1.25f;StableSpeed=.035f;loweringDrop=.08f;loweringSpeed=.025f;}
         EnterQuality=ValidQuality;
         CompletedRounds=QualifiedRounds=0;LastRoundBest=LastRoundHoldSeconds=SessionBest=0;totalValidHold=0;
         BeginRepetition(DefaultScoreSeconds,DefaultScoreSeconds);
@@ -164,7 +161,7 @@ public sealed class SideBridgeHoldRule
         {
             badSeconds=0;confirmation+=dt;
             if(progress>=EnterProgress&&quality>=ValidQuality&&stable)pendingHold+=holdDt;
-            if(confirmation+.00001f>=Criteria.stableSeconds)
+            if(confirmation+.00001f>=.15f)
             {
                 ChangePhase(Stage.Holding);HoldingCorrectly=progress>=EnterProgress&&quality>=ValidQuality&&stable;
                 // These already observed good samples are real hold time, not a timer bonus.
@@ -173,8 +170,10 @@ public sealed class SideBridgeHoldRule
         }
         else
         {
-            confirmation=0;
-            pendingHold=0;
+            // A brief dip near the entry boundary does not erase all preceding
+            // stable samples. Only actually good entry samples add hold time.
+            badSeconds+=dt;
+            if(badSeconds>.1f||progress<SustainProgress||quality<ValidQuality){confirmation=0;pendingHold=0;}
             if(progress<=rest){Phase=Stage.Rest;LowConfirmed=true;badSeconds=0;}
         }
     }

@@ -3875,7 +3875,7 @@ MonoBehaviour:
   bottomY: 296
   trailPx: 70
   stepPx: 1
-  tolerance: 0.20
+  tolerance: 0.08
   startCount: 0
   totalCount: 4
   starFractions:

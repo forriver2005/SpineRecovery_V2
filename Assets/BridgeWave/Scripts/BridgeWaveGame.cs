@@ -44,7 +44,7 @@ namespace BridgeWave
 
         [Header("Scoring")]
         [Tooltip("Standard track half-width as a fraction of height span. Judgement uses shortest screen-plane distance to this constant-width track.")]
-        public float tolerance = 0.20f;
+        public float tolerance = 0.18f;
         public int startCount = 2;
         public int totalCount = 8;
         [Tooltip("Item times inside the hold / lower phases, as fractions of that phase")]

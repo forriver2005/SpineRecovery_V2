@@ -23,7 +23,7 @@ namespace BridgeWave.EditorTools
             Check(game!=null&&game.standardTrack!=null&&input!=null&&ui!=null,"Scene components / standard track");
             Check(game.totalCount==4&&game.standardTrack.cycles.Length==4,"Four recorded standard-motion cycles");
             Check(AssetDatabase.LoadAssetAtPath<Sprite>("Assets/BridgeWave/Sprites/bw_bg.png")!=null,"BridgeWave sprites imported as 2D sprites");
-            Check(Mathf.Abs(game.tolerance-.20f)<.001f,"Visible track band matches the tightened judging tolerance");
+            Check(Mathf.Abs(game.tolerance-.08f)<.001f,"Visible track band matches the tightened judging tolerance");
             Check(Mathf.Approximately(BridgeWaveHeightInput.NormalizeHeight(1.5f,0,1),1f),"Height above qualified maximum must clamp to 1");
             Check(Mathf.Approximately(BridgeWaveHeightInput.NormalizeHeight(1f,0,1),1f),"Qualified maximum must map to 1");
             Check(Mathf.Approximately(BridgeWaveHeightInput.NormalizeHeight(-.5f,0,1),-.5f),"Only upper height is capped; lower input remains independent");
@@ -59,7 +59,7 @@ namespace BridgeWave.EditorTools
             {
                 var expected=track.Evaluate(t,4);bool active=expected.phase!=BridgeWaveGame.Phase.Rest;
                 bool match=geometry.IsInsideCurve(t,expected.level,true);
-                bool highMiss=geometry.IsInsideCurve(t,expected.level+.60f,true)==false;
+                bool highMiss=geometry.IsInsideCurve(t,expected.level+.4f,true)==false;
                 bool lost=geometry.IsInsideCurve(t,expected.level,false)==false;
                 Check(match,"Reference curve must be accepted");Check(highMiss&&lost,"Off-track and stale-input cases must be rejected");
                 if(active)sampled+=.01f;
@@ -93,7 +93,7 @@ namespace BridgeWave.EditorTools
             Check(session.Finished&&session.InTrackSeconds>sampled-1.2f&&session.InTrackSeconds<=sampled+1.2f,"Correct height follows every scored track interval");
             Check(session.Hits==pulses&&pulses>30,"Continuous in-track hit effects ("+pulses+" pulses)");
             var missed=new BridgeWaveSession(track,4,game.tolerance,game.speedPx,game.bottomY-game.topY,game.stepPx);int missPulses=0;
-            for(float t=0;t<duration+.1f;t+=.01f) { var expected=track.Evaluate(missed.Elapsed,4);if(missed.Advance(.01f,expected.level>.40f?-.2f:1f,true))missPulses++; }
+            for(float t=0;t<duration+.1f;t+=.01f) { var expected=track.Evaluate(missed.Elapsed,4);if(missed.Advance(.01f,expected.level>.5f?-.2f:1f,true))missPulses++; }
             Check(missPulses==0&&missed.InTrackSeconds==0&&missed.Hits==0,"Out-of-corridor player continues without hit");
             var stale=new BridgeWaveSession(track,4,game.tolerance,game.speedPx,game.bottomY-game.topY,game.stepPx);
             for(float t=0;t<duration+.1f;t+=.01f)stale.Advance(.01f,track.Evaluate(stale.Elapsed,4).level,false);

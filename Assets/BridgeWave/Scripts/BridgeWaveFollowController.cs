@@ -106,7 +106,8 @@ namespace BridgeWave
             if (!CanStart) return;
             ApplyPrescriptionDose();
             // Repeat the standard chart to the prescribed count; difficulty changes corridor width.
-            game.tolerance = GameDifficultyPolicy.BridgeProgressTolerance(startMenu.SelectedDifficultyKey);
+            game.tolerance = startMenu.SelectedDifficultyKey == "simple" ? .11f :
+                startMenu.SelectedDifficultyKey == "hard" ? .06f : .08f;
             sessionFlowTest = skipCalibrationForFlowTest;
             input.CancelCalibration();
             ResetSession();

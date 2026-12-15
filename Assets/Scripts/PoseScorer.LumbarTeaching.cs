@@ -76,7 +76,9 @@ public partial class PoseScorer
         }
 
         bool holding = lumbarTeachingProfile.UsesTrunkFlexion && lumbarPositiveHighlightConfirmed;
-        return ConfirmLumbarPositiveTarget(lumbarTeachingProfile.InTargetBand(progress, holding), Time.deltaTime);
+        float min = holding ? lumbarTeachingProfile.feedbackReleaseMin : lumbarTeachingProfile.feedbackEnterMin;
+        float max = holding ? lumbarTeachingProfile.feedbackReleaseMax : lumbarTeachingProfile.feedbackEnterMax;
+        return ConfirmLumbarPositiveTarget(progress >= min && progress <= max, Time.deltaTime);
     }
 
     private bool ConfirmLumbarPositiveTarget(bool isInsideEnterBand, float deltaTime)

@@ -194,7 +194,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
         previousHoldHit=false;
         recordedAction?.BreakContinuity();
         Rule.BreakContinuity();
-        if (sideBridge != null) { sideBridge.BreakContinuity(); sideBridge.Rule.BreakContinuity(); }
+        if (sideBridge != null) sideBridge.Rule.BreakContinuity();
     }
 
     public bool MatchesHipCoach() => externalCoachingMode
@@ -202,9 +202,6 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
         : recordedAction != null ? recordedAction.Matches
         : sideBridge==null&&TargetsReady&&InputFresh&&HasMeasurement&&calibration!=null&&calibration.IsCalibrated&&
         TrackingQuality>=minimumTrackingQuality&&Mathf.Abs(Progress-CoachProgress)<=progressTolerance;
-
-    public bool MatchesSideBridgeReturn() => sideBridge!=null && TargetsReady && InputFresh &&
-        HasMeasurement && calibration!=null && calibration.IsCalibrated && sideBridge.MatchesReturn;
 
     public bool MatchesSideBridgeCoach() => externalCoachingMode
         ? externalSideBridgePredicate != null && externalSideBridgePredicate()

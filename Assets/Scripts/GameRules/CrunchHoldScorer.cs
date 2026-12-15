@@ -65,18 +65,27 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
     private CrunchPose restReference;
     private CrunchPose holdReference;
     private bool calibrated;
+    private bool preparationSeen;
     private bool active;
+    private float confirmation;
+    private HipThrustPhase pendingPhase;
+    private float validHoldSeconds;
     private float missingSeconds;
     private float previousProgress;
     private float progressSpeed;
     private bool hasPreviousProgress;
+    private float postureTotal;
+    private float stabilityTotal;
+    private int validSamples;
+    private bool roundSettled;
 
-    private static readonly LumbarCoachProfile Profile = LumbarCoachMode.ForAction("curl_up");
-    private readonly LumbarGameTarget target = new LumbarGameTarget(Profile);
-    public void BreakTargetContinuity() => target.BreakContinuity();
-    public float TargetSeconds => target.StableSeconds;
-    public bool AtCoachTarget => target.AtTarget;
+    private float startProgress;
+    private float enterProgress;
+    private float exitProgress;
+    private float restProgress;
+    private float restBaselineProgress;
     private float tolerance;
+    private float targetHoldSeconds;
     private float maximumStableSpeed;
 
     public HipThrustPhase Phase { get; private set; } = HipThrustPhase.WaitingForRaise;
@@ -95,9 +104,10 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
     public float LastRoundScore { get; private set; }
     public bool HasCompletedRound { get; private set; }
     public bool TrackingAvailable { get; private set; }
-    public float ValidHoldSeconds => target.ValidSeconds;
-    public float TargetHoldSeconds => Profile.feedbackStableSeconds;
-    public float HoldEntryProgress => Profile.feedbackEnterMin;
+    public float ValidHoldSeconds => validHoldSeconds;
+    public float TargetHoldSeconds => targetHoldSeconds;
+    // Read-only threshold for prescribed hold tasks; the existing recognizer is unchanged.
+    public float HoldEntryProgress => enterProgress;
 
     public event Action<HipThrustPhase> PhaseChanged;
     public event Action<int> SessionStarted;
@@ -148,7 +158,7 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
     {
         if (!calibrated || worldUp.sqrMagnitude < 0.0001f ||
             !CrunchPose.TryCapture(avatar, out CrunchPose pose)) return false;
-        return hasBaseline && pose.Supported && GetProgress(pose) <= Profile.relaxedProgress;
+        return hasBaseline && pose.Supported && GetProgress(pose) <= restProgress;
     }
 
     public void SetDifficultyMode(HipThrustDifficultyMode mode)
@@ -164,13 +174,16 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         switch (mode)
         {
             case HipThrustDifficultyMode.Easy:
-                tolerance = 3.50f; maximumStableSpeed = 2.20f;
+                startProgress = 0.006f; enterProgress = 0.035f; exitProgress = 0.015f; restProgress = 0.025f;
+                tolerance = 3.50f; targetHoldSeconds = 0.15f; maximumStableSpeed = 2.20f;
                 break;
             case HipThrustDifficultyMode.Hard:
-                tolerance = 2.30f; maximumStableSpeed = 1.45f;
+                startProgress = 0.015f; enterProgress = 0.080f; exitProgress = 0.040f; restProgress = 0.055f;
+                tolerance = 2.30f; targetHoldSeconds = 0.35f; maximumStableSpeed = 1.45f;
                 break;
             default:
-                tolerance = 2.90f; maximumStableSpeed = 1.80f;
+                startProgress = 0.009f; enterProgress = 0.050f; exitProgress = 0.025f; restProgress = 0.035f;
+                tolerance = 2.90f; targetHoldSeconds = 0.20f; maximumStableSpeed = 1.80f;
                 break;
         }
     }
@@ -198,40 +211,104 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         if (!hasBaseline) { baseline = pose; hasBaseline = true; }
         TrackingAvailable = true;
         missingSeconds = 0f;
-        float rawProgress = GetProgress(pose);
-        CurrentProgress = Mathf.Clamp01(rawProgress);
+        CurrentProgress = GetProgress(pose);
         float speed = hasPreviousProgress ? Mathf.Abs(CurrentProgress - previousProgress) / Mathf.Max(dt, 0.001f) : 0f;
         progressSpeed = Mathf.Lerp(progressSpeed, speed, 1f - Mathf.Exp(-8f * dt));
         previousProgress = CurrentProgress;
         hasPreviousProgress = true;
 
-        CurrentCurlQuality = 100f * CurrentProgress;
+        CurrentCurlQuality = 100f * Mathf.Clamp01(Flexion(pose));
         CurrentLiftQuality = 100f * Mathf.Clamp01(LiftProgress(pose));
         CurrentSymmetryQuality = Score(pose.ShoulderTilt, 0.025f * tolerance, 0.16f * tolerance);
         CurrentNeckQuality = Score(Mathf.Abs(pose.NeckAngle - holdReference.NeckAngle), 6f * tolerance, 32f * tolerance);
         StabilityQuality = Score(progressSpeed, maximumStableSpeed * 0.35f, maximumStableSpeed * 1.8f);
-        var next = target.Step(Phase, rawProgress, PostureQuality, StabilityQuality, dt);
-        if (HasCompletedRound) return;
-        if ((Phase == HipThrustPhase.Holding || Phase == HipThrustPhase.Lowering) &&
-            next == HipThrustPhase.WaitingForRaise)
+        float posture = PostureQuality;
+
+        if (!preparationSeen)
         {
-            LastRoundScore = target.Score;
-            HasCompletedRound = true;
-            RoundCompleted?.Invoke(LastRoundScore);
-            ResetRound();
+            preparationSeen = Confirm(HipThrustPhase.WaitingForRaise, CurrentProgress <= restProgress, dt, .025f);
+            if (preparationSeen) restBaselineProgress = CurrentProgress;
             return;
         }
-        ChangePhase(next);
-        CurrentLiveComparisonScore = AtCoachTarget ?
-            .75f * PostureQuality + 20f + .05f * StabilityQuality : 0f;
+        UpdatePhase(posture, dt);
+        if (Phase == HipThrustPhase.Holding && !roundSettled && validSamples > 0 && CurrentProgress >= enterProgress)
+        {
+            float durationScore = 100f * Mathf.Clamp01(validHoldSeconds / targetHoldSeconds);
+            CurrentLiveComparisonScore = 0.75f * posture + 0.20f * durationScore + 0.05f * StabilityQuality;
+        }
+        else CurrentLiveComparisonScore = 0f;
         LiveScoreChanged?.Invoke(CurrentLiveComparisonScore);
+    }
+
+    private void UpdatePhase(float posture, float dt)
+    {
+        switch (Phase)
+        {
+            case HipThrustPhase.WaitingForRaise:
+                // A may now be entered before the user fully relaxes. Require
+                // fresh upward movement so that this wider A zone cannot
+                // immediately start another raise while the user is resting.
+                restBaselineProgress = Mathf.Min(restBaselineProgress, CurrentProgress);
+                float departureProgress = Mathf.Max(startProgress, restBaselineProgress + 0.005f);
+                if (Confirm(HipThrustPhase.Raising, CurrentProgress >= departureProgress, dt, 0.020f))
+                    ChangePhase(HipThrustPhase.Raising);
+                break;
+            case HipThrustPhase.Raising:
+                if (CurrentProgress >= enterProgress)
+                {
+                    if (Confirm(HipThrustPhase.Holding, true, dt, 0.025f))
+                        ChangePhase(HipThrustPhase.Holding);
+                }
+                // Returning to A during an aborted raise requires a genuinely
+                // relaxed pose. restProgress is only for the B-to-A descent;
+                // using it here would immediately cancel a newly started raise.
+                else if (Confirm(HipThrustPhase.WaitingForRaise,
+                    CurrentProgress <= startProgress * 0.5f, dt, 0.025f)) ResetRound();
+                break;
+            case HipThrustPhase.Holding:
+                if (!roundSettled && CurrentProgress >= enterProgress)
+                {
+                    validHoldSeconds += dt;
+                    postureTotal += posture;
+                    stabilityTotal += StabilityQuality;
+                    validSamples++;
+                }
+                if (Confirm(HipThrustPhase.Lowering, CurrentProgress <= exitProgress, dt, 0.025f))
+                {
+                    CompleteRound();
+                    ChangePhase(HipThrustPhase.Lowering);
+                }
+                break;
+            case HipThrustPhase.Lowering:
+                if (CurrentProgress <= restProgress)
+                {
+                    if (Confirm(HipThrustPhase.WaitingForRaise, true, dt, 0.025f)) ResetRound();
+                }
+                else if (Confirm(HipThrustPhase.Raising,
+                    CurrentProgress >= enterProgress, dt, 0.020f)) ChangePhase(HipThrustPhase.Raising);
+                break;
+        }
+    }
+
+    private void CompleteRound()
+    {
+        if (roundSettled) return;
+        // Even a zero-valid-sample attempt is closed until the user returns A.
+        roundSettled = true;
+        if (validSamples == 0) return;
+        float posture = postureTotal / validSamples;
+        float stability = stabilityTotal / validSamples;
+        LastRoundScore = 0.75f * posture +
+            20f * Mathf.Clamp01(validHoldSeconds / targetHoldSeconds) + 0.05f * stability;
+        HasCompletedRound = true;
+        RoundCompleted?.Invoke(LastRoundScore);
     }
 
     private void LoseTracking(float dt)
     {
-        BreakTargetContinuity();
         TrackingAvailable = false;
         missingSeconds += dt;
+        confirmation = 0f;
         hasPreviousProgress = false;
         CurrentLiveComparisonScore = 0f;
         LiveScoreChanged?.Invoke(0f);
@@ -248,17 +325,30 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         return null;
     }
 
+    private bool Confirm(HipThrustPhase next, bool condition, float dt, float seconds)
+    {
+        // Time accumulated for one transition must not confirm another one.
+        if (pendingPhase != next) confirmation = 0f;
+        pendingPhase = next;
+        confirmation = condition ? confirmation + dt : 0f;
+        return confirmation >= seconds;
+    }
+
     private void ChangePhase(HipThrustPhase next)
     {
         if (Phase == next) return;
         Phase = next;
+        confirmation = 0f;
         PhaseChanged?.Invoke(next);
     }
 
     private void ResetRound()
     {
-        target.Reset();
-        progressSpeed = 0f;
+        roundSettled = false;
+        preparationSeen = false;
+        restBaselineProgress = CurrentProgress;
+        confirmation = validHoldSeconds = progressSpeed = postureTotal = stabilityTotal = 0f;
+        validSamples = 0;
         hasPreviousProgress = false;
         CurrentLiveComparisonScore = 0f;
         ChangePhase(HipThrustPhase.WaitingForRaise);
@@ -277,8 +367,12 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         return Mathf.Abs(range) < .007f ? Flexion(pose) : (pose.Lift - baseline.Lift) / range;
     }
 
-    // Lift contributes to quality only; the coach measures sagittal flexion.
-    private float GetProgress(CrunchPose pose) => Flexion(pose);
+    private float GetProgress(CrunchPose pose)
+    {
+        float flexion = Mathf.Clamp01(Flexion(pose));
+        // Lift can reinforce a curl but cannot substitute for it.
+        return .75f * flexion + .25f * Mathf.Clamp(LiftProgress(pose), 0f, flexion);
+    }
 
     private static float Score(float error, float perfect, float zero) =>
         100f * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(perfect, zero, error)));

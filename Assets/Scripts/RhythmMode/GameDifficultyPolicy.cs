@@ -19,7 +19,7 @@ public static class GameDifficultyPolicy
         return IsLeg(target) ? LegExtension(level)
             : (level=="simple"?.64f:level=="hard"?.76f:.70f);
     }
-    public static float CatHoldExtension(string level) => LumbarCoachMode.ForAction("cat_camel").feedbackEnterMin;
+    public static float CatHoldExtension(string level) => level=="simple"?.035f:level=="hard"?.08f:.050f;
     public static float FollowingThreshold(string level) => level=="simple"?50f:level=="hard"?70f:60f;
     public static float QualifiedPhaseFraction(string level) => level=="simple"?.70f:level=="hard"?.80f:.75f;
     public static float BridgeProgressTolerance(string level) => level=="simple"?.24f:level=="hard"?.16f:.20f;

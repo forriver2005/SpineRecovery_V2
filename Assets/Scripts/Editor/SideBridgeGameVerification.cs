@@ -48,7 +48,7 @@ public static class SideBridgeGameVerification
             Feed(rule,.6f,0,100);Check(rule.CompletedRounds==1,"A-B-A not counted once");
             Feed(rule,3,0,100);Check(rule.CompletedRounds==1,"Rest produced extra repetitions");
         }
-        var legacy=new HipThrustHoldRule();legacy.Reset("simple");for(int i=0;i<10;i++)legacy.Step(0,100,.01f,true);for(int i=0;i<360;i++)legacy.Step(.76f,100,.01f,true);Check(legacy.LiveScore==100,"Hip entry threshold changed");
+        var legacy=new HipThrustHoldRule();legacy.Reset("simple");for(int i=0;i<10;i++)legacy.Step(0,100,.01f,true);for(int i=0;i<360;i++)legacy.Step(.25f,100,.01f,true);Check(legacy.LiveScore==100,"Hip entry threshold changed");
         Log("PASS side-specific thresholds reject partial lift; good holds score 100; poor quality clears live score/continuous hold; invalid input scores zero; true low return counts once; original hip thresholds preserved.");
     }
     static void VerifyTimeline()

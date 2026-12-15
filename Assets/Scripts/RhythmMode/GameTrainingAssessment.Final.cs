@@ -16,10 +16,10 @@ public sealed partial class GameTrainingAssessment
     readonly List<FinalEndpoint> finalPending=new List<FinalEndpoint>();
     FinalEndpoint finalEndpoint;
     FinalScoreWindow[] bridgeReturns;
-    double[] bridgeLastTime, pendingTargetTime;
+    double[] bridgeLastTime;
     void FinalBeginBridge(bool continuous)
     {
-        var plans=new FinalTrainingScore.Plan[bridgePlan.Length];bridgeReturns=new FinalScoreWindow[plans.Length];bridgeLastTime=new double[plans.Length];pendingTargetTime=new double[plans.Length];
+        var plans=new FinalTrainingScore.Plan[bridgePlan.Length];bridgeReturns=new FinalScoreWindow[plans.Length];bridgeLastTime=new double[plans.Length];
         for(int i=0;i<plans.Length;i++)
         {
             var p=bridgePlan[i];double w=Math.Min(.25,(p.end-p.lower)*.25);
@@ -35,10 +35,10 @@ public sealed partial class GameTrainingAssessment
         double now=game.Elapsed;
         bool measured=rules.TargetsReady&&rules.InputFresh&&rules.HasMeasurement&&Entry.scorer.IsCalibrated&&seconds<=.1001;
         bool matches=measured&&(rules.sideBridge!=null?rules.MatchesSideBridgeCoach():rules.MatchesHipCoach());
-        float low=rules.sideBridge!=null?rules.sideBridge.Rule.LowProgress:GameDifficultyPolicy.BridgeProgressTolerance(Entry.menu.SelectedDifficultyKey);
+        float low=rules.sideBridge!=null?rules.sideBridge.Rule.LowProgress:Entry.menu.SelectedDifficultyKey=="simple"?.10f:Entry.menu.SelectedDifficultyKey=="hard"?.18f:.15f;
         // A source-confirmed completed return remains evidence even when its displayed progress advances again.
         bool returnedByRule=rules.sideBridge!=null&&rules.sideBridge.Rule.RoundFinished;
-        bool atRest=measured&&(rules.sideBridge!=null ? rules.MatchesSideBridgeReturn()||returnedByRule : rules.Quality>0&&rules.Progress<=low);
+        bool atRest=measured&&((rules.Quality>0&&rules.Progress<=low)||returnedByRule);
         for(int i=0;i<bridgePlan.Length;i++)
         {
             var p=bridgePlan[i];double end=Math.Min(now,p.end),before=bridgeLastTime[i];
@@ -51,21 +51,6 @@ public sealed partial class GameTrainingAssessment
                 if(holding<=0)continue;
                 FinalScore.ObserveCoverage(i,holding,valid);
                 bool accepted=rules.recordedAction!=null?rules.recordedAction.Accepted:matches;
-                // Only credit measured samples inside the prescription window. A
-                // broken candidate cannot carry its time into the next attempt.
-                float streak = rules.sideBridge != null ? rules.sideBridge.TargetSeconds :
-                    rules.recordedAction != null ? rules.recordedAction.TargetSeconds : 0f;
-                if (!valid || streak <= 0f) pendingTargetTime[i] = 0;
-                else
-                {
-                    pendingTargetTime[i] = Math.Min(pendingTargetTime[i], Math.Max(0, streak - seconds));
-                    if (accepted)
-                    {
-                        holding += pendingTargetTime[i];
-                        pendingTargetTime[i] = 0;
-                    }
-                    else pendingTargetTime[i] += holding;
-                }
                 FinalScore.ObserveHold(i,holding,valid,accepted);
                 continue;
             }

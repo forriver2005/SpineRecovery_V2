@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -74,6 +73,7 @@ namespace TaikoNight
 
         private void Awake()
         {
+            menu.UsesCustomStartMenu = true;
             chart = taikoRoot.GetComponentInChildren<TaikoNightChart>(true);
             chart.UsePlayerJudgements();
             TaikoNightPracticeClock.IsPaused = false;
@@ -82,10 +82,6 @@ namespace TaikoNight
 
         private void Start()
         {
-            // The copied practice scene's legacy menu initializes after this
-            // component. Keep that menu hidden so this scene owns the start flow.
-            SetMenuRootVisible(false);
-            RestoreMenuHiddenPresentation();
             SetLegacyActionMenuVisible(false);
             // Use the recorded coach and scorer belonging to this action. The copied
             // practice menu and its checkpoint scorer do not drive the drum session.
@@ -232,8 +228,6 @@ namespace TaikoNight
             ResultPanel?.Hide();
             SelectDifficulty(key);
             selection?.SyncDifficulty(difficultyKey);
-            SetMenuRootVisible(false);
-            RestoreMenuHiddenPresentation();
         }
 
         public bool SetRepetitionDose(int count, out string error)
@@ -416,13 +410,6 @@ namespace TaikoNight
             return button;
         }
 
-        private void SetMenuRootVisible(bool visible)
-        {
-            if (menu == null) return;
-            var field = typeof(DeadBugStartMenuController).GetField("menuRoot", BindingFlags.Instance | BindingFlags.NonPublic);
-            if (field != null && field.GetValue(menu) is GameObject root) root.SetActive(visible);
-        }
-
         private static void SetLegacyActionMenuVisible(bool visible)
         {
             foreach (Transform transform in Resources.FindObjectsOfTypeAll<Transform>())
@@ -431,21 +418,6 @@ namespace TaikoNight
                     !string.Equals(transform.name, "ActionMenu", System.StringComparison.Ordinal)) continue;
                 transform.gameObject.SetActive(visible);
             }
-        }
-
-        private void RestoreMenuHiddenPresentation()
-        {
-            if (menu == null) return;
-            InvokePrivate(menu, "RestoreModelsHiddenByMenu");
-            InvokePrivate(menu, "RestoreSceneVisualsHiddenByMenu");
-            InvokePrivate(menu, "RestoreOccludedWorldRoots");
-        }
-
-        private static void InvokePrivate(object target, string method)
-        {
-            if (target == null) return;
-            MethodInfo info = target.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic);
-            if (info != null) info.Invoke(target, null);
         }
 
         private void EnableTaikoRenderers(bool visible)

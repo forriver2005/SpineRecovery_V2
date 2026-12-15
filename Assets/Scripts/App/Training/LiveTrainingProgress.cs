@@ -68,7 +68,7 @@ namespace SpineRecovery.App
         {
             if (!liveSession || CurrentPlan == null) return;
             lastLiveProgress = CaptureLiveProgress();
-            lastLiveProgress.state = CurrentResult?.completed == true ? "completed" : "stopped";
+            lastLiveProgress.state = CurrentResult?.FinishedTraining == true ? "completed" : "stopped";
             terminalAccount = CurrentPlan.accountId;
             terminalRetryUntil = Time.realtimeSinceStartup + 30f;
             liveSession = false;
@@ -116,7 +116,7 @@ namespace SpineRecovery.App
             if (value.mode == "coach" && SpineFlowTrainingSession.CurrentPrescriptionCoachReady)
                 value.state = "resting";
             if (openingSurvey) value.state = "feedback";
-            if (!string.IsNullOrEmpty(CurrentResult?.endReason) && CurrentResult?.completed != true) value.state = "stopped";
+            if (!string.IsNullOrEmpty(CurrentResult?.endReason) && !CurrentResult.ReachedEnd) value.state = "stopped";
             if (liveBackground && value.state != "stopped") value.state = "paused";
             value.completedReps = Mathf.Clamp(value.completedReps, 0, value.targetReps);
             value.setIndex = Mathf.Clamp(value.setIndex, 0, value.setCount - 1);

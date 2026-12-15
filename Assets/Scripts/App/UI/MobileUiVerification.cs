@@ -173,10 +173,14 @@ namespace SpineRecovery.App
             {
                 new TrainingHistoryRecord { sessionId = "complete", actionId = "birddog", completed = true, completedAt = "2026-11-24T12:30:00+08:00", resultJson = "{\"overallScore\":86}", replaySessionId = "fixture-replay", planJson = "{\"startedAt\":\"2026-11-24T12:12:00+08:00\",\"actions\":[{\"actionName\":\"鸟狗\"},{\"actionName\":\"臀桥\"}]}" },
                 new TrainingHistoryRecord { sessionId = "stopped", actionId = "deadbug", completedAt = "2026-11-23T12:30:00+08:00", endReason = "USER_EXIT", resultJson = "malformed legacy json" },
+                new TrainingHistoryRecord { sessionId = "mixed", endReason = "SKIPPED_ACTIONS", resultJson = "{\"actionResults\":[{\"trainingMode\":\"game\",\"prescriptionModeCompleted\":true},{\"trainingMode\":\"game\",\"prescriptionModeSkipped\":true}]}" },
+                new TrainingHistoryRecord { sessionId = "skips", endReason = "SKIPPED_ACTIONS", resultJson = "{\"actionResults\":[{\"trainingMode\":\"game\",\"prescriptionModeSkipped\":true}]}" },
                 new TrainingHistoryRecord { sessionId = "legacy", actionId = "hipthrust", completedAt = "legacy", endReason = "LEGACY_IMPORT" }
             };
             Call(shell, "RefreshHistorySummary");
             Render(panel, "history-records");
+            Check(Texts(panel).Count(t => t.text == "已完成") == 2 && Texts(panel).Count(t => t.text == "中途停止") == 1 &&
+                Texts(panel).Any(t => t.text == "全部跳过"), "History distinguishes mixed completion, interruption and all skipped");
             Check(Button(panel, "查看最近完成的回放").interactable, "Committed completed record enables replay");
             Check(Texts(panel).Any(t => t.text == "18 分钟"), "History derives elapsed time from recorded timestamps");
             Check(!Texts(panel).Any(t => t.text.Contains("left_waist")), "Pain history uses patient-facing body labels");

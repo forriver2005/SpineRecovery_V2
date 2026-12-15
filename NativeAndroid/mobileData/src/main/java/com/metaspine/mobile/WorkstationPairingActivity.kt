@@ -5,8 +5,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.Gravity
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -18,6 +20,7 @@ import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import com.google.zxing.BarcodeFormat
 import com.metaspine.mobile.data.*
 import kotlinx.coroutines.*
+import kotlin.math.roundToInt
 
 /** Offline QR camera; neither Google Play Services nor a network decoder is required. */
 class WorkstationPairingActivity : Activity() {
@@ -30,14 +33,43 @@ class WorkstationPairingActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 36, 24, 24) }
-        status = TextView(this).apply { textSize = 18f; text = "连接医生端所在 Wi-Fi，扫描医院管理员展示的绑定二维码。" }
+        val root = FrameLayout(this)
+        NativePageMetrics.fitSystemBars(window, root)
+        status = TextView(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            text = "连接医生端所在 Wi-Fi，扫描医院管理员展示的绑定二维码。"
+        }
         camera = BarcodeView(this).apply { decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE)) }
+        val retry = Button(this).apply { text = "重新扫描"; setOnClickListener { if (!busy) scan() } }
+        val back = Button(this).apply { text = "返回训练端"; setOnClickListener { if (!busy) finish() } }
+        val layout = object : LinearLayout(this) {
+            private var measuredPageWidth = -1
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val width = MeasureSpec.getSize(widthMeasureSpec)
+                if (width > 0 && width != measuredPageWidth) {
+                    measuredPageWidth = width
+                    applyDimensions(NativePageMetrics.scale(width))
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+
+            private fun applyDimensions(scale: Float) {
+                val side = (NativePageMetrics.SIDE * scale).roundToInt()
+                setPadding(side, (16 * scale).roundToInt(), side, (NativePageMetrics.BOTTOM * scale).roundToInt())
+                status.minHeight = (NativePageMetrics.HEADER * scale).roundToInt()
+                status.setTextSize(TypedValue.COMPLEX_UNIT_PX, 18 * scale)
+                val buttonHeight = (NativePageMetrics.BUTTON * scale).roundToInt()
+                retry.layoutParams.height = buttonHeight
+                back.layoutParams.height = buttonHeight
+            }
+        }.apply { orientation = LinearLayout.VERTICAL }
         layout.addView(status, LinearLayout.LayoutParams(-1, -2))
         layout.addView(camera, LinearLayout.LayoutParams(-1, 0, 1f))
-        layout.addView(Button(this).apply { text = "重新扫描"; setOnClickListener { if (!busy) scan() } })
-        layout.addView(Button(this).apply { text = "返回训练端"; setOnClickListener { if (!busy) finish() } })
-        setContentView(layout)
+        layout.addView(retry)
+        layout.addView(back)
+        root.addView(layout, -1, -1)
+        setContentView(root)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
         else scan()

@@ -16,11 +16,16 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.metaspine.unity.trackerbindings.R.drawable;
+import static com.metaspine.mobile.NativePageMetrics.*;
 
-/** Page 2 uses the same 390-unit width as the Unity questionnaire screens. */
+/** The guide reserves three lines even when a step only needs two. */
 final class CalibrationPage extends LinearLayout {
     private static final int BLUE = 0xff4583d3, LINK = 0xff2f65ae, INK = 0xff1b1b23, MUTED = 0xff454b54;
     private static final int WHITE = 0xffffffff;
+    private static final float CARD_WIDTH = WIDTH - 2 * SIDE;
+    private static final float GUIDE_TOP = 122, GUIDE_HEIGHT = 399.5f;
+    private static final float VOICE_TOP = GUIDE_TOP + GUIDE_HEIGHT + 16;
+    private static final float GUIDE_BODY = VOICE_TOP + 68 + 16;
     private final Panel body, footer;
     private final ScrollView scroll;
     private final OnClickListener onPrimary, onRetry, onReplay;
@@ -32,11 +37,11 @@ final class CalibrationPage extends LinearLayout {
     private float guideTrim;
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        float width = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
-        float height = MeasureSpec.getSize(heightSpec) - getPaddingTop() - getPaddingBottom();
-        // Keep the voice countdown visible on shorter screens by reducing only the illustration area.
-        float trim = voiceTitle == null || width <= 0 ? 0 :
-            Math.min(100, Math.max(0, 56 + body.height + 80 - height * 390 / width));
+        float scale = NativePageMetrics.scale(MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
+        int height = MeasureSpec.getSize(heightSpec) - getPaddingTop() - getPaddingBottom();
+        int available = height - Math.round(HEADER * scale) - Math.round(FOOTER * scale);
+        float trim = voiceTitle == null || scale <= 0 ? 0 :
+            Math.min(100, Math.max(0, GUIDE_BODY - available / scale));
         if (guideTrim != trim) {
             guideTrim = trim;
             body.forceLayout();
@@ -66,9 +71,9 @@ final class CalibrationPage extends LinearLayout {
         onReplay = replayAction;
         setOrientation(VERTICAL);
         setBackgroundResource(drawable.cal_page);
-        Panel header = new Panel(56);
+        Panel header = new Panel(HEADER);
         header.setBackgroundResource(drawable.cal_header);
-        header.text(mode, 17, 0xff4a78b5, true, 56, 0, 278, 56, Gravity.CENTER);
+        header.text(mode, 17, 0xff4a78b5, true, HEADER, 0, WIDTH - 2 * HEADER, HEADER, Gravity.CENTER);
         header.image(drawable.cal_back, 24, 21, 16, 14);
         Button arrow = header.button("", 0, 0, 0, 10, 6, 44, 44, back);
         arrow.setContentDescription("返回");
@@ -78,7 +83,7 @@ final class CalibrationPage extends LinearLayout {
         addView(scroll, new LayoutParams(-1, 0, 1));
         body = new Panel(0);
         scroll.addView(body, -1, -2);
-        footer = new Panel(80);
+        footer = new Panel(FOOTER);
         addView(footer, -1, -2);
     }
 
@@ -98,31 +103,30 @@ final class CalibrationPage extends LinearLayout {
     void showNotice(String error) {
         reset(250);
         boolean failed = error != null;
-        body.label(failed ? "校准未完成" : "正在连接追踪器…", 26, BLUE, true, 20, 20, 350, 42);
+        body.label(failed ? "校准未完成" : "正在连接追踪器…", 26, BLUE, true, SIDE, 16, CARD_WIDTH, 44);
         body.image(drawable.cal_countdown_card, 20, 78, 350, 73);
         body.text(failed ? error : "五个传感器全部在线后，将自动播放动作提示。", 15, INK, false,
             36, 80, 318, 69, Gravity.LEFT | Gravity.CENTER_VERTICAL).setMaxLines(3);
         message = body.label(failed ? "请重新校准" : "正在检查连接", 15, failed ? 0xffad2727 : MUTED,
             true, 36, 166, 318, 40);
         Button action = footer.button(failed ? "重新校准" : "等待连接", 17, MUTED, drawable.cal_pause_button,
-            20, 0, 350, 52, onRetry);
+            SIDE, 0, CARD_WIDTH, BUTTON, onRetry);
         action.setEnabled(failed);
     }
 
     void showGuide(Step step, int index, int total) {
-        boolean longer = step.lines.length == 3;
-        float voiceTop = longer ? 537.5f : 512;
-        reset(voiceTop + 84);
+        float voiceTop = VOICE_TOP;
+        reset(GUIDE_BODY);
         body.label("第 " + (index + 1) + " 步", 13, BLUE, true, 20, 16, 130, 26);
         body.text("共 " + total + " 步", 13, MUTED, false, 240, 16, 130, 26, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        float segment = (350f - 6 * (total - 1)) / total;
+        float segment = (CARD_WIDTH - 6 * (total - 1)) / total;
         for (int i = 0; i < total; i++) {
             int track = total == 2 ? (i <= index ? drawable.cal_progress2_on : drawable.cal_progress2_off)
                 : i == 0 ? drawable.cal_progress3_on : i <= index ? drawable.cal_progress3_mid : drawable.cal_progress3_off;
             body.image(track, 20 + i * (segment + 6), 47, segment, 6);
         }
         body.label(step.title, 26, BLUE, true, 20, 65, 350, 44);
-        body.image(longer ? drawable.cal_guide_long : drawable.cal_guide_short, 20, 122, 350, longer ? 399.5f : 374);
+        body.image(drawable.cal_guide_long, SIDE, GUIDE_TOP, CARD_WIDTH, GUIDE_HEIGHT);
         body.image(drawable.cal_panel, 36, 138, 318, 236);
         // The five original illustrations are exported at 2x, centred without cropping.
         ImageView pose = body.image(step.illustration, 45, 146, 300, 220);
@@ -146,7 +150,7 @@ final class CalibrationPage extends LinearLayout {
         voiceTitle = body.label("跟随语音摆好姿势", 15, INK, true, 86, voiceTop + 10, 180, 26);
         message = body.label("", 13, MUTED, false, 86, voiceTop + 33, 182, 24);
         replay = body.button("重听语音", 14, LINK, drawable.cal_replay, 270, voiceTop + 12, 88, 44, onReplay);
-        primary = footer.button("暂停校准", 17, MUTED, drawable.cal_pause_button, 20, 0, 350, 52, onPrimary);
+        primary = footer.button("暂停校准", 17, MUTED, drawable.cal_pause_button, SIDE, 0, CARD_WIDTH, BUTTON, onPrimary);
         pauseIcon = footer.image(drawable.cal_pause, 152.5f, 20.75f, 9, 10.5f);
         guideControls(true, false);
     }
@@ -163,8 +167,8 @@ final class CalibrationPage extends LinearLayout {
 
     void showPreview(String mode, String action, boolean automatic) {
         reset(565);
-        body.label("校准完成", 26, BLUE, true, 36, 16, 318, 44);
-        body.label(mode + "方向已记录，可以开始训练", 14, MUTED, false, 36, 55, 318, 28);
+        body.label("校准完成", 26, BLUE, true, SIDE, 16, CARD_WIDTH, 44);
+        body.label(mode + "方向已记录，可以开始训练", 14, MUTED, false, SIDE, 55, CARD_WIDTH, 28);
         body.image(drawable.cal_result_card, 20, 95, 350, 360);
         TextView title = body.label("校准后的骨架", 16, INK, true, 36, 107, 220, 32);
         body.image(drawable.cal_success, 286, 112.5f, 68, 21);
@@ -200,9 +204,9 @@ final class CalibrationPage extends LinearLayout {
             message = body.label("", 14, INK, true, 36, 485, 223, 44);
             replay = body.button("重听语音", 14, LINK, drawable.cal_replay, 270, 485, 88, 44, onReplay);
         }
-        footer.button("重新校准", 17, LINK, drawable.cal_retry, 20, 0, 175, 52, onRetry);
+        footer.button("重新校准", 17, LINK, drawable.cal_retry, SIDE, 0, 175, BUTTON, onRetry);
         primary = footer.button(automatic ? "立即" + action : "确认完成", 17, WHITE, drawable.cal_confirm,
-            207, 0, 163, 52, onPrimary);
+            207, 0, 163, BUTTON, onPrimary);
         ((Slot) toggle.getLayoutParams()).endPadding = 22;
         diagram.readSkeleton();
     }
@@ -273,7 +277,7 @@ final class CalibrationPage extends LinearLayout {
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            float scale = MeasureSpec.getSize(widthSpec) / 390f;
+            float scale = NativePageMetrics.scale(MeasureSpec.getSize(widthSpec));
             float trim = this == body ? guideTrim : 0;
             for (int i = 0; i < getChildCount(); i++) {
                 View child = getChildAt(i);

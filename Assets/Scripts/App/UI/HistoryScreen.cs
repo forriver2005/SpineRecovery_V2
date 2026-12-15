@@ -104,9 +104,11 @@ namespace SpineRecovery.App
                     () => { expandedSession = expanded ? null : row.sessionId; float scroll = content.anchoredPosition.y; Refresh(); content.anchoredPosition = new Vector2(0, scroll); });
                 MobileUi.Text(hit.transform, MobileUi.Date(row.completedAt), 14, 9, 220, 26, 15, true);
                 MobileUi.Asset(hit.transform, "Chevron", 282, 16, 16, 16);
-                string state = row.endReason == "LEGACY_IMPORT" ? "导入记录" : row.completed ? "已完成" : string.IsNullOrEmpty(row.endReason) ? "进行中" : "中途停止";
+                bool finished = row.FinishedTraining;
+                string state = row.endReason == "LEGACY_IMPORT" ? "导入记录" : finished ? "已完成" :
+                    row.ReachedEnd ? "全部跳过" : string.IsNullOrEmpty(row.endReason) ? "进行中" : "中途停止";
                 MobileUi.Text(hit.transform, state + (row.feedbackPending ? " · 待反馈" : ""), 14, 36, 280, 22, 12, true,
-                    row.completed ? new Color(.04f, .51f, .45f) : QuestionnaireUi.BadgeText);
+                    finished ? new Color(.04f, .51f, .45f) : QuestionnaireUi.BadgeText);
                 var plan = MobileUi.ReadJson<TrainingPlan>(row.planJson);
                 var score = ReadResult(row.resultJson);
                 bool hasScore = score != null && score.overallScore >= 0 && score.overallScore <= 100;

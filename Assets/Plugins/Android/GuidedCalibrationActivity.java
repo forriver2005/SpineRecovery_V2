@@ -1,7 +1,6 @@
 package com.metaspine.mobile;
 
 import android.app.Activity;
-import android.graphics.Insets;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Bundle;
@@ -10,7 +9,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
-import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import com.metaspine.mobile.CalibrationPage.Step;
@@ -59,14 +57,8 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         page = new CalibrationPage(this, mode() + "校准", v -> finish(), v -> primaryAction(),
             v -> restart(), v -> replayGuide());
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            page.setOnApplyWindowInsetsListener((view, insets) -> {
-                Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-                return insets;
-            });
-        } else {
+        NativePageMetrics.fitSystemBars(getWindow(), page);
+        if (Build.VERSION.SDK_INT < 30) {
             getWindow().setStatusBarColor(0xfffafcff);
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         }

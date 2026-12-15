@@ -807,7 +807,7 @@ namespace SpineRecovery.App
         private void HandlePostActionBack()
         {
             if (calibrationAttempt != null) return;
-            // Keep the durable session result; the next login resumes this survey.
+            // Only finished sessions can resume a deferred survey.
             if (bootstrap.Training != null) bootstrap.Training.DeferFeedback();
             bootstrap.Router.Navigate(AppRoute.Home);
         }
@@ -1605,7 +1605,7 @@ namespace SpineRecovery.App
         {
             UserSession user = bootstrap.State.Session;
             if (user == null) { bootstrap.Router.Navigate(AppRoute.Login); return; }
-            if (bootstrap.Training.HasPendingFeedback && bootstrap.Training.CurrentPlan.accountId == user.accountId)
+            if (bootstrap.Training.HasResumableFeedback(user.accountId))
             { ShowPostTrainingSurvey(); return; }
             ResetTrainingPreparation();
             bootstrap.Router.Navigate(AppRoute.PreTraining);

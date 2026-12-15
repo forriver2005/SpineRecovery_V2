@@ -218,6 +218,21 @@ public static class PostActionFeedbackVerification
         for (int i = 0; i < 3; i++) service.SubmitFeedback("疼痛 1", "运动强度 3");
         Check(record.actionFeedbacks.Length == 3 && service.CurrentPlan == null,
             "Deferred answers saved once per prescription item after training");
+        Check(service.StartTraining(plan), "Start a second prescription for interruption testing");
+        yield return null;
+        while (SceneManager.GetActiveScene().name != "BirdDogPractice") yield return null;
+        FinishGame(service);
+        service.ContinuePrescription();
+        yield return null;
+        while (SceneManager.GetActiveScene().name != "DeadBugPractice") yield return null;
+        service.EndTraining(true);
+        yield return null;
+        while (SceneManager.GetActiveScene().name != "AppShell") yield return null;
+        Check(app.State.Route == AppRoute.PostTrainingSurvey, "Offer completed A once on save and exit");
+        Call(shell, "HandlePostActionBack");
+        ButtonNamed("EnterTraining").onClick.Invoke();
+        Check(app.State.Route == AppRoute.PreTraining && !service.HasPendingFeedback,
+            "Start after leaving interrupted feedback opens a fresh pre-training check");
         typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineLaunch", Private).SetValue(null, null);
         typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineValid", Private).SetValue(null, null);
     }
@@ -263,6 +278,14 @@ public static class PostActionFeedbackVerification
             Check(result.actionFeedbacks.Length == 1 && result.actionFeedbacks[0].prescriptionItemId == 101 && service.CurrentPlan == null,
                 "Incomplete B and unstarted C never receive regular questionnaires");
             Begin(service); FinishGame(service); Complete(service, out _);
+            Call(service, "PrepareExit", true);
+            result = service.CurrentResult;
+            Check(!service.HasResumableFeedback("survey-test") && !result.FinishedTraining,
+                "Interrupted feedback cannot block the next training");
+            service.DeferFeedback();
+            Check(!result.feedbackPending && service.CurrentPlan == null && !File.Exists(path),
+                "Backing out of interrupted feedback clears its checkpoint");
+            Begin(service); FinishGame(service); Complete(service, out _);
             Call(service, "PrepareSkipFeedback");
             Check(service.IsSkipFeedback && service.FeedbackActionIndex == 1 && service.CanContinueAfterFeedback,
                 "Skipped B asks its reason before deferred A");
@@ -272,6 +295,9 @@ public static class PostActionFeedbackVerification
             Check((string)Call(service, "RecordSkipFeedback", "不想做") == "DeadBugPractice" && !service.HasPendingFeedback,
                 "Skip reason continues directly to C");
             FinishGame(service); Complete(service, out _);
+            Check(service.CurrentResult.FinishedTraining && !service.CurrentResult.completed &&
+                service.HasResumableFeedback("survey-test"), "Finishing C after skipping B displays completion and preserves the upload contract");
+            service.DeferFeedback(); Call(service, "Awake");
             Check(service.FeedbackActionIndex == 0, "Terminal queue starts with A");
             service.SubmitFeedback("疼痛 1", "强度 2");
             Check(service.FeedbackActionIndex == 2, "Skipped B is excluded from regular queue");
@@ -281,6 +307,11 @@ public static class PostActionFeedbackVerification
                 result.actionFeedbacks[1].feeling == "跳过原因：不想做" && result.actionFeedbacks[1].difficulty == "",
                 "Doctor order A/B/C and exact skip reason preserved");
             Check(!result.feedbackPending && result.deferActionFeedback && service.CurrentPlan == null, "Ordered feedback queue ready for upload");
+            Begin(service); FinishGame(service); Complete(service, out _);
+            FinishGame(service); Complete(service, out _);
+            Call(service, "PrepareSkipFeedback"); Call(service, "RecordSkipFeedback", "其他");
+            Check(service.CurrentResult.FinishedTraining && service.FeedbackActionIndex == 0,
+                "Skipping the final action after completing A and B still finishes training");
             Begin(service);
             foreach (string reason in new[] {"不舒服", "不想做", "其他"}) {
                 Call(service, "PrepareSkipFeedback"); Check(service.IsSkipFeedback, "Every skipped action asks reason");
@@ -288,19 +319,15 @@ public static class PostActionFeedbackVerification
             }
             Check(service.CurrentPlan == null && !File.Exists(path), "All-skipped prescription has no regular questionnaire");
             Begin(service); Call(service, "PrepareSkipFeedback"); Call(service, "Awake");
-            Check(service.IsSkipFeedback && !service.CanContinueAfterFeedback && service.CurrentResult.endReason == "PROCESS_RESTART",
-                "Restart restores pending skip reason without resuming lost runtime");
+            Check(!service.IsSkipFeedback && !service.HasPendingFeedback && service.CurrentResult.endReason == "PROCESS_RESTART",
+                "Restart discards an interrupted skip prompt without resuming lost runtime");
             SpineFlowTrainingSession.EndUnifiedTraining();
-            Call(service, "RecordSkipFeedback", "其他");
-            Check(service.CurrentPlan == null, "Restart cannot create unstarted B/C questionnaires");
             Begin(service); FinishGame(service); Complete(service, out _); Call(service, "PrepareSkipFeedback"); service.DeferFeedback();
-            Check(service.IsSkipFeedback && !service.CanContinueAfterFeedback, "Leaving skip survey preserves reason and ends runtime");
-            Call(service, "RecordSkipFeedback", "不舒服");
-            Check(service.FeedbackActionIndex == 0 && service.HasPendingFeedback, "After deferred reason only completed A remains");
-            service.SubmitFeedback("疼痛 1", "强度 2");
+            Check(!service.HasPendingFeedback && service.CurrentPlan == null && !File.Exists(path),
+                "Leaving a mid-session skip survey closes both the skip prompt and completed A queue");
             Begin(service); Call(service, "PrepareExit", true);
             Check(service.CurrentPlan == null, "Exit before completion has no regular questionnaire");
-            Begin(service);
+            Begin(service); FinishGame(service); Complete(service, out _);
             service.CurrentResult.endReason = "USER_EXIT";
             service.CurrentResult.feedbackPending = true; // Legacy incomplete-action questionnaire.
             Call(service, "Persist"); Call(service, "Awake");
@@ -310,13 +337,20 @@ public static class PostActionFeedbackVerification
             state.SetSession(user); Set(app, "State", state); Set(app, "Users", new JsonUserRepository());
             // Restore from native history after logout removed the active session file.
             Begin(service); Call(service, "PrepareSkipFeedback");
-            user.trainingHistory = new[] { service.CurrentResult };
+            var interrupted = service.CurrentResult;
+            user.trainingHistory = new[] { interrupted };
             Set(service, "CurrentPlan", null); Set(service, "CurrentResult", null);
             SpineFlowTrainingSession.EndUnifiedTraining();
             service.RestoreForCurrentUser();
-            Check(service.IsSkipFeedback && !service.CanContinueAfterFeedback && service.CurrentResult.endReason == "PROCESS_RESTART",
-                "History-restored reason cannot advance a missing runtime");
-            Call(service, "RecordSkipFeedback", "其他");
+            Check(service.CurrentPlan == null && !interrupted.feedbackPending && !interrupted.skipFeedbackPending &&
+                interrupted.endReason == "PROCESS_RESTART", "History-restored interruption never reopens the skip prompt");
+            Begin(service); FinishGame(service); Complete(service, out _); Call(service, "PrepareExit", true);
+            var saved = service.CurrentResult;
+            Set(service, "CurrentPlan", null); Set(service, "CurrentResult", null);
+            service.RestoreForCurrentUser();
+            Check(service.CurrentPlan == null && !saved.feedbackPending && saved.endReason == "USER_EXIT" &&
+                !app.Users.Load(user.accountId).trainingHistory.Single(row => row.sessionId == saved.sessionId).feedbackPending,
+                "Old interrupted questionnaire is retired in saved history even with a completed action");
             Set(app, "State", null); Set(app, "Users", null);
             Begin(service); FinishGame(service); Complete(service, out _); Call(service, "PrepareExit", false);
             Check(service.CurrentPlan == null && !service.HasPendingFeedback, "Discard clears questionnaire queue");

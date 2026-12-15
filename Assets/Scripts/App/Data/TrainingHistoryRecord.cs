@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 
 namespace SpineRecovery.App
 {
@@ -42,5 +43,42 @@ namespace SpineRecovery.App
         public bool skipFeedbackPending;
         public bool deferActionFeedback;
         public ActionTrainingFeedback[] actionFeedbacks = Array.Empty<ActionTrainingFeedback>();
+
+        // The upload contract requires every prescribed item for completed=true.
+        // SKIPPED_ACTIONS is emitted only after reaching the end of the sequence.
+        public bool ReachedEnd => completed || endReason == "SKIPPED_ACTIONS";
+        public bool FinishedTraining
+        {
+            get
+            {
+                if (completed) return true;
+                if (!ReachedEnd || string.IsNullOrEmpty(resultJson)) return false;
+                try
+                {
+                    var steps = JsonUtility.FromJson<ResultState>(resultJson)?.actionResults;
+                    return steps != null && Array.Exists(steps, step => step?.trainingMode == "game" &&
+                        step.prescriptionModeCompleted && !step.prescriptionModeSkipped);
+                }
+                catch (ArgumentException) { return false; }
+            }
+        }
+
+        [Serializable]
+        internal sealed class ResultState
+        {
+            public bool completed;
+            public string createdAt;
+            public string endReason;
+            public StepState[] actionResults;
+        }
+
+        [Serializable]
+        internal sealed class StepState
+        {
+            public long prescriptionItemId;
+            public string trainingMode;
+            public bool prescriptionModeSkipped;
+            public bool prescriptionModeCompleted;
+        }
     }
 }

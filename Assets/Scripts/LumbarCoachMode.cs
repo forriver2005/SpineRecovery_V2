@@ -1,5 +1,4 @@
 using System;
-using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -8,6 +7,10 @@ using UnityEngine.SceneManagement;
 // motion, relevant body regions and teaching instructions vary by exercise.
 public sealed class LumbarCoachProfile
 {
+    public bool InTargetBand(float progress, bool holding = false) =>
+        holding ? progress >= feedbackReleaseMin && progress <= feedbackReleaseMax
+                : progress >= feedbackEnterMin && progress <= feedbackEnterMax;
+
     public string actionId;
     public string displayName;
     public string sceneName;
@@ -29,6 +32,66 @@ public sealed class LumbarCoachProfile
     public float readyProgress = 0.15f, relaxedProgress = 0.3f;
     public float tiltTolerance = 35f, hipTolerance = 60f;
     public float hapticMinimumSeconds = 0.16f, scoreLeniency = 1.8f, axisMinimumDegrees = 5f;
+}
+
+// A beat must start low, sustain the coach target and return low. Timed games
+// use only AtTarget and keep their own prescription window and duration.
+internal sealed class LumbarGameTarget
+{
+    private readonly LumbarCoachProfile profile;
+    private float stableSeconds, postureTotal, stabilityTotal;
+    private int samples;
+    public float ValidSeconds { get; private set; }
+    public bool Prepared { get; private set; }
+    public float StableSeconds => stableSeconds;
+    public bool AtTarget => stableSeconds >= profile.feedbackStableSeconds;
+    public float Score => samples == 0 ? 0f :
+        (.75f * postureTotal + .05f * stabilityTotal) / samples + 20f;
+
+    public LumbarGameTarget(LumbarCoachProfile profile) => this.profile = profile;
+
+    public void BreakContinuity() => stableSeconds = 0f;
+
+    public void Reset()
+    {
+        BreakContinuity();
+        Prepared = false;
+        ClearSamples();
+    }
+
+    private void ClearSamples()
+    {
+        ValidSeconds = postureTotal = stabilityTotal = 0f;
+        samples = 0;
+    }
+
+    public HipThrustPhase Step(HipThrustPhase phase, float progress, float posture, float stability, float dt)
+    {
+        // Check both bounds before any clamping for the progress display.
+        bool inBand = profile.InTargetBand(progress, AtTarget);
+        stableSeconds = inBand ? stableSeconds + dt : 0f;
+        if (!Prepared)
+        {
+            Prepared = progress <= profile.relaxedProgress;
+            return HipThrustPhase.WaitingForRaise;
+        }
+        if (inBand)
+        {
+            ValidSeconds += dt;
+            postureTotal += posture;
+            stabilityTotal += stability;
+            samples++;
+            if (AtTarget) return HipThrustPhase.Holding;
+        }
+        else if (phase == HipThrustPhase.Raising) ClearSamples();
+
+        if (phase == HipThrustPhase.Holding || phase == HipThrustPhase.Lowering)
+        {
+            if (progress <= profile.relaxedProgress) return HipThrustPhase.WaitingForRaise;
+            return inBand ? HipThrustPhase.Holding : HipThrustPhase.Lowering;
+        }
+        return progress >= profile.readyProgress ? HipThrustPhase.Raising : HipThrustPhase.WaitingForRaise;
+    }
 }
 
 public static class LumbarCoachMode

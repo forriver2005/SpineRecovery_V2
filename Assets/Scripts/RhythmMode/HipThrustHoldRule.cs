@@ -28,11 +28,11 @@ public sealed class HipThrustHoldRule
         CompletedRounds = 0; InputValid = false;
         LowConfirmed=HoldingCorrectly=ContinuousHold=false;badSeconds=missingSeconds=pendingHold=0;
         if (difficulty == "simple")
-        { raise=.08f; enter=.20f; exit=.14f; rest=.10f; enterQuality=35; validQuality=30; entryScore=85; maximumSeconds=3; }
+        { raise=.24f+.000001f; enter=.76f; exit=enter-.000001f; rest=.24f; enterQuality=50; validQuality=50; entryScore=85; maximumSeconds=3; }
         else if (difficulty == "hard")
-        { raise=.20f; enter=.55f; exit=.40f; rest=.18f; enterQuality=65; validQuality=60; entryScore=75; maximumSeconds=7; }
+        { raise=.16f+.000001f; enter=.84f; exit=enter-.000001f; rest=.16f; enterQuality=70; validQuality=70; entryScore=75; maximumSeconds=7; }
         else
-        { raise=.15f; enter=.40f; exit=.28f; rest=.15f; enterQuality=50; validQuality=45; entryScore=80; maximumSeconds=5; }
+        { raise=.20f+.000001f; enter=.80f; exit=enter-.000001f; rest=.20f; enterQuality=60; validQuality=60; entryScore=80; maximumSeconds=5; }
     }
 
     public void Step(float progress, float quality, float deltaTime, bool validInput,float eligibleHoldDelta=-1)

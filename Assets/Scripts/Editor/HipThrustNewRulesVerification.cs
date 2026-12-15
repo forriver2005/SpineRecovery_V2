@@ -38,7 +38,7 @@ public static class HipThrustNewRulesVerification
     { for(int i=0;i<Mathf.RoundToInt(seconds/.01f);i++) rule.Step(progress,quality,.01f,valid); }
     static void TestRule()
     {
-        string[] names={"simple","standard","hard"}; float[] gates={.20f,.40f,.55f},qualityGates={35,50,65},bases={85,80,75},seconds={3,5,7};
+        string[] names={"simple","standard","hard"}; float[] gates={.76f,.80f,.84f},qualityGates={50,60,70},bases={85,80,75},seconds={3,5,7};
         for(int n=0;n<3;n++)
         {
             var rule=new HipThrustHoldRule(); rule.Reset(names[n]);

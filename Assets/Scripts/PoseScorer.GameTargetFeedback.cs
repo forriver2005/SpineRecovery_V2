@@ -170,15 +170,9 @@ internal sealed class CoachTargetCriterion
     {
         // SideBridgePoseScoring: support, weighted quality and amplitude limits.
         if (r.sideRest == null || r.sideTarget == null || !SideBridgePoseGeometry.TryMeasure(user, side.Side, out var actual) ||
-            !side.SetTargets(r.sideRest, r.sideTarget, r.sideRest.lift, r.sideTarget.lift) ||
-            !side.HasStableSupportForSide(actual, r.sideTarget)) return false;
-        float progress = side.Progress(actual);
-        float tolerance = difficulty == "simple" ? 1.6f : difficulty == "hard" ? 1.05f : 1.25f;
-        float quality = Mathf.Min(side.Quality(actual, r.sideTarget, tolerance),
-            100f * (1f - Mathf.InverseLerp(.18f, .55f, Mathf.Abs(progress - 1f))));
-        float amplitude = difficulty == "simple" ? .75f : difficulty == "hard" ? .78f : .76f;
-        float sustain = difficulty == "simple" ? .55f : difficulty == "hard" ? .65f : .60f;
-        return quality >= Following(difficulty) && progress >= amplitude && progress >= sustain;
+            !side.SetTargets(r.sideRest, r.sideTarget, r.sideRest.lift, r.sideTarget.lift)) return false;
+        var criteria = new SideBridgePoseGeometry.TargetCriteria(difficulty, side.Side);
+        return criteria.Reached(side, actual, side.Progress(actual), out _);
     }
     static float Following(string level) => level == "simple" ? 50f : level == "hard" ? 70f : 60f;
     static float DirectionQuality(Vector3 actual, Vector3 expected, bool leg) => 100f * (1f - Mathf.InverseLerp(leg ? GameDifficultyPolicy.LegPerfectAngle : 18f, leg ? GameDifficultyPolicy.LegZeroAngle : 70f, Vector3.Angle(actual, expected)));

@@ -16,6 +16,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
     public bool Measured { get; private set; }
     public bool Accepted { get; private set; }
     public bool Matches { get; private set; }
+    public float TargetSeconds => IsLimbAction ? 0f : crunch != null ? crunch.TargetSeconds : cat != null ? cat.TargetSeconds : 0f;
     public float Progress { get; private set; }
     public float Quality { get; private set; }
     public double ValidSeconds { get; private set; }
@@ -139,22 +140,28 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
         {
             if(constraint!=null&&usable)constraint.Apply(dt);
             if(usable){if(crunch!=null)crunch.Sample(dt);else cat.Sample(dt);}
+            else if(crunch!=null)crunch.BreakTargetContinuity();else cat.BreakTargetContinuity();
             var scorer=(ITaikoHoldScorer)crunch??cat;
             Measured=usable&&scorer.TrackingAvailable;
             Progress=crunch!=null?crunch.CurrentProgress:cat.CurrentProgress;
             // The static game is pose-driven, not the practice A->B->A state
             // machine. Re-entering B after signal loss must resume credit without
             // requiring another A pose or an increment of its private timer.
-            float targetProgress=crunch!=null?crunch.HoldEntryProgress:GameDifficultyPolicy.CatHoldExtension(difficulty);
+            bool onTarget=crunch!=null ? crunch.AtCoachTarget : cat.AtCoachTarget;
             // Both scorers validate the base pose before publishing progress.
             bool form=crunch!=null || cat.SupportAvailable;
             Quality=crunch!=null ? crunch.PostureQuality : cat.PostureQuality;
-            accepted=Measured&&form&&(constraint==null||!constraint.RejectedInputThisFrame)&&Progress>=targetProgress;
+            accepted=Measured&&form&&(constraint==null||!constraint.RejectedInputThisFrame)&&onTarget;
             Matches=Measured&&(now<rep.lower?accepted:crunch!=null?crunch.IsRelaxedPreparationPose(calibration.UserAnimator,Vector3.up):cat.IsRelaxedPreparationPose(calibration.UserAnimator,Vector3.up));
         }
         Accepted=accepted;
         if(IsLimbAction&&!Measured) Array.Clear(limbHits,0,limbHits.Length);
-        if(eligible>0&&Accepted){ValidSeconds+=eligible;continuous+=eligible;LongestSeconds=Math.Max(LongestSeconds,continuous);}
+        if(eligible>0&&Accepted)
+        {
+            if (!IsLimbAction && continuous == 0)
+                eligible = Math.Min(now-rep.top, eligible + Math.Max(0, TargetSeconds-dt));
+            ValidSeconds+=eligible;continuous+=eligible;LongestSeconds=Math.Max(LongestSeconds,continuous);
+        }
         else if(!Accepted)continuous=0;
     }
     void UpdateLimbHit(RhythmBodyTarget target,bool hit)
@@ -163,7 +170,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
         bool entered=hit&&!limbHits[index]; limbHits[index]=hit;
         if(entered) LimbHitEntered?.Invoke(target);
     }
-    public void BreakContinuity(){continuous=0;Accepted=false;Array.Clear(limbHits,0,limbHits.Length);}
+    public void BreakContinuity(){crunch?.BreakTargetContinuity();cat?.BreakTargetContinuity();continuous=0;Accepted=false;Array.Clear(limbHits,0,limbHits.Length);}
     // The trail uses the exact per-limb endpoint HIT rule of the repetition game.
     // Hold-dose credit requires both active limbs to meet this same predicate.
     public bool TryLimbHit(RhythmBodyTarget target,out float score)

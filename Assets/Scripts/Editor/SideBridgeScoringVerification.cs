@@ -77,7 +77,7 @@ public static class SideBridgeScoringVerification
         for(int i=0;i<1000;i++)partial.Step(1,100,.01f,true,0);
         Check(partial.ContinuousHoldSeconds==0,"Raised time outside the prescribed hold filled its goal");
         Feed(partial,28.9f,1);Feed(partial,.3f,0);Check(partial.QualifiedRounds==0,"Pre-hold time topped up an insufficient hold");
-        var hip=new HipThrustHoldRule();hip.Reset("simple");for(int i=0;i<10;i++)hip.Step(0,100,.01f,true);for(int i=0;i<360;i++)hip.Step(.25f,100,.01f,true);
+        var hip=new HipThrustHoldRule();hip.Reset("simple");for(int i=0;i<10;i++)hip.Step(0,100,.01f,true);for(int i=0;i<360;i++)hip.Step(.76f,100,.01f,true);
         Check(hip.LiveScore==100,"Original hip scoring changed");
         report.AppendLine("PASS low-position arming, strict return, duplicate prevention, 30-second dose, bad-quality/height reset, lost input, and original hip score.");
     }

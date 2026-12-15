@@ -115,7 +115,7 @@ namespace BridgeWave.EditorTools
                             var action=session.Plan.actions[session.ActionIndex];
                             Check(ui.game.totalCount==action.reps&&ui.Session.Repetitions==action.reps,"Prescription repetitions not applied");
                             Check(ui.startMenu.SelectedDifficultyKey==action.difficulty,"Difficulty not applied");
-                            Check(Mathf.Abs(ui.game.tolerance-(action.difficulty=="hard"?.06f:.08f))<.0001f,"Track width does not follow difficulty");
+                            Check(Mathf.Abs(ui.game.tolerance-(action.difficulty=="hard"?.16f:.20f))<.0001f,"Track width does not follow difficulty");
                             int actionIndex=session.ActionIndex,set=session.CompletedSets;
                             if(completionHandler!=null)ui.Completed-=completionHandler;
                             completionHandler=()=>

@@ -70,7 +70,7 @@ namespace BridgeWave.EditorTools
             BridgeWaveBuilder.BuildBackground(root.transform);
             var host=new GameObject("Track + geometric judgement");host.transform.SetParent(root.transform,false);
             var game=host.AddComponent<BridgeWaveGame>();game.standardTrack=track;game.controlledClock=true;
-            game.totalCount=4;game.startCount=0;game.tolerance=.08f;game.speedPx=76;game.stepPx=1f;
+            game.totalCount=4;game.startCount=0;game.tolerance=.20f;game.speedPx=76;game.stepPx=1f;
             game.lineMaterial=BridgeWaveBuilder.LineMaterial();
             game.starSprite=Sprite("bw_item_star");game.noteSprite=Sprite("bw_item_note");
             BridgeWaveBuilder.BuildOrb(root.transform,game);BridgeWaveBuilder.BuildHud(root.transform,game);

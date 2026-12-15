@@ -1,5 +1,4 @@
 using UnityEngine;
-using System.Collections.Generic;
 
 /// <summary>Side-support references, achievable recorded hold targets, and measured repetitions.</summary>
 public sealed class SideBridgePoseScoring : MonoBehaviour
@@ -26,14 +25,17 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
     string difficulty;
     readonly SideBridgeMotionSignal signal=new SideBridgeMotionSignal();
     float bias,biasSum,biasSeconds;
-    sealed class SampledPose {public double time;public float progress;public SideBridgePoseGeometry.Pose pose;}
-    readonly List<SampledPose> history=new List<SampledPose>();
+    float targetSeconds;
+    public float TargetSeconds => targetSeconds;
+    bool returnMatched;
 
     public void Begin(string selectedDifficulty)
     {
-        difficulty=selectedDifficulty;Rule.Reset(difficulty);activeRepetition=-1;activeCycle=0;
+        difficulty = SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPrescriptionDifficulty ?? selectedDifficulty;
+        Rule.Reset(difficulty, SupportSide);
+        activeRepetition=-1;activeCycle=0;
         PostureReady=SupportReady=false;TrackingQuality=0;
-        signal.Reset();bias=biasSum=biasSeconds=0;history.Clear();
+        signal.Reset();bias=biasSum=biasSeconds=0;BreakContinuity();
     }
 
     public bool CaptureTargets(HipThrustTaikoController source)
@@ -78,7 +80,7 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
             float achievable=float.PositiveInfinity;
             foreach(int sampleRate in new[]{30,60,120})
             {
-                var referenceRule=new SideBridgeHoldRule();referenceRule.Reset(difficulty);
+                var referenceRule=new SideBridgeHoldRule();referenceRule.Reset(difficulty,side);
                 var referenceSignal=new SideBridgeMotionSignal();
                 referenceRule.BeginRepetition(600,600,false);
                 double duration=(cycle.lowerEndFrame-cycle.liftStartFrame)/(double)timeline.sourceClip.frameRate;
@@ -88,7 +90,8 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
                     bool valid=SideBridgePoseGeometry.TryMeasure(measured,side,out var pose)&&geometry.HasStableSupportForSide(pose,top);
                     if(valid)referenceSignal.Sample(geometry.RawProgress(pose),geometry.TopLift-geometry.RestLift,1f/sampleRate);
                     double frame=cycle.liftStartFrame+sample*timeline.sourceClip.frameRate/(double)sampleRate;
-                    referenceRule.Step(referenceSignal.Progress,valid?geometry.Quality(pose,top,referenceRule.QualityTolerance):0,1f/sampleRate,valid,-1,valid,Mathf.Abs(referenceSignal.LiftSpeed)<=referenceRule.StableSpeed,true,frame>=cycle.holdStartFrame,frame>=cycle.lowerStartFrame);
+                    referenceRule.Criteria.Reached(geometry,pose,referenceSignal.Progress,out float score);
+                    referenceRule.Step(referenceSignal.Progress,score,1f/sampleRate,valid,-1,valid,true,true,frame>=cycle.holdStartFrame,frame>=cycle.lowerStartFrame);
                 }
                 achievable=Mathf.Min(achievable,referenceRule.RoundValidHoldSeconds);
             }
@@ -116,15 +119,16 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
         bool dynamic=transport.PrescriptionDose!=null&&transport.PrescriptionDose.preserveRecordedTiming;
         float goal=dynamic?RecordedHoldTargets[activeCycle]:transport.PrescribedHoldSeconds;
         Rule.BeginRepetition(goal,goal,!dynamic);
-        signal.Reset();history.Clear();bias=biasSum=biasSeconds=0;
+        signal.Reset();BreakContinuity();bias=biasSum=biasSeconds=0;
     }
 
     public bool Evaluate(Animator animator,out float progress,out float quality,float deltaTime=.0333333f)
     {
         progress=quality=TrackingQuality=0;PostureReady=SupportReady=Stable=HighAmplitudeReady=false;
+        returnMatched=false;
         if(Geometry==null||!SideBridgePoseGeometry.TryMeasure(animator,SupportSide,out var pose))return false;
         PostureReady=Geometry.IsSupport(pose);
-        if(!PostureReady){signal.Reset();return true;}
+        if(!PostureReady){signal.Reset();BreakContinuity();return true;}
         // Filter before clamping: clipping peaks first turns symmetric sensor
         // noise into a downward bias and unfairly fails a correct high hold.
         float rawProgress=Geometry.RawProgress(pose);
@@ -147,26 +151,20 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
         // A short filter removes normalized-height amplification of sensor jitter.
         // A genuine low return bypasses smoothing; it can never extend a hold.
         signal.Sample(rawProgress,Geometry.TopLift-Geometry.RestLift,deltaTime);
-        progress=signal.Progress;quality=Geometry.Quality(pose,Geometry.Top,Rule.QualityTolerance);
-        HighAmplitudeReady=expected!=null&&(expectedProgress<.4f||progress>=expectedProgress*(difficulty=="simple"?.75f:difficulty=="hard"?.78f:.76f));
-        Stable=Mathf.Abs(signal.LiftSpeed)<=Rule.StableSpeed;
+        progress=signal.Progress;
         SupportReady=Geometry.HasStableSupportForSide(pose,Geometry.Top);
-        if(expected!=null)
-        {
-            history.Add(new SampledPose{time=transport.Elapsed,progress=expectedProgress,pose=expected});
-            while(history.Count>1&&(history[0].time<transport.Elapsed-TrainingScoringTolerance.MaximumResponseDelay||history.Count>160))history.RemoveAt(0);
-            if(SupportReady)foreach(var sample in history)
-            {
-                float difference=Mathf.Abs(progress-sample.progress);
-                float following=Mathf.Min(Geometry.Quality(pose,sample.pose,Rule.QualityTolerance),100*(1-Mathf.InverseLerp(.18f,.55f,difference)));
-                TrackingQuality=Mathf.Max(TrackingQuality,following);
-            }
-        }
-        if(!SupportReady)quality=0;
+        HighAmplitudeReady=progress>=Rule.EnterProgress;
+        bool reached=Rule.Criteria.Reached(Geometry,pose,progress,out quality);
+        TrackingQuality=quality;
+        targetSeconds=reached && deltaTime>0 && deltaTime<=.1001f ? targetSeconds+deltaTime : 0f;
+        Stable=targetSeconds+.00001f>=Rule.Criteria.stableSeconds;
+        // Return beats compare with the low reference, never with the high target.
+        returnMatched=progress<=Rule.LowProgress && Geometry.HasStableSupportForSide(pose,Geometry.Rest);
         return true;
     }
 
-    public void InvalidateInput(){TrackingQuality=0;PostureReady=SupportReady=Stable=false;signal.Reset();}
+    public void BreakContinuity(){targetSeconds=0;Stable=returnMatched=false;}
+    public void InvalidateInput(){TrackingQuality=0;PostureReady=SupportReady=HighAmplitudeReady=false;BreakContinuity();signal.Reset();}
 
     public void Step(float progress,float quality,float deltaTime,bool valid)
     {
@@ -183,17 +181,9 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
             // Raised time before/after the instructed hold cannot fill its 30-second goal.
             if(Rule.RequiresContinuousHold)eligible=(float)System.Math.Max(0,System.Math.Min(transport.Elapsed,rep.lower)-System.Math.Max(transport.Elapsed-deltaTime,rep.top));
         }
-        Rule.Step(progress,HighAmplitudeReady?quality:0,deltaTime,valid,eligible,SupportReady,Stable,PostureReady,allowHoldEntry,allowCompletion);
+        Rule.Step(progress,HighAmplitudeReady?quality:0,deltaTime,valid,eligible,SupportReady,true,PostureReady,allowHoldEntry,allowCompletion);
     }
 
-    public bool Matches(Animator user,Animator coach)
-    {
-        return Geometry!=null&&SideBridgePoseGeometry.TryMeasure(user,SupportSide,out var actual)&&
-            SideBridgePoseGeometry.TryMeasure(coach,SupportSide,out var expected)&&Geometry.IsSupport(expected)&&
-            Geometry.HasStableSupportForSide(actual,expected)&&
-            HighAmplitudeReady&&TrackingQuality>=GameDifficultyPolicy.FollowingThreshold(difficulty)&&
-            // During a high demonstration a tiny lift must not HIT merely
-            // because its other joints have a good weighted quality score.
-            (coachReferences[activeCycle].Progress(expected)<.65f||Mathf.Clamp01(Geometry.RawProgress(actual)-bias)>=Rule.SustainProgress);
-    }
+    public bool Matches(Animator user,Animator coach) => Geometry!=null && user!=null && coach!=null && Stable;
+    public bool MatchesReturn => Geometry!=null && returnMatched;
 }

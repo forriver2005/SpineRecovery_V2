@@ -3,6 +3,31 @@ using UnityEngine;
 /// <summary>Side-bridge support geometry. Translation, body scale and horizontal heading invariant.</summary>
 public sealed class SideBridgePoseGeometry
 {
+    // Shared by the lesson target, beat judgement and prescribed hold timer.
+    public readonly struct TargetCriteria
+    {
+        public readonly float amplitude, tolerance, quality, stableSeconds, ready, relaxed;
+        public TargetCriteria(string level, SupportSide side)
+        {
+            var profile = LumbarCoachMode.ForAction(side == SupportSide.Right ? "side_bridge_right" : "side_bridge");
+            amplitude = level == "simple" ? .75f : level == "hard" ? .78f : .76f;
+            tolerance = level == "simple" ? 1.6f : level == "hard" ? 1.05f : 1.25f;
+            quality = GameDifficultyPolicy.FollowingThreshold(level);
+            stableSeconds = profile.feedbackStableSeconds;
+            ready = profile.readyProgress;
+            relaxed = profile.relaxedProgress;
+        }
+
+        public bool Reached(SideBridgePoseGeometry geometry, Pose actual, float progress, out float score)
+        {
+            score = 0;
+            if (!geometry.HasStableSupportForSide(actual, geometry.Top)) return false;
+            score = Mathf.Min(geometry.Quality(actual, geometry.Top, tolerance),
+                100f * (1f - Mathf.InverseLerp(.18f, .55f, Mathf.Abs(progress - 1f))));
+            return progress >= amplitude && score >= quality;
+        }
+    }
+
     public enum SupportSide { Left, Right }
     public SupportSide Side { get; }
     public SideBridgePoseGeometry(SupportSide side = SupportSide.Left) { Side = side; }

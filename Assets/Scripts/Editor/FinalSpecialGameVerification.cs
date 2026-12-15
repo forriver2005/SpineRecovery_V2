@@ -16,10 +16,39 @@ public static class FinalSpecialGameVerification
     static FinalSpecialGameVerification(){if(SessionState.GetBool(Flag,false))EditorApplication.update+=Tick;}
     public static void Run()
     {
+        VerifyCoachThresholds();
         Directory.CreateDirectory(Output);File.WriteAllText(Output+"special-games.txt","Taiko HIT-ratio replay using source action callbacks.\n");
         index=0;start=EditorApplication.timeSinceStartup;EditorSceneManager.OpenScene("Assets/Scenes/"+Scenes[0]+".unity");
         SessionState.SetBool(Flag,true);EditorApplication.update+=Tick;EditorApplication.isPlaying=true;
     }
+    static void VerifyCoachThresholds()
+    {
+        foreach (string action in new[] { "cat_camel", "curl_up" })
+        {
+            var profile = LumbarCoachMode.ForAction(action);
+            Check(!profile.InTargetBand(.0499f) && profile.InTargetBand(.05f) &&
+                profile.InTargetBand(profile.feedbackEnterMax) && !profile.InTargetBand(profile.feedbackEnterMax + .001f),
+                action + " target band boundary");
+        }
+        foreach (var side in new[] { SideBridgePoseGeometry.SupportSide.Left, SideBridgePoseGeometry.SupportSide.Right })
+        foreach (string level in new[] { "simple", "standard", "hard" })
+        {
+            var rule = new SideBridgeHoldRule();
+            rule.Reset(level, side);
+            float minimum = level == "simple" ? .75f : level == "hard" ? .78f : .76f;
+            Check(rule.EnterProgress == minimum && rule.SustainProgress == minimum &&
+                rule.ValidQuality == GameDifficultyPolicy.FollowingThreshold(level), "Side bridge thresholds");
+            for (int i=0; i<10; i++) rule.Step(0, 100, .01f, true);
+            for (int i=0; i<30; i++) rule.Step(minimum-.001f, 100, .01f, true);
+            for (int i=0; i<30; i++) rule.Step(minimum, rule.ValidQuality-1, .01f, true);
+            Check(rule.TotalValidHoldSeconds == 0, "Side bridge below target received credit");
+            for (int i=0; i<19; i++) rule.Step(minimum, rule.ValidQuality, .01f, true);
+            Check(!rule.HoldingCorrectly, "Side bridge confirmed before coach");
+            rule.Step(minimum, rule.ValidQuality, .01f, true);
+            Check(rule.HoldingCorrectly, "Side bridge rejected confirmed coaching target");
+        }
+    }
+
     static void Check(bool ok,string text){if(!ok)throw new Exception(text);}
     static void Log(string t){File.AppendAllText(Output+"special-games.txt",t+"\n");Debug.Log(t);}
     static void Tick()

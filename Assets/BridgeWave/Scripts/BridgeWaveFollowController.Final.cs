@@ -32,7 +32,7 @@ namespace BridgeWave
                 double Part(double a,double b)=>Math.Max(0,Math.Min(now,b)-Math.Max(before,a));
                 double dt=Part(start,end);if(dt<=0)continue;
                 FinalScore.ObserveCoverage(i,dt,valid);
-                bool low=input.Height<=.2f;
+                bool low=input.Height<=game.tolerance;
                 if(valid)FinalScore.ObserveMovement(i,new Vector2(input.Height,input.Height),low,onTrack&&now>=top&&now<=lower,now>=lower);
                 float existingTrackQuality=onTrack?100:0;
                 FinalScore.ObservePart(i,FinalTrainingScore.Part.Lift,Part(start,top),valid,existingTrackQuality);

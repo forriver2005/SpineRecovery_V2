@@ -168,7 +168,27 @@ public static class PostActionFeedbackVerification
         Check(service.CurrentPlan.preTrainingEventId == user.preTrainingEventId, "First prescribed coach loaded with this questionnaire");
         for (int i = 0; i < 3; i++)
         {
-            FinishGame(service);
+            // Simulate the completed lesson, then let the actual controllers load the game.
+            yield return null;
+            var practice = UnityEngine.Object.FindObjectOfType<PracticeSessionController>();
+            var coach = (SegmentedCoachController)Get(practice, "coachActionController");
+            typeof(SegmentedCoachController).GetField("completedRepetitionCount", Private).SetValue(coach, 4);
+            Call(service, "OnApplicationFocus", false);
+            ((Action)Get(coach, "OnAllComplete")).Invoke();
+            yield return null;
+            Check(SpineFlowTrainingSession.CurrentPrescriptionCoachReady && service.AllowsPrescriptionCoach(practice.gameObject.scene.name),
+                "Coach checkpoint precedes navigation and focus loss blocks automatic transition");
+            Check(!UnityEngine.Object.FindObjectOfType<DeadBugStartMenuController>(true).ShowPracticeCompletionControls(),
+                "No prescribed coach confirmation screen");
+            Call(service, "OnApplicationFocus", true);
+            string expectedGame = plan.actions[2 * i + 1].sceneName;
+            while (SceneManager.GetActiveScene().name != expectedGame) yield return null;
+            Check(service.AllowsPrescriptionGame(expectedGame), "Completed coach automatically opens its prescribed game");
+            var sets = UnityEngine.Object.FindObjectOfType<PrescriptionGameSets>();
+            yield return null;
+            while (UnityEngine.Object.FindObjectOfType<SceneLoadingOverlay>() != null) yield return null;
+            Set(sets, "CompletedSets", sets.Sets);
+            SpineFlowTrainingSession.MarkPrescriptionGameCompleted(sets.Sets * sets.Reps);
             var score = new FinalTrainingScore();
             score.Reset(FinalTrainingScore.Mode.Repetition, new[] {new FinalTrainingScore.Plan(1,0,.5,.5,.1)});
             score.Finish();

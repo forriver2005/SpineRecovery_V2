@@ -35,14 +35,13 @@ function preview(height) {
 assert.deepEqual(preview(170), ['settings','reset-skeleton'], 'Reproduce the old preview resetting completed calibration');
 const native = fs.readFileSync(path.join(repo, 'Assets/Plugins/Android/StandingCalibrationActivity.java'),'utf8');
 const shared = fs.readFileSync(path.join(repo, 'Assets/Plugins/Android/GuidedCalibrationActivity.java'),'utf8');
-const diagram = fs.readFileSync(path.join(repo, 'Assets/Plugins/Android/SupinePoseView.java'),'utf8');
+const page = fs.readFileSync(path.join(repo, 'Assets/Plugins/Android/CalibrationPage.java'),'utf8');
 const between = fs.readFileSync(path.join(repo, 'Assets/Scripts/RhythmMode/BetweenActionCalibrationPanel.cs'),'utf8');
-assert.doesNotMatch(diagram, /metaspine-mounting-reset-pose|drawBitmap/);
-assert.match(diagram, /drawStanding\(c, "SKI".equals\(stage\)\)/);
-assert.match(diagram, /drawLine\(shoulderX, shoulderY, shoulderX\+\d+, shoulderY, pen\)/);
-assert.match(native, /双臂伸直，向正前方平举/);
+assert.match(page, /body\.image\(step\.illustration,/);
+assert.match(native, /drawable\.cal_standing_b/);
+assert.match(native.replace(/",\s*"/g, ''), /双臂伸直，向正前方平举/);
 assert.match(between, /双臂伸直向前平举/);
-assert.doesNotMatch(native + diagram + between, /(?:双臂|手臂)(?:向前)?弯曲/);
+assert.doesNotMatch(native + between, /(?:双臂|手臂)(?:向前)?弯曲/);
 const resources = path.join(repo, 'Assets/Resources/BetweenActionCalibration');
 const guides = ['StandGuide', 'ReachGuide'].map(name => {
     assert.ok(between.includes('"' + name + '"'));
@@ -57,5 +56,7 @@ assert.doesNotMatch(native + shared, /INITIAL_ROUTE|EmbeddedSlimeVrActivity|quic
 assert.match(native, /void begin[^{}]+\{\s*prepareProfile\(server, height\);/);
 assert.equal(native.match(/prepareProfile\(/g).length, 2, 'One declaration and one call at entry');
 assert.doesNotMatch(shared, /resetOffsets|prepareProfile|resetTrackers/);
-assert.match(shared, /diagram\.readSkeleton\(\)/);
-console.log('PASS: reproduced old preview reset; native preview reads live skeleton without reapplying height.');
+assert.doesNotMatch(shared + page, /SupinePoseView|refreshSkeleton|readSkeleton|cal_skeleton|五点方向|完整骨架/);
+assert.match(shared, /preview && !valid\(server\)/);
+assert.match(page, /drawable\.cal_countdown_track/);
+console.log('PASS: completion keeps calibration checks and countdown without displaying a skeleton.');

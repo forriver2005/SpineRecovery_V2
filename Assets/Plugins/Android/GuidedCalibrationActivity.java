@@ -101,7 +101,6 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
             if (state == State.GUIDE) pauseGuide();
             else if (state == State.PREVIEW || state == State.CHECKING) {
                 state = State.PREVIEW;
-                if (!autoReturn) hint("检查动作后，请确认完成");
                 page.checking(false);
             } else if (state == State.SAMPLING || state == State.REST)
                 fail("校准已中断，请重新校准。", null);
@@ -224,8 +223,7 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
                         speak("calibration_wait", null);
                     }
                 } else if (initial) showStep();
-                else if (state == State.PREVIEW) page.refreshSkeleton();
-                monitor.postDelayed(this::poll, state == State.PREVIEW ? 80 : 250);
+                monitor.postDelayed(this::poll, 250);
             };
         });
     }

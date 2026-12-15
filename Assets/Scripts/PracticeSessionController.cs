@@ -152,6 +152,7 @@ public class PracticeSessionController : MonoBehaviour
     private GameObject orientationSelectionRoot;
     private bool trainingPlaybackStarted;
     private bool coachResultFinalized;
+    private bool prescriptionGamePending;
     private float introductionWaitElapsed;
     private int introductionGeneration;
     private bool introductionVoiceFinished;
@@ -341,6 +342,18 @@ public class PracticeSessionController : MonoBehaviour
 
     private void LateUpdate()
     {
+        // Wait until every OnAllComplete listener has finished recording the coach result.
+        if (prescriptionGamePending)
+        {
+            var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
+            if (training?.CanAutoAdvance == true && training.AllowsPrescriptionCoach(gameObject.scene.name) &&
+                SpineFlowTrainingSession.CurrentPrescriptionCoachReady)
+            {
+                prescriptionGamePending = false;
+                CoachModeNavigation.OpenGameFromCoach(gameObject.scene.name);
+            }
+            return;
+        }
         if (MobileCoachControls.IsPaused)
         {
             if (practiceRunning) ApplyDisplayOrientation(0f);
@@ -716,6 +729,7 @@ public class PracticeSessionController : MonoBehaviour
         practiceRunning = true;
         trainingPlaybackStarted = false;
         coachResultFinalized = false;
+        prescriptionGamePending = false;
         Debug.Log(
             "PracticeSessionController: starting coach-mode introduction.",
             this);
@@ -2019,6 +2033,7 @@ public class PracticeSessionController : MonoBehaviour
 
     public void StopPractice()
     {
+        prescriptionGamePending = false;
         bool shouldFinalize = trainingPlaybackStarted && !coachResultFinalized;
         practiceRunning = false;
         CancelPracticeIntroduction();
@@ -2065,11 +2080,13 @@ public class PracticeSessionController : MonoBehaviour
 
     private void HandlePracticeCompleted()
     {
+        if (coachResultFinalized) return;
         practiceRunning = false;
         trainingPlaybackStarted = false;
         ResetUserDirectionLock();
         preparationDirectionAlignmentActive = false;
-        BeginCompletionPostureGate();
+        bool prescribed = SpineRecovery.App.AppBootstrap.Instance?.Training.IsPrescribedTraining == true;
+        if (!prescribed) BeginCompletionPostureGate();
         if (motionRecorder != null)
         {
             motionRecorder.RequestFinish();
@@ -2085,6 +2102,7 @@ public class PracticeSessionController : MonoBehaviour
                 ? coachActionController.CompletedRepetitions
                 : 0);
         coachResultFinalized = true;
+        prescriptionGamePending = prescribed;
     }
 
     private void HandleLessonHardStop(CoachEndReason reason)

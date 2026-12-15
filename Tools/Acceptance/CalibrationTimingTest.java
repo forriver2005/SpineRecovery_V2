@@ -122,7 +122,7 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         timing.captured(false, () -> timing.preview(verify, false));
         drain();
         check(returns == 3 && speech.equals(List.of(verify)));
-        check(hints.get(hints.size() - 1).equals("检查动作后，请确认完成"));
+        check(hints.get(hints.size() - 1).equals("请点击“确认完成”"));
         for (int ticks : new int[]{1, 3}) { // Pause during silence or after the second digit.
             timing.guide(mode + "_a");
             for (int i = 0; i < ticks; i++) tick();

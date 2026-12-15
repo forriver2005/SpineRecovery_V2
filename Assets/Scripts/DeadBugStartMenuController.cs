@@ -1141,7 +1141,9 @@ public class DeadBugStartMenuController : MonoBehaviour
         // after the session and never delays the completion controls.
         if (IsPracticeCoachMode)
         {
-            if (practiceCompletionChoicesVisible)
+            // Prescribed lessons advance from PracticeSessionController after the checkpoint.
+            if (SpineRecovery.App.AppBootstrap.Instance?.Training.IsPrescribedTraining == true ||
+                practiceCompletionChoicesVisible)
             {
                 return;
             }
@@ -1217,6 +1219,7 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public bool ShowPracticeCompletionControls()
     {
+        if (SpineRecovery.App.AppBootstrap.Instance?.Training.IsPrescribedTraining == true) return false;
         ResolvePracticeActionMenu();
         if (practiceActionMenu == null)
         {
@@ -1253,8 +1256,6 @@ public class DeadBugStartMenuController : MonoBehaviour
     {
         ResolvePracticeActionMenu();
         if (practiceActionMenu == null) return;
-        var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
-        bool prescribed = training != null && training.IsPrescribedTraining;
 
         ConfigurePracticeActionMenu();
         foreach (Transform child in practiceActionMenu.transform)
@@ -1274,13 +1275,13 @@ public class DeadBugStartMenuController : MonoBehaviour
 
             bool replay = child.name == "Start";
             bool game = child.name == "Game";
-            child.gameObject.SetActive((replay && !prescribed) || game);
+            child.gameObject.SetActive(replay || game);
 
             if (!replay && !game) continue;
             if (child is RectTransform choiceRect)
             {
                 choiceRect.sizeDelta = new Vector2(640f, 130f);
-                choiceRect.anchoredPosition = new Vector2(0f, prescribed ? 0f : game ? 95f : -95f);
+                choiceRect.anchoredPosition = new Vector2(0f, game ? 95f : -95f);
             }
 
             Image background = child.GetComponent<Image>();
@@ -1291,8 +1292,7 @@ public class DeadBugStartMenuController : MonoBehaviour
             TMP_Text label = child.GetComponentInChildren<TMP_Text>(true);
             if (label != null)
             {
-                ShowPracticeButtonLabel(label, game && training?.IsV2Prescription == true ? training.CoachContinueLabel :
-                    game && prescribed ? "完成处方，进入游戏" : replay
+                ShowPracticeButtonLabel(label, replay
                     ? "还需要学习，再来一次教练模式"
                     : IsGameUnavailableForCurrentPractice()
                         ? "我已学会，进入游戏模式（尚未开放）"
@@ -1300,7 +1300,7 @@ public class DeadBugStartMenuController : MonoBehaviour
                 Button choice = child.GetComponent<Button>();
                 if (choice != null && game)
                 {
-                    bool available = prescribed || !IsGameUnavailableForCurrentPractice();
+                    bool available = !IsGameUnavailableForCurrentPractice();
                     choice.onClick = new Button.ButtonClickedEvent();
                     if (available)
                     {

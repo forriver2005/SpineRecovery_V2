@@ -33,7 +33,6 @@ final class CalibrationPage extends LinearLayout {
     private Button replay, primary;
     private ImageView pauseIcon;
     private ClipDrawable remaining;
-    private SupinePoseView diagram;
     private float guideTrim;
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -97,7 +96,6 @@ final class CalibrationPage extends LinearLayout {
         replay = primary = null;
         pauseIcon = null;
         remaining = null;
-        diagram = null;
     }
 
     void showNotice(String error) {
@@ -166,49 +164,26 @@ final class CalibrationPage extends LinearLayout {
     }
 
     void showPreview(String mode, String action, boolean automatic) {
-        reset(565);
+        reset(184);
         body.label("校准完成", 26, BLUE, true, SIDE, 16, CARD_WIDTH, 44);
         body.label(mode + "方向已记录，可以开始训练", 14, MUTED, false, SIDE, 55, CARD_WIDTH, 28);
-        body.image(drawable.cal_result_card, 20, 95, 350, 360);
-        TextView title = body.label("校准后的骨架", 16, INK, true, 36, 107, 220, 32);
-        body.image(drawable.cal_success, 286, 112.5f, 68, 21);
-        body.text("方向正常", 12, 0xff0b7268, true, 286, 112.5f, 68, 21, Gravity.CENTER);
-        body.image(drawable.cal_panel, 36, 147, 318, 236);
-        diagram = new SupinePoseView(getContext());
-        body.place(diagram, 46, 182, 298, 184, 0);
-        body.image(drawable.cal_front, 48, 157, 40, 21);
-        TextView front = body.text("正面", 12, MUTED, true, 48, 157, 40, 21, Gravity.CENTER);
-        body.image(drawable.cal_left, 256, 162.5f, 10, 10);
-        body.label("左侧", 12, MUTED, true, 270, 157, 30, 21);
-        body.image(drawable.cal_right, 304, 162.5f, 10, 10);
-        body.label("右侧", 12, MUTED, true, 318, 157, 30, 21);
-        Button toggle = body.button("查看五点方向", 15, LINK, drawable.cal_toggle, 36, 395, 318, 44, v -> {
-            diagram.switchView();
-            boolean full = diagram.showsFullSkeleton();
-            title.setText(full ? "校准后的骨架" : "五点方向");
-            front.setText(full ? "正面" : "斜视");
-            ((Button) v).setText(full ? "查看五点方向" : "查看完整骨架");
-        });
-        body.image(drawable.cal_chevron, 240.33f, 412.33f, 5.34f, 9.34f);
-        body.image(drawable.cal_countdown_card, 20, 471, 350, 73);
+        body.image(drawable.cal_countdown_card, SIDE, 95, CARD_WIDTH, 73);
         if (automatic) {
-            message = body.label("即将" + action, 15, INK, true, 36, 485, 260, 32);
-            seconds = body.text("", 20, BLUE, true, 282, 482, 55, 34, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-            body.label("秒", 14, MUTED, false, 340, 486, 20, 32);
-            body.image(drawable.cal_countdown_track, 36, 524, 318, 6);
+            message = body.label("即将" + action, 15, INK, true, 36, 109, 240, 32);
+            seconds = body.text("", 20, BLUE, true, 282, 106, 55, 34, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            body.label("秒", 14, MUTED, false, 340, 110, 20, 32);
+            body.image(drawable.cal_countdown_track, 36, 148, 318, 6);
             remaining = new ClipDrawable(getContext().getDrawable(drawable.cal_countdown_fill),
                 Gravity.LEFT, ClipDrawable.HORIZONTAL);
-            ImageView bar = body.image(0, 36, 524, 318, 6);
+            ImageView bar = body.image(0, 36, 148, 318, 6);
             bar.setImageDrawable(remaining);
         } else {
-            message = body.label("", 14, INK, true, 36, 485, 223, 44);
-            replay = body.button("重听语音", 14, LINK, drawable.cal_replay, 270, 485, 88, 44, onReplay);
+            message = body.label("", 14, INK, true, 36, 109, 223, 44);
+            replay = body.button("重听语音", 14, LINK, drawable.cal_replay, 270, 109, 88, 44, onReplay);
         }
         footer.button("重新校准", 17, LINK, drawable.cal_retry, SIDE, 0, 175, BUTTON, onRetry);
         primary = footer.button(automatic ? "立即" + action : "确认完成", 17, WHITE, drawable.cal_confirm,
             207, 0, 163, BUTTON, onPrimary);
-        ((Slot) toggle.getLayoutParams()).endPadding = 22;
-        diagram.readSkeleton();
     }
 
     void checking(boolean busy) {
@@ -217,7 +192,6 @@ final class CalibrationPage extends LinearLayout {
         if (replay != null) replay.setEnabled(!busy);
     }
 
-    void refreshSkeleton() { if (diagram != null) diagram.readSkeleton(); }
     void hint(String text) { message.setText(text); }
     void countdown(int value, int total) {
         seconds.setText(Integer.toString(value));
@@ -292,7 +266,6 @@ final class CalibrationPage extends LinearLayout {
                 if (s.font > 0) ((TextView) child).setTextSize(TypedValue.COMPLEX_UNIT_PX, s.font * scale);
                 if (child == primary && pauseIcon != null)
                     child.setPadding(pauseIcon.getVisibility() == VISIBLE ? Math.round(26 * scale) : 0, 0, 0, 0);
-                if (s.endPadding != 0) child.setPadding(0, 0, Math.round(s.endPadding * scale), 0);
             }
             super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(Math.round((height - trim) * scale), MeasureSpec.EXACTLY));
         }
@@ -300,7 +273,6 @@ final class CalibrationPage extends LinearLayout {
 
     private static final class Slot extends FrameLayout.LayoutParams {
         final float x, y, w, h, font;
-        int endPadding;
         Slot(float x, float y, float w, float h, float font) {
             super(0, 0, Gravity.TOP | Gravity.LEFT);
             this.x = x; this.y = y; this.w = w; this.h = h; this.font = font;

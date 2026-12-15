@@ -85,7 +85,6 @@ namespace SpineRecovery.App
         public bool HasNextStepInItem => IsV2Prescription && actionOffset + 1 < CurrentPlan.actions.Length &&
             CurrentPlan.actions[actionOffset + 1].prescriptionItemId == CurrentStep.prescriptionItemId;
         private bool NextStepIsCoach => HasNextStepInItem && CurrentPlan.actions[actionOffset + 1].arTaskType == "coach_training";
-        public string CoachContinueLabel => NextStepIsCoach ? "继续下一侧教练" : "进入本项游戏";
         public string GameContinueLabel => NextStepIsCoach ? "继续下一侧教练" : HasNextStepInItem ? "继续下一组" :
             HasNextPrescriptionItem ? "继续下一动作" : "填写训练问卷";
         public string CurrentPrescriptionGameScene => !IsV2Prescription ? null : CurrentStep.arTaskType == "game_training"
@@ -149,6 +148,11 @@ namespace SpineRecovery.App
         public bool HasResumableFeedback(string accountId) =>
             HasPendingFeedback && CurrentPlan?.accountId == accountId && CurrentResult.ReachedEnd;
         public bool IsPrescribedTraining => CurrentPlan != null && CurrentPlan.prescriptionOrderId > 0;
+        private bool focusLost;
+        private void OnApplicationFocus(bool focused) => focusLost = !focused;
+        internal bool CanAutoAdvance => IsPrescribedTraining && !openingSurvey && !liveBackground && !focusLost &&
+            Time.timeScale > 0 && !AudioListener.pause && !MobileCoachControls.IsPaused &&
+            AppBootstrap.Instance?.GetComponent<AppShellUi>()?.IsActionCalibrationPending != true;
 
         private static void CloseInterruptedFeedback(TrainingHistoryRecord row)
         {

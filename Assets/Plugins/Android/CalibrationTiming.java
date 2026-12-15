@@ -53,8 +53,8 @@ final class CalibrationTiming {
             resumeReturn();
             return;
         }
-        host.hint("蓝色为左侧，橙色为右侧");
-        host.speak(voice, () -> host.hint("检查动作后，请确认完成"));
+        host.hint("请点击“确认完成”");
+        host.speak(voice, null);
     }
 
     void resumeReturn() {

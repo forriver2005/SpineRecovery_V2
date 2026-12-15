@@ -6,6 +6,7 @@ final class CalibrationTiming {
     private static final int AUTO_RETURN_MS = 10_000;
 
     interface Host {
+        void countdown(int seconds, int total);
         long nowMs();
         void speak(String clip, Runnable done);
         void later(int milliseconds, Runnable action);
@@ -19,7 +20,7 @@ final class CalibrationTiming {
     CalibrationTiming(Host host) { this.host = host; }
 
     void guide(String voice) {
-        host.hint("跟随语音摆好姿势，稍后会自动倒计时");
+        host.hint("稍后会自动开始倒计时");
         host.speak(voice, () -> {
             host.hint("保持不动，即将采集");
             host.later(1000, () -> countdown(3));
@@ -48,7 +49,7 @@ final class CalibrationTiming {
     void preview(String voice, boolean autoReturn) {
         if (autoReturn) {
             returnAtMs = host.nowMs() + AUTO_RETURN_MS;
-            host.speak(END_VOICE, null);
+            host.speak(voice, null);
             resumeReturn();
             return;
         }
@@ -63,7 +64,7 @@ final class CalibrationTiming {
             return;
         }
         long seconds = (remaining + 999) / 1000;
-        host.hint(seconds + " 秒后自动返回首页");
+        host.countdown((int) seconds, AUTO_RETURN_MS / 1000);
         host.later((int) (remaining - (seconds - 1) * 1000), this::resumeReturn);
     }
 }

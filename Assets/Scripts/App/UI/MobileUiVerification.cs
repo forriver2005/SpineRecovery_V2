@@ -31,7 +31,8 @@ namespace SpineRecovery.App
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("Run in an isolated batch editor.");
             checks.Clear();
-            output = Path.GetFullPath("../tmp/mobile-ui-20261124/previews");
+            output = Path.GetFullPath(Environment.GetEnvironmentVariable("SPINE_PREVIEW_OUTPUT")
+                ?? "../tmp/mobile-ui-20261124/previews");
             Directory.CreateDirectory(output);
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var host = new GameObject("UI verification"); host.SetActive(false);
@@ -65,10 +66,21 @@ namespace SpineRecovery.App
                     VerifyRoutine();
                     var login = (GameObject)Call(shell, "CreateLoginPanel", canvas.transform);
                     Render(login, "hospital-login");
-                    Check(login.transform.GetComponentsInChildren<Image>().Any(i => i.name == "BrandMark"), "MetaSpine is retained");
+                    var mark = login.GetComponentsInChildren<Image>().Single(i => i.name == "BrandMark").rectTransform;
+                    Check(Mathf.Approximately(mark.anchoredPosition.x + mark.rect.width / 2, QuestionnaireUi.DesignWidth / 2),
+                        "MetaSpine is centred independently of the crests");
+                    var footerMarks = (RectTransform)login.GetComponentInChildren<HospitalLogo>().transform;
+                    Check(footerMarks.parent.name == "Footer" && Mathf.Approximately(
+                        footerMarks.anchoredPosition.x + footerMarks.rect.width / 2, QuestionnaireUi.DesignWidth / 2),
+                        "Institution marks are centred in the fixed footer");
+                    Render(login, "hospital-login-small", 360, 640, true);
                     login.SetActive(false);
                     var home = (GameObject)Call(shell, "CreateHomePanel", canvas.transform);
                     Render(home, "hospital-home");
+                    var headerMarks = (RectTransform)home.GetComponentInChildren<HospitalLogo>().transform;
+                    Check(Mathf.Approximately(headerMarks.anchoredPosition.x, 20) &&
+                        Mathf.Approximately(headerMarks.anchoredPosition.x + headerMarks.rect.width, QuestionnaireUi.DesignWidth - 20),
+                        "Home crests use matching left and right insets");
                     Check(!Texts(home).Any(t => t.text.Contains("本月待填")), "No unverified pending status");
                     File.WriteAllLines(Path.Combine(output, "routine-checks.txt"), checks);
                     Debug.Log("MOBILE_ROUTINE_PASS " + checks.Count);
@@ -78,8 +90,6 @@ namespace SpineRecovery.App
                 VerifyHistory();
                 VerifyIntake();
                 VerifyRoutine();
-                var ar = (GameObject)Call(shell, "CreateArTrainingPanel", canvas.transform);
-                Render(ar, "ar-training"); ar.SetActive(false);
                 VerifyAdmin(app);
                 File.WriteAllLines(Path.Combine(output, "checks.txt"), checks);
                 Debug.Log("MOBILE_UI_VERIFICATION_PASS " + checks.Count + " checks; " + output);
@@ -101,10 +111,16 @@ namespace SpineRecovery.App
             Check(Button(login, "登录").interactable && !Texts(login).Any(t => t.text.Contains("扫码")),
                 "Login is accessible without a public scanner");
             login.SetActive(false);
-            var tracking = (GameObject)Call(shell, "CreateTrackingCalibrationPanel", canvas.transform);
+            var tracking = (GameObject)Call(shell, "CreateTrainingMenuPanel", canvas.transform);
+            Call(shell, "RenderDevices", null, false);
             Render(tracking, "tracking");
-            Check(Button(tracking, "站姿校准").interactable && Button(tracking, "卧姿校准").interactable &&
-                !Texts(tracking).Any(t => t.text.Contains("重新匹配")), "Patients can calibrate but cannot rematch");
+            Check(!Button(tracking, "开始训练").interactable && Button(tracking, "CastSettings").interactable &&
+                !Texts(tracking).Any(t => t.text.Contains("重新匹配")), "Patients wait for six devices and cannot rematch");
+            var devices = EmbeddedSlimeVrBridge.ImuRoles.Select(role => new SlimeVrHapticTrackerSnapshot
+                { bodyPosition = role, connected = true, batteryPercent = 79 }).ToArray();
+            Call(shell, "RenderDevices", devices, true);
+            Render(tracking, "tracking-online");
+            Check(Button(tracking, "开始训练").interactable, "Online glasses and five IMUs enable training");
             tracking.SetActive(false);
             var repo = new JsonAdminConfigRepository();
             var config = (AdminTrainingConfiguration)typeof(JsonAdminConfigRepository)
@@ -275,7 +291,13 @@ namespace SpineRecovery.App
             foreach (var crest in panel.GetComponentsInChildren<HospitalLogo>())
             {
                 Call(crest, "OnEnable");
-                Check(crest.GetComponent<RawImage>().texture != null, "Hospital crest renders on " + name);
+                var school = crest.transform.Find("BeihangLogo").GetComponent<RawImage>();
+                var hospital = crest.transform.Find("HospitalLogo").GetComponent<RawImage>();
+                bool branded = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SPINE_PREVIEW_CREST"));
+                Check(school.enabled && school.texture != null, "Beihang crest renders on " + name);
+                Check(hospital.enabled == branded && (!branded || (hospital.texture != null &&
+                    hospital.rectTransform.anchoredPosition.x > school.rectTransform.sizeDelta.x)),
+                    "Optional hospital crest follows Beihang on " + name);
             }
             var texture = new RenderTexture(width * 2, height * 2, 24);
             camera.targetTexture = texture;

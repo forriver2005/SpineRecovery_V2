@@ -524,20 +524,16 @@ namespace SpineRecovery.App
 
 
         private Action<PreTrainingAnswers> onSubmit;
-        private Func<string> startCaption;
         private RectTransform contentRect;
         private Slider slider;
         private Text painValue;
         private Text painCaption;
         private Text message;
-        private Text startLabel;
         private int legIndex;
 
-        public GameObject Build(Transform canvasParent, UnityAction onBack, Action<PreTrainingAnswers> submit,
-            Func<string> startButtonCaption)
+        public GameObject Build(Transform canvasParent, UnityAction onBack, Action<PreTrainingAnswers> submit)
         {
             onSubmit = submit;
-            startCaption = startButtonCaption;
             atlas = Resources.Load<Texture2D>("AppUi/Refresh/LumbarPain");
 
             RectTransform root = QuestionnaireUi.CreateScreen(canvasParent, "PreTrainingPanel", Reset, out GameObject panel);
@@ -547,8 +543,7 @@ namespace SpineRecovery.App
             RectTransform footer = QuestionnaireUi.Footer(root, FooterHeight);
             message = QuestionnaireUi.Label(footer, "", 12.5f, QuestionnaireUi.DangerText, TextAnchor.MiddleCenter,
                 FontStyle.Normal, 20f, 4f, 350f, 16f);
-            Button start = QuestionnaireUi.PillButton(footer, "开始训练", 20f, 24f, 350f, 52f, true, HandleStart);
-            startLabel = start.GetComponentInChildren<Text>();
+            QuestionnaireUi.PillButton(footer, "下一步", 20f, 24f, 350f, 52f, true, HandleStart);
 
             var bar = QuestionnaireUi.Box(root, "Header", QuestionnaireUi.HeaderBackground, 0.5f, 0, 0, 390, 56);
             QuestionnaireUi.Label(bar.transform, "腰椎康复系统", 17, MapBlue, TextAnchor.MiddleCenter,
@@ -570,11 +565,6 @@ namespace SpineRecovery.App
             legIndex = 0;
             if (slider != null) slider.SetValueWithoutNotify(0f);
             if (message != null) message.text = "";
-            if (startLabel != null)
-            {
-                string caption = startCaption != null ? startCaption() : null;
-                startLabel.text = string.IsNullOrEmpty(caption) ? "开始训练" : caption;
-            }
             if (contentRect != null) contentRect.anchoredPosition = Vector2.zero;
             RefreshRegions();
             RefreshLeg();

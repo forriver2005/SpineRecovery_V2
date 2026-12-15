@@ -113,6 +113,7 @@ namespace SpineRecovery.App
 #if UNITY_EDITOR
         // The editor fixture supplies only the Android activity boundary.
         internal static System.Action<string> EditorSupineLaunch;
+        internal static System.Func<bool> EditorSupineValid;
         internal static System.Action<int> EditorStandingLaunch;
         internal static System.Func<bool> EditorStandingValid;
 #endif
@@ -163,6 +164,9 @@ namespace SpineRecovery.App
 
         public static bool HasValidSupineCalibration()
         {
+#if UNITY_EDITOR
+            if (EditorSupineValid != null) return EditorSupineValid();
+#endif
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
             {

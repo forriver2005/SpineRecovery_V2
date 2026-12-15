@@ -9,25 +9,6 @@ namespace SpineRecovery.App
         private HistoryScreen historyScreen;
         private Slider intakePainSlider;
 
-        private GameObject CreateArTrainingPanel(Transform parent)
-        {
-            var root = QuestionnaireUi.CreateScreen(parent, "ArTrainingPanel", null, out var panel);
-            var content = QuestionnaireUi.ScrollArea(root, 56, 124, 660);
-            MobileUi.Text(content, "开始本次 AR 训练", 20, 24, 350, 36, 24, true, QuestionnaireUi.Accent);
-            MobileUi.Text(content, "连接投屏眼镜与追踪器，准备开始训练", 20, 76, 350, 42, 14, false, QuestionnaireUi.Muted);
-            var card = QuestionnaireUi.Card(content, 20, 138, 350, 226);
-            MobileUi.Text(card, "训练前的准备", 20, 20, 310, 28, 18, true);
-            MobileUi.Text(card, "1  连接投屏眼镜\n\n2  佩戴并校准 IMU 追踪器\n\n3  留出足够的活动空间", 20, 62, 310, 144, 15);
-            QuestionnaireUi.PillButton(content, "追踪器连接与校准", 20, 390, 350, 52, false, OpenTrackingCalibrationFromHome);
-            QuestionnaireUi.PillButton(content, "动作示范库", 20, 458, 350, 52, false, OpenActionLibrary);
-            CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20, 526, 350, 52, false, null));
-            var footer = QuestionnaireUi.Footer(root, 124);
-            QuestionnaireUi.PillButton(footer, "开始训练", 20, 12, 350, 52, true, () => StartTraining("SpineV2Minimal", "dead_bug"));
-            arTrainingMessage = MobileUi.Text(footer, "建议先完成追踪器校准，再开始训练。", 20, 72, 350, 44, 12, false, QuestionnaireUi.Muted);
-            MobileUi.Header(root, "AR 训练", () => bootstrap.Router.Navigate(AppRoute.Home));
-            return panel;
-        }
-
         private GameObject CreateHistoryPanel(Transform parent)
         {
             historyScreen = new HistoryScreen();

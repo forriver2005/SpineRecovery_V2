@@ -26,6 +26,10 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         if (!passed) throw new AssertionError("Unexpected calibration timing");
     }
 
+    public void countdown(int seconds, int total) {
+        check(total == RETURN_SECONDS);
+        hints.add(Integer.toString(seconds));
+    }
     public long nowMs() { return now; }
 
     public void speak(String clip, Runnable done) {
@@ -34,7 +38,7 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         check(length > 100);
         if (done != null) {
             later(length, done);
-        } else if (clip.equals("calibration_end")) {
+        } else if (clip.equals("calibration_end") || clip.equals("supine_end")) {
             check(length < RETURN_MS);
         } else {
             check(length < 1000);
@@ -64,7 +68,7 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
     private void drain() { while (pending != null) tick(); }
 
     private void run(String mode, int steps) {
-        String verify = CalibrationTiming.END_VOICE;
+        String verify = mode.equals("supine") ? "supine_end" : CalibrationTiming.END_VOICE;
         for (int i = 0; i < steps; i++) {
             int start = now;
             speech.clear();
@@ -90,11 +94,11 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
                 timing.captured(true, () -> timing.preview(verify, true));
                 for (int seconds = RETURN_SECONDS; seconds > 0; seconds--) {
                     check(returns == 0 && now - captured == (RETURN_SECONDS - seconds) * 1000);
-                    check(hints.get(RETURN_SECONDS - seconds).equals(seconds + " 秒后自动返回首页"));
+                    check(hints.get(RETURN_SECONDS - seconds).equals(Integer.toString(seconds)));
                     tick();
                 }
                 check(returns == 1 && now - captured == RETURN_MS && pending == null);
-                check(speech.equals(List.of("calibration_end")) && hints.size() == RETURN_SECONDS);
+                check(speech.equals(List.of(verify)) && hints.size() == RETURN_SECONDS);
             }
             System.out.println(name + " sampled at " + captured + " ms");
         }
@@ -107,7 +111,7 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         now += 2350;
         timing.resumeReturn();
         drain();
-        check(now - start == RETURN_MS && returns == 2 && speech.equals(List.of("calibration_end")));
+        check(now - start == RETURN_MS && returns == 2 && speech.equals(List.of(verify)));
         timing.preview(verify, true);
         pending = null;
         now += RETURN_MS + 1000;

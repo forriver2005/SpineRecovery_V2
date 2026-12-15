@@ -27,25 +27,16 @@ namespace SpineRecovery.App
         {
             public string Name;
             public bool Activated;
-            public bool Calibrated;
             public MonthlyEntryStatus MonthlyStatus;
         }
 
         internal sealed class Actions
         {
             public UnityAction EnterTraining;
-            public UnityAction OpenTracker;
             public UnityAction OpenActivation;
             public UnityAction OpenHistory;
             public UnityAction OpenMonthly;
             public UnityAction Logout;
-        }
-
-        private enum BadgeKind
-        {
-            Pending,
-            Done,
-            Info,
         }
 
         private sealed class Badge
@@ -53,24 +44,11 @@ namespace SpineRecovery.App
             public Image Fill;
             public Text Caption;
 
-            public void Set(string caption, BadgeKind kind)
+            public void Set(string caption)
             {
                 Caption.text = caption;
-                switch (kind)
-                {
-                    case BadgeKind.Done:
-                        Fill.color = DoneFill;
-                        Caption.color = DoneText;
-                        break;
-                    case BadgeKind.Info:
-                        Fill.color = TileFill;
-                        Caption.color = InfoText;
-                        break;
-                    default:
-                        Fill.color = QuestionnaireUi.BadgeFill;
-                        Caption.color = QuestionnaireUi.BadgeText;
-                        break;
-                }
+                Fill.color = TileFill;
+                Caption.color = InfoText;
             }
 
             public void Hide()
@@ -99,8 +77,6 @@ namespace SpineRecovery.App
         private static readonly Color TileFill = new Color(0.90f, 0.94f, 0.99f);
         private static readonly Color RowPressed = new Color(0.90f, 0.94f, 1f, 0.9f);
         private static readonly Color ChevronGrey = new Color(0.55f, 0.58f, 0.65f);
-        private static readonly Color DoneFill = new Color(0.886f, 0.969f, 0.914f);
-        private static readonly Color DoneText = new Color(0.09f, 0.44f, 0.24f);
         private static readonly Color InfoText = new Color(0.17f, 0.36f, 0.70f);
         private static readonly Color DisabledInk = new Color(0.60f, 0.64f, 0.70f);
         private static readonly Color DisabledTile = new Color(0.90f, 0.92f, 0.95f);
@@ -108,7 +84,6 @@ namespace SpineRecovery.App
         private Func<State> getState;
         private Text avatarLetter;
         private Text greeting;
-        private Badge trackerBadge;
         private Badge monthlyBadge;
         private RowRefs monthlyRow;
         private string shownName = "";
@@ -131,18 +106,14 @@ namespace SpineRecovery.App
 
             BuildTrainingButton(root, actions.EnterTraining);
 
-            RectTransform card = QuestionnaireUi.Card(root, 20f, 267f, CardWidth, 204f);
-            BuildRow(card, 0, "追踪器连接与校准", "训练前先连接并校准传感器", DrawTracker, actions.OpenTracker, 56f, out trackerBadge);
-            BuildRow(card, 1, "训练历史", "查看每次训练的记录", DrawClock, actions.OpenHistory, 0f, out _);
-            monthlyRow = BuildRow(card, 2, "月度问卷", "", DrawClipboard, actions.OpenMonthly, 68f, out monthlyBadge);
-            for (int i = 0; i < 2; i++)
-            {
-                QuestionnaireUi.Box(card, "Divider", QuestionnaireUi.Divider, 0.5f, 0f,
-                    RowsTop + RowHeight * (i + 1) - 0.5f, CardWidth, 1f);
-            }
+            RectTransform card = QuestionnaireUi.Card(root, 20f, 267f, CardWidth, 140f);
+            BuildRow(card, 0, "训练历史", "查看每次训练的记录", DrawClock, actions.OpenHistory, 0f, out _);
+            monthlyRow = BuildRow(card, 1, "月度问卷", "", DrawClipboard, actions.OpenMonthly, 68f, out monthlyBadge);
+            QuestionnaireUi.Box(card, "Divider", QuestionnaireUi.Divider, 0.5f, 0f,
+                RowsTop + RowHeight - 0.5f, CardWidth, 1f);
 
             Message = QuestionnaireUi.Label(root, "", 13, QuestionnaireUi.Muted, TextAnchor.UpperLeft,
-                FontStyle.Normal, 20f, 487f, 350f, 60f);
+                FontStyle.Normal, 20f, 423f, 350f, 60f);
 
             RectTransform footer = QuestionnaireUi.Footer(root, 68f);
             footer.anchoredPosition = new Vector2(0, -root.anchoredPosition.y);
@@ -152,7 +123,7 @@ namespace SpineRecovery.App
                 FontStyle.Normal, 0f, 0f, 160f, 44f);
 
             QuestionnaireUi.Header(root, "训练首页", null);
-            HospitalLogo.Place(root, 334, 10, 36);
+            HospitalLogo.PlaceHeader(root);
             return panel;
         }
 
@@ -171,7 +142,6 @@ namespace SpineRecovery.App
 
             avatarLetter.text = name.Length > 0 ? name.Substring(0, 1).ToUpperInvariant() : "?";
             greeting.text = "你好，" + name;
-            trackerBadge.Set(state.Calibrated ? "已校准" : "未校准", state.Calibrated ? BadgeKind.Done : BadgeKind.Pending);
             ApplyMonthlyStatus(state.MonthlyStatus);
         }
 
@@ -186,7 +156,7 @@ namespace SpineRecovery.App
                     break;
                 case MonthlyEntryStatus.New:
                     SetMonthlyEnabled(true);
-                    monthlyBadge.Set("待填写", BadgeKind.Info);
+                    monthlyBadge.Set("待填写");
                     break;
                 default:
                     SetMonthlyEnabled(true);
@@ -215,7 +185,7 @@ namespace SpineRecovery.App
             Image tile = QuestionnaireUi.Box(button.transform, "IconTile", new Color(1f, 1f, 1f, 0.2f), 16f,
                 20f, 22f, 56f, 56f);
             DrawGoggles(GlyphBox(tile.transform, 10f, 16f, 36f, 24f));
-            QuestionnaireUi.Label(button.transform, "进入 AR 训练", 22, Color.white, TextAnchor.MiddleLeft,
+            QuestionnaireUi.Label(button.transform, "开始训练", 22, Color.white, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 89f, 36f, 200f, 28f);
             Chevron(button.transform, 319f, 50f, Color.white, 2.4f, 1.15f);
         }

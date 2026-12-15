@@ -2,6 +2,8 @@ package com.metaspine.mobile;
 
 import android.app.Activity;
 import android.content.Intent;
+import com.metaspine.mobile.CalibrationPage.Step;
+import com.metaspine.unity.trackerbindings.R.drawable;
 import dev.slimevr.VRServer;
 import dev.slimevr.android.SlimeVrRuntimeManager;
 import dev.slimevr.tracking.trackers.SupineCalibration;
@@ -9,10 +11,6 @@ import dev.slimevr.tracking.trackers.SupineCalibrationSession;
 import java.util.UUID;
 
 public final class SupineCalibrationActivity extends GuidedCalibrationActivity {
-    private static final String A = "仰卧，面朝天花板。双腿伸直平行，双臂放松沿身体两侧伸直。双掌相对，掌心朝向身体，拇指朝向天花板。保持前臂和手腕伸直。";
-    private static final String B = "继续仰卧腰部不动，头和背靠在垫子上。双臂伸直指向天花板，双掌相对。屈膝，双脚平行踩在垫子上。保持不动，采集四肢姿势。";
-    private static final String C = "慢慢完全坐起，上身保持直立。双手自然放在腿上，双脚放松即可。";
-    private static final String VERIFY = "校准结束，10秒后返回首页";
     private static String owner = "", outcome = "";
     private volatile String coreId = "";
 
@@ -38,14 +36,23 @@ public final class SupineCalibrationActivity extends GuidedCalibrationActivity {
         return SlimeVrRuntimeManager.INSTANCE.isServerReady() && SupineCalibration.isValid();
     }
 
-    @Override String modeTitle() { return "卧姿校准"; }
+    @Override String automaticAction() { return "开始训练"; }
+    @Override String mode() { return "卧姿"; }
+    @Override String completionVoice() { return "supine_end"; }
 
     @Override Step[] instructions() {
         return new Step[] {
-            new Step("第一步　自然仰卧", A, "A", "supine_a"),
-            new Step("第二步　仰卧屈膝举臂", B, "B", "supine_b"),
-            new Step("第三步　坐直校准腰部", C, "C", "supine_c"),
-            new Step("检查动作", VERIFY, "A", CalibrationTiming.END_VOICE)
+            new Step("自然仰卧", "supine_a", drawable.cal_supine_a,
+                new String[]{"掌心朝向身体", "双臂伸直", "拇指朝天花板"},
+                "仰卧，面朝天花板。双腿伸直平行，双臂放松沿",
+                "身体两侧伸直。掌心朝向身体，拇指朝向天花", "板，前臂和手腕保持伸直。"),
+            new Step("仰卧屈膝举臂", "supine_b", drawable.cal_supine_b,
+                new String[]{"背部贴垫", "双掌相对", "双脚平行踩垫"},
+                "继续仰卧，腰部不动，头和背靠在垫子上。双臂",
+                "伸直指向天花板，双掌相对。屈膝，双脚平行踩", "在垫子上，保持不动。"),
+            new Step("坐直校准腰部", "supine_c", drawable.cal_supine_c,
+                new String[]{"上身直立", "双手放腿上", "只校准腰部"},
+                "慢慢完全坐起，上身保持直立。双手自然放在腿", "上，双脚放松即可。")
         };
     }
 

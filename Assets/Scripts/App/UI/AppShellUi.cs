@@ -26,11 +26,9 @@ namespace SpineRecovery.App
         private Rect lastSafeArea;
         private Text loginMessage;
         private Text homeMessage;
-        private Text trackingMessage;
         private Text adminImuBindingMessage;
         private Text historyMessage;
         private Text activationMessage;
-        private Text arTrainingMessage;
         private Text trainingMenuMessage;
         private EventSystem appEventSystem;
         private sealed class CalibrationAttempt
@@ -40,18 +38,25 @@ namespace SpineRecovery.App
             public int Item;
         }
         private CalibrationAttempt calibrationAttempt;
-        private bool standingCalibrationOpen;
         public bool IsActionCalibrationPending => calibrationAttempt?.SessionId != null;
         public string ActionCalibrationMessage { get; private set; }
-        private float nextTrackerStatusRefresh, nextCalibrationImuRefresh;
+        private float nextDeviceRefresh;
+        private Button startTrainingButton;
+        private CanvasGroup deviceOptions;
+        private string preparedEventId;
+        private bool requestingPlan;
+        private bool calibratedForStart;
+#if UNITY_EDITOR
+        internal System.Func<EmbeddedSlimeVrBridge.RuntimeState> EditorDeviceState;
+        internal System.Func<bool> EditorDisplayOnline;
+        internal System.Action<System.Action<NativeReply>> EditorPlanRequest;
+#endif
         private readonly Text[] imuNames = new Text[5], imuStates = new Text[5], imuBatteries = new Text[5];
         private readonly Image[] imuDots = new Image[5];
         private Text imuSummary;
         private Button adminImuCommitButton;
         private RectTransform adminImuBindingContent;
-        private Text trackingStatusTitle;
         private Text trainingDisplayStatus;
-        private Text trainingTrackerStatus;
         private InputField accountInput;
         private InputField passwordInput;
         private InputField registerAccountInput;
@@ -60,7 +65,6 @@ namespace SpineRecovery.App
         private InputField activationCodeInput;
         private InputField[] profileInputs;
         private AppRoute profileContinueRoute = AppRoute.Home;
-        private AppRoute trackingReturnRoute = AppRoute.Home;
         private Text flowMessage;
         private Text painScoreLabel;
         private Text surveySelectionLabel;
@@ -96,11 +100,6 @@ namespace SpineRecovery.App
         private NoticeScreen preTrainingBlockedScreen;
         private PostActionScreen postActionScreen;
         private NoticeScreen postTrainingStopScreen;
-        // Set when a training button sent the user to the pre-training check,
-        // so passing the check can carry on into that training session.
-        private string pendingTrainingScene = "";
-        private string pendingTrainingActionId = "";
-        private string[] lastPreTrainingParts = System.Array.Empty<string>();
         private int postActionNumber = 1;
         private int postActionCount = 1;
         private HomeScreen homeScreen;
@@ -132,9 +131,7 @@ namespace SpineRecovery.App
             GameObject registerPanel = CreateRegisterPanel(safeContent);
             GameObject activationPanel = CreateActivationPanel(safeContent);
             GameObject homePanel = CreateHomePanel(safeContent);
-            GameObject arTrainingPanel = CreateArTrainingPanel(safeContent);
             GameObject trainingMenuPanel = CreateTrainingMenuPanel(safeContent);
-            GameObject trackingPanel = CreateTrackingCalibrationPanel(safeContent);
             GameObject profilePanel = CreateProfilePanel(safeContent);
             GameObject surveyPanel = CreateFormPanel(safeContent, "基础问卷", "选择最符合当前情况的一项；如出现危险症状请暂停并联系专业人员。", CreateSurveyForm);
             GameObject painPanel = CreateFormPanel(safeContent, "疼痛记录", "选择疼痛部位并记录 1–10 分；没有疼痛可选择“无疼痛”。", CreatePainForm);
@@ -142,8 +139,7 @@ namespace SpineRecovery.App
             GameObject reviewPanel = CreateFormPanel(safeContent, "需要专业评估", "根据当前记录，系统暂停自助训练。请联系医疗专业人员；该结果不是诊断。", CreateReviewForm);
             preTrainingScreen = new PreTrainingScreen();
             GameObject preTrainingPanel = preTrainingScreen.Build(safeContent, HandlePreTrainingBack,
-                HandlePreTrainingSubmitted,
-                () => string.IsNullOrEmpty(pendingTrainingScene) ? "确认并返回首页" : "开始训练");
+                HandlePreTrainingSubmitted);
             GameObject preTrainingBlockedPanel = CreatePreTrainingBlockedPanel(safeContent);
             GameObject adminPanel = CreateAdminPanel(safeContent);
             GameObject adminImuBindingPanel = CreateAdminImuBindingPanel(safeContent);
@@ -159,9 +155,7 @@ namespace SpineRecovery.App
             bootstrap.Router.RegisterPanel(AppRoute.Register, registerPanel);
             bootstrap.Router.RegisterPanel(AppRoute.Activation, activationPanel);
             bootstrap.Router.RegisterPanel(AppRoute.Home, homePanel);
-            bootstrap.Router.RegisterPanel(AppRoute.Training, arTrainingPanel);
             bootstrap.Router.RegisterPanel(AppRoute.TrainingPreparation, trainingMenuPanel);
-            bootstrap.Router.RegisterPanel(AppRoute.TrackingCalibration, trackingPanel);
             bootstrap.Router.RegisterPanel(AppRoute.BasicProfile, profilePanel);
             bootstrap.Router.RegisterPanel(AppRoute.BasicSurvey, surveyPanel);
             bootstrap.Router.RegisterPanel(AppRoute.PainSelect, painPanel);
@@ -250,15 +244,9 @@ namespace SpineRecovery.App
                 if (!string.IsNullOrEmpty(result))
                     FinishCalibrationAttempt(calibrationAttempt.Id, result == "confirmed" && EmbeddedSlimeVrBridge.HasValidSupineCalibration());
             }
-            if (imuSummary != null && imuSummary.gameObject.activeInHierarchy &&
-                Time.unscaledTime >= nextCalibrationImuRefresh)
-                RefreshCalibrationImus();
-            if (trainingTrackerStatus != null && trainingTrackerStatus.gameObject.activeInHierarchy &&
-                Time.unscaledTime >= nextTrackerStatusRefresh)
-            {
-                nextTrackerStatusRefresh = Time.unscaledTime + 2f;
-                RefreshTrainingPreparationStatus();
-            }
+            if (startTrainingButton != null && startTrainingButton.gameObject.activeInHierarchy &&
+                Time.unscaledTime >= nextDeviceRefresh)
+                RefreshDevices();
         }
 
         private void ApplySafeArea()
@@ -281,7 +269,7 @@ namespace SpineRecovery.App
         private void HandleSessionChanged(UserSession session)
         {
             calibrationAttempt = null;
-            standingCalibrationOpen = false;
+            ResetTrainingPreparation();
             sessionIdentityGeneration++;
             if (session == null)
             {
@@ -310,8 +298,7 @@ namespace SpineRecovery.App
             homeScreen = new HomeScreen();
             GameObject panel = homeScreen.Build(parent, BuildHomeState, new HomeScreen.Actions
             {
-                EnterTraining = () => bootstrap.Router.Navigate(AppRoute.TrainingPreparation),
-                OpenTracker = OpenTrackingCalibrationFromHome,
+                EnterTraining = BeginTrainingCheck,
                 OpenActivation = () => bootstrap.Router.Navigate(AppRoute.Activation),
                 OpenHistory = ShowHistory,
                 OpenMonthly = ShowMonthlyQuestionnaire,
@@ -334,7 +321,6 @@ namespace SpineRecovery.App
             {
                 Name = session.accountId,
                 Activated = session.profile != null && session.profile.activationBound,
-                Calibrated = EmbeddedSlimeVrBridge.HasValidCalibration(),
                 MonthlyStatus = monthlyStatus,
             };
         }
@@ -342,106 +328,107 @@ namespace SpineRecovery.App
 
         private GameObject CreateTrainingMenuPanel(Transform parent)
         {
-            RectTransform root = QuestionnaireUi.CreateScreen(parent, "TrainingMenuPanel", null, out GameObject panel);
-            QuestionnaireUi.Header(root, "训练准备", () => bootstrap.Router.Navigate(AppRoute.Home));
-            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, 96f, 690f);
-            QuestionnaireUi.Label(content, "开始本次训练", 29, QuestionnaireUi.Accent, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 20f, 36f, 350f, 48f);
-            QuestionnaireUi.Label(content, "连接投屏眼镜和 IMU 追踪器后，进入训练流程", 15, QuestionnaireUi.Muted,
-                TextAnchor.MiddleLeft, FontStyle.Normal, 20f, 91f, 350f, 42f);
+            RectTransform root = QuestionnaireUi.CreateScreen(parent, "TrainingMenuPanel", ShowDevices, out GameObject panel);
+            QuestionnaireUi.Header(root, "设备连接", HandlePreTrainingBack);
+            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, 112f, 620f);
+            deviceOptions = content.gameObject.AddComponent<CanvasGroup>();
+            RectTransform display = QuestionnaireUi.Card(content, 20f, 16f, 350f, 78f);
+            Image tile = QuestionnaireUi.Box(display, "DisplayIcon", QuestionnaireUi.SecondaryButton, 14f, 12f, 13f, 52f, 52f);
+            HomeScreen.PreparationIcon(tile.transform, false);
+            QuestionnaireUi.Label(display, "投屏眼镜", 18, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
+                FontStyle.Bold, 78f, 11f, 150f, 30f);
+            trainingDisplayStatus = QuestionnaireUi.Label(display, "等待连接", 15, QuestionnaireUi.Muted,
+                TextAnchor.MiddleLeft, FontStyle.Bold, 78f, 41f, 150f, 26f);
+            Button cast = QuestionnaireUi.MakeButton(display, "CastSettings", QuestionnaireUi.SecondaryButton,
+                20f, 232f, 19f, 100f, 40f, OpenDisplayConnection);
+            QuestionnaireUi.Label(cast.transform, "投屏设置", 15, QuestionnaireUi.Accent, TextAnchor.MiddleCenter,
+                FontStyle.Bold, 0f, 0f, 100f, 40f);
 
-            RectTransform deviceCard = QuestionnaireUi.Card(content, 20f, 153f, 350f, 178f);
-            trainingDisplayStatus = AddPreparationRow(deviceCard, "投屏眼镜", "未连接", "连接", 12f, 18f,
-                OpenDisplayConnection);
-            QuestionnaireUi.Box(deviceCard, "Divider", QuestionnaireUi.Divider, 0.5f, 20f, 88f, 310f, 1f);
-            trainingTrackerStatus = AddPreparationRow(deviceCard, "IMU 追踪器", "未校准", "去校准", 12f, 96f,
-                OpenTrackingCalibrationFromPreparation);
+            RectTransform sensors = QuestionnaireUi.Card(content, 20f, 110f, 350f, 310f);
+            QuestionnaireUi.Label(sensors, "IMU 连接状态", 18, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
+                FontStyle.Bold, 18f, 12f, 180f, 32f);
+            imuSummary = QuestionnaireUi.Label(sensors, "0 / 5 在线", 15, QuestionnaireUi.Accent,
+                TextAnchor.MiddleRight, FontStyle.Bold, 198f, 12f, 134f, 32f);
+            for (int i = 0; i < EmbeddedSlimeVrBridge.ImuRoles.Length; i++)
+            {
+                float y = 52f + i * 49f;
+                QuestionnaireUi.Box(sensors, "Divider", QuestionnaireUi.Divider, 0f, 18f, y, 314f, 1f);
+                imuDots[i] = QuestionnaireUi.Box(sensors, "Signal", QuestionnaireUi.Muted, 5f, 19f, y + 20f, 10f, 10f);
+                imuNames[i] = QuestionnaireUi.Label(sensors, EmbeddedSlimeVrBridge.ImuNames[i], 16, QuestionnaireUi.Muted,
+                    TextAnchor.MiddleLeft, FontStyle.Bold, 42f, y, 98f, 49f);
+                imuBatteries[i] = QuestionnaireUi.Label(sensors, "", 14, QuestionnaireUi.Muted,
+                    TextAnchor.MiddleRight, FontStyle.Normal, 139f, y, 108f, 49f);
+                imuStates[i] = QuestionnaireUi.Label(sensors, "不在线", 15, QuestionnaireUi.Muted,
+                    TextAnchor.MiddleRight, FontStyle.Bold, 249f, y, 83f, 49f);
+            }
 
-            RectTransform info = QuestionnaireUi.Card(content, 20f, 350f, 350f, 86f);
-            QuestionnaireUi.Label(info, "i", 18, QuestionnaireUi.Accent, TextAnchor.MiddleCenter,
-                FontStyle.Bold, 12f, 0f, 30f, 86f);
-            QuestionnaireUi.Label(info, "建议先完成追踪器校准再开始训练，动作识别会更准确", 14,
-                QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 50f, 0f, 282f, 86f);
+            QuestionnaireUi.Label(content, "请戴好眼镜和五个传感器，等待全部在线。\n点击“开始训练”后，跟随语音完成躺姿校准。", 14,
+                QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 430f, 342f, 56f);
+            QuestionnaireUi.PillButton(content, "动作示范库", 20f, 500f, 350f, 46f, false, OpenActionLibrary);
+            CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20f, 558f, 350f, 46f, false, null));
 
-            Button library = QuestionnaireUi.MakeButton(content, "ActionLibrary", Color.white, 18f,
-                20f, 458f, 350f, 88f, OpenActionLibrary);
-            QuestionnaireUi.Label(library.transform, "动作示范库", 19, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 76f, 15f, 240f, 30f);
-            QuestionnaireUi.Label(library.transform, "开始前可以先看一遍动作要领", 14, QuestionnaireUi.Muted,
-                TextAnchor.MiddleLeft, FontStyle.Normal, 76f, 48f, 240f, 24f);
-            QuestionnaireUi.Label(library.transform, ">", 26, QuestionnaireUi.Muted, TextAnchor.MiddleCenter,
-                FontStyle.Normal, 312f, 0f, 26f, 88f);
-            CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20f, 566f, 350f, 52f, false, null));
-
-            RectTransform footer = QuestionnaireUi.Footer(root, 96f);
-            trainingMenuMessage = QuestionnaireUi.Label(footer, "", 12, QuestionnaireUi.DangerText,
-                TextAnchor.MiddleCenter, FontStyle.Normal, 20f, 2f, 350f, 18f);
-            QuestionnaireUi.PillButton(footer, "开始训练", 20f, 28f, 350f, 52f, true,
-                () => StartTraining("SpineV2Minimal", "dead_bug"));
-            RefreshTrainingPreparationStatus();
+            RectTransform footer = QuestionnaireUi.Footer(root, 112f);
+            trainingMenuMessage = QuestionnaireUi.Label(footer, "", 13, QuestionnaireUi.DangerText,
+                TextAnchor.MiddleCenter, FontStyle.Normal, 20f, 2f, 350f, 40f);
+            startTrainingButton = QuestionnaireUi.PillButton(footer, "开始训练", 20f, 44f, 350f, 52f, true, StartPreparedTraining);
+            SetStartEnabled(false);
             return panel;
         }
 
-        private static Text AddPreparationRow(Transform parent, string title, string initialStatus,
-            string actionCaption, float x, float y, UnityEngine.Events.UnityAction action)
+        private void ShowDevices()
         {
-            QuestionnaireUi.Box(parent, title + "Icon", QuestionnaireUi.SecondaryButton, 14f, x, y, 52f, 52f);
-            QuestionnaireUi.Label(parent, title, 18, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
-                FontStyle.Bold, x + 66f, y + 1f, 158f, 27f);
-            Text status = QuestionnaireUi.Label(parent, initialStatus, 14, QuestionnaireUi.BadgeText,
-                TextAnchor.MiddleLeft, FontStyle.Bold, x + 66f, y + 27f, 158f, 22f);
-            Button button = QuestionnaireUi.MakeButton(parent, title + "Action", QuestionnaireUi.SecondaryButton,
-                18f, 257f, y + 6f, 72f, 40f, action);
-            QuestionnaireUi.Label(button.transform, actionCaption, 15, QuestionnaireUi.Accent,
-                TextAnchor.MiddleCenter, FontStyle.Bold, 0f, 0f, 72f, 40f);
-            return status;
+            EmbeddedSlimeVrBridge.StartTrackerMonitoring();
+            RefreshDevices();
         }
 
-        private void RefreshTrainingPreparationStatus()
+        private bool RefreshDevices()
         {
-            if (trainingTrackerStatus == null) return;
-            bool confirmed = EmbeddedSlimeVrBridge.HasValidCalibration();
-            if (EmbeddedSlimeVrBridge.TryReadState(out var state, true) && state.trackers != null)
+            nextDeviceRefresh = Time.unscaledTime + 0.5f;
+            bool displayOnline = false;
+#if UNITY_EDITOR
+            var snapshot = EditorDeviceState?.Invoke();
+            displayOnline = EditorDisplayOnline?.Invoke() == true;
+#else
+            EmbeddedSlimeVrBridge.TryReadState(out var snapshot, true);
+            if (NativeMobileService.Available)
             {
-                int connected = state.trackers.Count(item => item.connected);
-                trainingTrackerStatus.text = connected > 0
-                    ? (confirmed ? connected + " 个已连接 · 已校准" : connected + " 个已连接")
-                    : (confirmed ? "已校准 · 等待连接" : "未校准");
+                try { displayOnline = NativeMobileService.Call<bool>("hasTrainingDisplay"); }
+                catch (System.Exception error) { Debug.LogWarning("读取投屏状态失败 " + error.Message); }
             }
-            else trainingTrackerStatus.text = confirmed ? "已校准" : "未校准";
+#endif
+            return RenderDevices(snapshot?.serverReady == true ? snapshot.trackers : null, displayOnline);
         }
 
-        private void OpenTrackingCalibrationFromHome()
+        private bool RenderDevices(SlimeVrHapticTrackerSnapshot[] trackers, bool displayOnline)
         {
-            trackingReturnRoute = AppRoute.Home;
-            bootstrap.Router.Navigate(AppRoute.TrackingCalibration);
-            ShowTrackingStatus();
-        }
-
-        private void OpenTrackingCalibrationFromPreparation()
-        {
-            trackingReturnRoute = AppRoute.TrainingPreparation;
-            bootstrap.Router.Navigate(AppRoute.TrackingCalibration);
-            ShowTrackingStatus();
-        }
-
-        private void ReturnFromTrackingCalibration()
-        {
-            AppRoute destination = trackingReturnRoute == AppRoute.TrainingPreparation
-                ? AppRoute.TrainingPreparation : AppRoute.Home;
-            bootstrap.Router.Navigate(destination);
-        }
-
-        private void FinishTrackingCalibration(bool confirmed)
-        {
-            if (bootstrap.State.Route != AppRoute.TrackingCalibration) return;
-            if (!confirmed)
+            int connected = 0;
+            Color green = new Color(.055f, .47f, .34f);
+            for (int i = 0; i < EmbeddedSlimeVrBridge.ImuRoles.Length; i++)
             {
-                ShowTrackingStatus();
-                return;
+                var live = EmbeddedSlimeVrBridge.ConnectedImu(trackers, i);
+                bool online = live != null;
+                if (online) connected++;
+                imuNames[i].color = online ? QuestionnaireUi.Ink : QuestionnaireUi.Muted;
+                imuStates[i].color = imuDots[i].color = online ? green : QuestionnaireUi.Muted;
+                imuStates[i].text = online ? "在线" : "不在线";
+                imuBatteries[i].text = online && live.batteryPercent >= 0 && live.batteryPercent <= 100
+                    ? "电量 " + live.batteryPercent + "%" : "";
             }
-            RecordTrackingCalibration();
-            bootstrap.Router.Navigate(AppRoute.Home);
+            imuSummary.text = connected + " / 5 在线";
+            trainingDisplayStatus.text = displayOnline ? "在线" : "不在线";
+            trainingDisplayStatus.color = displayOnline ? green : QuestionnaireUi.Muted;
+            bool ready = connected == EmbeddedSlimeVrBridge.ImuRoles.Length && displayOnline;
+            if (!ready) calibratedForStart = false;
+            bool busy = requestingPlan || calibrationAttempt != null;
+            deviceOptions.interactable = !busy;
+            SetStartEnabled(ready && !busy);
+            return ready;
+        }
+
+        private void SetStartEnabled(bool enabled)
+        {
+            startTrainingButton.interactable = enabled;
+            startTrainingButton.image.color = enabled ? QuestionnaireUi.Accent : new Color(.65f, .67f, .71f);
         }
 
         private void OpenDisplayConnection()
@@ -454,7 +441,6 @@ namespace SpineRecovery.App
                 using (var intent = new AndroidJavaObject("android.content.Intent", "android.settings.CAST_SETTINGS"))
                 {
                     activity.Call("startActivity", intent);
-                    if (trainingDisplayStatus != null) trainingDisplayStatus.text = "请在系统中选择设备";
                 }
             }
             catch (System.Exception exception)
@@ -462,7 +448,7 @@ namespace SpineRecovery.App
                 if (trainingMenuMessage != null) trainingMenuMessage.text = "无法打开投屏设置：" + exception.Message;
             }
 #else
-            if (trainingDisplayStatus != null) trainingDisplayStatus.text = "请在 Android 设备上连接";
+            trainingMenuMessage.text = "请在 Android 设备上连接";
 #endif
         }
 
@@ -475,14 +461,8 @@ namespace SpineRecovery.App
         private void OnApplicationFocus(bool focused)
         {
             if (!focused) return;
-            if (standingCalibrationOpen)
-            {
-                standingCalibrationOpen = false;
-                FinishTrackingCalibration(EmbeddedSlimeVrBridge.ConsumeStandingConfirmation() &&
-                    EmbeddedSlimeVrBridge.HasValidStandingCalibration());
-            }
             if (adminImuBindingContent != null && adminImuBindingContent.gameObject.activeInHierarchy) RefreshAdminImuBindingPage();
-            RefreshTrainingPreparationStatus();
+            if (startTrainingButton != null && startTrainingButton.gameObject.activeInHierarchy) RefreshDevices();
             if (!NativeMobileService.Available || bootstrap?.State?.Session == null || bootstrap.State.Session.IsAdministrator) return;
             var user = bootstrap.Users.Load(bootstrap.State.Session.accountId);
             JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(user), bootstrap.State.Session);
@@ -756,10 +736,21 @@ namespace SpineRecovery.App
             return string.IsNullOrEmpty(plan.actionId) ? "本次动作" : plan.actionId;
         }
 
+        private void ResetTrainingPreparation()
+        {
+            preparedEventId = null;
+            calibratedForStart = false;
+            requestingPlan = false;
+            if (trainingMenuMessage != null)
+            {
+                trainingMenuMessage.text = "";
+                trainingMenuMessage.color = QuestionnaireUi.DangerText;
+            }
+        }
+
         private void HandlePreTrainingBack()
         {
-            pendingTrainingScene = "";
-            pendingTrainingActionId = "";
+            ResetTrainingPreparation();
             bootstrap.Router.Navigate(bootstrap.State.Session != null ? AppRoute.Home : AppRoute.Login);
         }
 
@@ -786,12 +777,9 @@ namespace SpineRecovery.App
                 source = "DailyQuestionnaire",
                 painParts = painParts,
             });
-            lastPreTrainingParts = painParts;
 
             if (!user.preTrainingCheckPassed)
             {
-                pendingTrainingScene = "";
-                pendingTrainingActionId = "";
                 preTrainingBlockedScreen.Show(
                     "本次疼痛达到停训标准或症状明显加重，请先休息并联系专业人员。",
                     new[] { answers.Pain + " / 10", PartsText(painParts), "未开始" });
@@ -799,20 +787,8 @@ namespace SpineRecovery.App
                 return;
             }
 
-            // Arrived from a training button: carry on into the session the
-            // user asked for. Otherwise (e.g. the check right after login) go
-            // back to the home screen like before.
-            if (!string.IsNullOrEmpty(pendingTrainingScene))
-            {
-                string scene = pendingTrainingScene;
-                string actionId = pendingTrainingActionId;
-                pendingTrainingScene = "";
-                pendingTrainingActionId = "";
-                StartTraining(scene, actionId);
-                return;
-            }
-            homeMessage.text = "训练前检查已记录。训练场景仍需设备校准与服务端授权后才能安全接入。";
-            bootstrap.Router.Navigate(AppRoute.Home);
+            preparedEventId = user.preTrainingEventId;
+            bootstrap.Router.Navigate(AppRoute.TrainingPreparation);
         }
 
         public void ShowPostTrainingSurvey()
@@ -988,108 +964,14 @@ namespace SpineRecovery.App
 
 
 
-        private GameObject CreateTrackingCalibrationPanel(Transform parent)
-        {
-            RectTransform root = QuestionnaireUi.CreateScreen(parent, "TrackingCalibrationPanel", null, out GameObject panel);
-            QuestionnaireUi.Header(root, "追踪器校准", ReturnFromTrackingCalibration);
-            const float footerHeight = 92f;
-            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, footerHeight, 522f);
-            RectTransform state = QuestionnaireUi.Card(content, 20f, 18f, 350f, 88f);
-            trackingStatusTitle = QuestionnaireUi.Label(state, "当前追踪器未校准", 19, QuestionnaireUi.Ink,
-                TextAnchor.MiddleLeft, FontStyle.Bold, 18f, 12f, 314f, 30f);
-            trackingMessage = QuestionnaireUi.Label(state, "选择卧姿或站姿校准", 14, QuestionnaireUi.Muted,
-                TextAnchor.MiddleLeft, FontStyle.Normal, 18f, 45f, 314f, 30f);
-
-            RectTransform sensors = QuestionnaireUi.Card(content, 20f, 122f, 350f, 310f);
-            QuestionnaireUi.Label(sensors, "IMU 连接状态", 18, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 18f, 12f, 180f, 32f);
-            imuSummary = QuestionnaireUi.Label(sensors, "0 / 5 在线", 15, QuestionnaireUi.Accent,
-                TextAnchor.MiddleRight, FontStyle.Bold, 198f, 12f, 134f, 32f);
-            for (int i = 0; i < EmbeddedSlimeVrBridge.ImuRoles.Length; i++)
-            {
-                float y = 52f + i * 49f;
-                QuestionnaireUi.Box(sensors, "Divider", QuestionnaireUi.Divider, 0f, 18f, y, 314f, 1f);
-                imuDots[i] = QuestionnaireUi.Box(sensors, "Signal", QuestionnaireUi.Muted, 5f, 19f, y + 20f, 10f, 10f);
-                imuNames[i] = QuestionnaireUi.Label(sensors, EmbeddedSlimeVrBridge.ImuNames[i], 16, QuestionnaireUi.Muted,
-                    TextAnchor.MiddleLeft, FontStyle.Bold, 42f, y, 98f, 49f);
-                imuBatteries[i] = QuestionnaireUi.Label(sensors, "", 14, QuestionnaireUi.Muted,
-                    TextAnchor.MiddleRight, FontStyle.Normal, 139f, y, 108f, 49f);
-                imuStates[i] = QuestionnaireUi.Label(sensors, "不在线", 15, QuestionnaireUi.Muted,
-                    TextAnchor.MiddleRight, FontStyle.Bold, 249f, y, 83f, 49f);
-            }
-            QuestionnaireUi.Label(content, "请连接并佩戴好五个传感器。选择校准方式后，跟随语音摆好姿势，倒计时结束自动采集。", 14,
-                QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 440f, 342f, 66f);
-
-            RectTransform footer = QuestionnaireUi.Footer(root, footerHeight);
-            QuestionnaireUi.PillButton(footer, "卧姿校准", 20f, 12f, 169f, 52f, true,
-                OpenEmbeddedSlimeVrQuickCalibration);
-            QuestionnaireUi.PillButton(footer, "站姿校准", 201f, 12f, 169f, 52f, true,
-                OpenStandingCalibration);
-            return panel;
-        }
-
-        private void RefreshCalibrationImus()
-        {
-            nextCalibrationImuRefresh = Time.unscaledTime + 1f;
-            RenderCalibrationImus(EmbeddedSlimeVrBridge.TryReadState(out var snapshot, true) && snapshot.serverReady
-                ? snapshot.trackers : null);
-        }
-
-        private void RenderCalibrationImus(SlimeVrHapticTrackerSnapshot[] trackers)
-        {
-            int connected = 0;
-            Color green = new Color(.055f, .47f, .34f);
-            for (int i = 0; i < EmbeddedSlimeVrBridge.ImuRoles.Length; i++)
-            {
-                var live = EmbeddedSlimeVrBridge.ConnectedImu(trackers, i);
-                bool online = live != null;
-                if (online) connected++;
-                imuNames[i].color = online ? QuestionnaireUi.Ink : QuestionnaireUi.Muted;
-                imuStates[i].color = imuDots[i].color = online ? green : QuestionnaireUi.Muted;
-                imuStates[i].text = online ? "在线" : "不在线";
-                imuBatteries[i].text = online && live.batteryPercent >= 0 && live.batteryPercent <= 100
-                    ? "电量 " + live.batteryPercent + "%" : "";
-            }
-            imuSummary.text = connected + " / 5 在线";
-        }
-
-        private void OpenEmbeddedSlimeVrQuickCalibration()
-        {
-            StartSupineCalibration(new CalibrationAttempt());
-        }
-
-        private void ShowTrackingStatus()
-        {
-            EmbeddedSlimeVrBridge.StartTrackerMonitoring();
-            RefreshCalibrationImus();
-            bool valid = EmbeddedSlimeVrBridge.HasValidCalibration();
-            trackingStatusTitle.text = valid ? "当前追踪器已校准" : "当前追踪器未校准";
-            string last = bootstrap.State.Session?.trackingCalibratedAt;
-            trackingMessage.text = System.DateTimeOffset.TryParse(last, out var time)
-                ? "上次完成 " + time.ToLocalTime().ToString("MM-dd HH:mm") : "选择卧姿或站姿校准";
-        }
-
-        private void OpenStandingCalibration()
-        {
-            if (calibrationAttempt != null || standingCalibrationOpen) return;
-            int height = bootstrap.State.Session?.profile?.heightCm ?? 0;
-            standingCalibrationOpen = EmbeddedSlimeVrBridge.TryOpenStandingCalibration(height, out string error);
-            trackingStatusTitle.text = standingCalibrationOpen ? "站姿校准已打开" : "无法启动站姿校准";
-            trackingMessage.text = standingCalibrationOpen ? "请跟随语音完成站姿校准" : error;
-        }
-
         private void StartSupineCalibration(CalibrationAttempt attempt)
         {
-            if (calibrationAttempt != null || standingCalibrationOpen) return;
+            if (calibrationAttempt != null) return;
             int height = bootstrap.State.Session?.profile?.heightCm ?? 0;
             if (!EmbeddedSlimeVrBridge.TryOpenSupineCalibration(attempt.Id, height, out string error, attempt.SessionId == null))
             {
                 if (attempt.SessionId != null) ActionCalibrationMessage = error;
-                else
-                {
-                    trackingStatusTitle.text = "无法启动卧姿校准";
-                    trackingMessage.text = error;
-                }
+                else trainingMenuMessage.text = error;
                 return;
             }
             calibrationAttempt = attempt;
@@ -1115,7 +997,18 @@ namespace SpineRecovery.App
                 }
                 else ActionCalibrationMessage = "校准已取消，可重新校准或直接继续下一动作";
             }
-            else FinishTrackingCalibration(confirmed);
+            else if (IsPreparingTraining())
+            {
+                if (!confirmed)
+                {
+                    trainingMenuMessage.text = "校准未完成，请重新开始训练";
+                    RefreshDevices();
+                    return;
+                }
+                RecordTrackingCalibration();
+                calibratedForStart = true;
+                RequestTrainingPlan();
+            }
         }
 
         private void RecordTrackingCalibration()
@@ -1126,7 +1019,6 @@ namespace SpineRecovery.App
                 session.trackingCalibratedAt = System.DateTimeOffset.UtcNow.ToString("O");
                 bootstrap.Users.Save(session);
             }
-            RefreshTrainingPreparationStatus();
         }
 
         private void HandleLoginClicked()
@@ -1187,24 +1079,13 @@ namespace SpineRecovery.App
             }
             bootstrap.State.SetSession(session);
             RefreshHomeSummary();
-            if (session.IsReturningUser)
+            if (session.IsReturningUser && !NativeMobileService.Available && session.profile.ageYears <= 0)
             {
-                if (!NativeMobileService.Available && session.profile.ageYears <= 0)
-                {
-                    session.profile.gender = "男"; session.profile.ageYears = 35; session.profile.heightCm = 175; session.profile.weightKg = 70;
-                    if (session.latestPainLevel <= 0) session.latestPainLevel = 3;
-                    bootstrap.Users.Save(session);
-                }
-                session.preTrainingCheckPassed = false;
+                session.profile.gender = "男"; session.profile.ageYears = 35; session.profile.heightCm = 175; session.profile.weightKg = 70;
+                if (session.latestPainLevel <= 0) session.latestPainLevel = 3;
                 bootstrap.Users.Save(session);
-                pendingTrainingScene = "";
-                pendingTrainingActionId = "";
-                NavigateWithProfile(AppRoute.PreTraining);
             }
-            else
-            {
-                NavigateWithProfile(AppRoute.Home);
-            }
+            NavigateWithProfile(AppRoute.Home);
             if (bootstrap.State.Route != AppRoute.BasicProfile)
                 bootstrap.Training.RestoreForCurrentUser();
         }
@@ -1720,37 +1601,75 @@ namespace SpineRecovery.App
                 messageText.text = message;
         }
 
-        private void StartTraining(string sceneName, string actionId)
+        private void BeginTrainingCheck()
         {
             UserSession user = bootstrap.State.Session;
             if (user == null) { bootstrap.Router.Navigate(AppRoute.Login); return; }
             if (bootstrap.Training.HasPendingFeedback && bootstrap.Training.CurrentPlan.accountId == user.accountId)
             { ShowPostTrainingSurvey(); return; }
-            if (!user.preTrainingCheckPassed)
+            ResetTrainingPreparation();
+            bootstrap.Router.Navigate(AppRoute.PreTraining);
+        }
+
+        private bool IsPreparingTraining()
+        {
+            var user = bootstrap.State.Session;
+            return bootstrap.State.Route == AppRoute.TrainingPreparation && user?.preTrainingCheckPassed == true &&
+                !string.IsNullOrEmpty(preparedEventId) && user.preTrainingEventId == preparedEventId;
+        }
+
+        private void StartPreparedTraining()
+        {
+            if (requestingPlan || calibrationAttempt != null || !IsPreparingTraining() || !RefreshDevices()) return;
+            trainingMenuMessage.text = "";
+            if (calibratedForStart && EmbeddedSlimeVrBridge.HasValidSupineCalibration())
             {
-                pendingTrainingScene = sceneName;
-                pendingTrainingActionId = actionId;
-                bootstrap.Router.Navigate(AppRoute.PreTraining);
+                RequestTrainingPlan();
                 return;
             }
-            if (nativeBusy) return;
-            if (NativeMobileService.Available && user.profile.activationBound)
+            calibratedForStart = false;
+            StartSupineCalibration(new CalibrationAttempt());
+            RefreshDevices();
+        }
+
+        private void RequestTrainingPlan()
+        {
+            if (!RefreshDevices())
             {
-                nativeBusy = true;
-                arTrainingMessage.text = "正在获取本次医生处方…";
-                string account = user.accountId;
-                NativeMobileService.Instance.Request("plan", new NativeRequest { accountId = account }, reply =>
-                {
-                    nativeBusy = false;
-                    if (bootstrap.State.Session?.accountId != account) return;
-                    if (!reply.ok) { arTrainingMessage.text = reply.error; return; }
-                    LaunchPlan(JsonUtility.FromJson<TrainingPlan>(reply.dataJson));
-                });
+                trainingMenuMessage.text = "设备已断开，请重新连接后开始训练";
                 return;
             }
-            string coach = actionId == "bird_dog" ? "BirdDogPractice" : "DeadBugPractice";
+            var user = bootstrap.State.Session;
+            string eventId = preparedEventId;
+            void ReceivePlan(NativeReply reply)
+            {
+                // A late reply must never start a different visit or account.
+                if (!requestingPlan || eventId != preparedEventId || user != bootstrap.State.Session) return;
+                requestingPlan = false;
+                trainingMenuMessage.color = QuestionnaireUi.DangerText;
+                RefreshDevices();
+                if (!IsPreparingTraining()) return;
+                if (!reply.ok) { trainingMenuMessage.text = reply.error; return; }
+                LaunchPlan(JsonUtility.FromJson<TrainingPlan>(reply.dataJson));
+            }
+
+            requestingPlan = true;
+            trainingMenuMessage.color = QuestionnaireUi.Accent;
+            trainingMenuMessage.text = "正在获取本次医生处方…";
+            SetStartEnabled(false);
+            deviceOptions.interactable = false;
+#if UNITY_EDITOR
+            if (EditorPlanRequest != null) { EditorPlanRequest(ReceivePlan); return; }
+#endif
+            if (NativeMobileService.Available)
+            {
+                NativeMobileService.Instance.Request("plan", new NativeRequest { accountId = user.accountId }, ReceivePlan);
+                return;
+            }
+            requestingPlan = false;
+            const string actionId = "dead_bug", sceneName = "SpineV2Minimal";
             bool male = user.profile.gender == "男" || user.profile.gender == "male";
-            coach = SpineFlowTrainingSession.ResolveSceneForGender(coach, male);
+            string coach = SpineFlowTrainingSession.ResolveSceneForGender("DeadBugPractice", male);
             LaunchPlan(new TrainingPlan
             {
                 accountId = user.accountId,
@@ -1767,10 +1686,24 @@ namespace SpineRecovery.App
 
         private void LaunchPlan(TrainingPlan plan)
         {
+            if (!RefreshDevices() || !calibratedForStart || !EmbeddedSlimeVrBridge.HasValidSupineCalibration())
+            {
+                trainingMenuMessage.text = "连接或校准已失效，请重新开始训练";
+                return;
+            }
+            if (plan == null || plan.accountId != bootstrap.State.Session.accountId || plan.preTrainingEventId != preparedEventId)
+            {
+                trainingMenuMessage.text = "处方与本次训练不匹配，请重新获取";
+                return;
+            }
             HideAppShell();
-            if (bootstrap.Training.StartTraining(plan)) return;
+            if (bootstrap.Training.StartTraining(plan))
+            {
+                ResetTrainingPreparation();
+                return;
+            }
             ShowAppShell();
-            if (arTrainingMessage != null) arTrainingMessage.text = "无法启动训练，请检查处方和场景配置。";
+            trainingMenuMessage.text = "无法启动训练，请检查处方和场景配置。";
         }
 
         private static Canvas CreateCanvas(Transform persistentParent)

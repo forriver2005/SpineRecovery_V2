@@ -5,9 +5,12 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.Gravity
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.metaspine.mobile.unified.R
 import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
 import com.journeyapps.barcodescanner.BarcodeView
@@ -39,6 +42,32 @@ class WorkstationPairingActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
         else scan()
     }
+    private fun pairingDialog(title: String, binding: WorkstationBinding): AlertDialog.Builder {
+        val activity = this
+        val crest = brand.icon(activity, binding)
+        val unit = resources.displayMetrics.density
+        val size = (36 * unit).toInt()
+        val gap = (8 * unit).toInt()
+        val header = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = LinearLayout.LAYOUT_DIRECTION_LTR
+            setPadding(3 * gap, 2 * gap, 3 * gap, 0)
+            addView(ImageView(activity).apply {
+                setImageResource(R.drawable.beihang)
+                contentDescription = "北京航空航天大学"
+            }, size, size)
+            if (crest != null) addView(ImageView(activity).apply {
+                setImageDrawable(crest)
+                contentDescription = binding.hospitalName
+            }, LinearLayout.LayoutParams(size, size).apply { leftMargin = gap })
+            addView(TextView(activity).apply {
+                text = title
+                textSize = 19f
+                setPadding(2 * gap, 0, 0, 0)
+            })
+        }
+        return AlertDialog.Builder(activity).setCustomTitle(header)
+    }
     private fun scan() {
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             status.text = "需要相机权限才能扫码，请在系统应用权限中允许相机。"; return
@@ -49,9 +78,8 @@ class WorkstationPairingActivity : Activity() {
                 camera.pause()
                 try {
                     val code = PairingCode.parse(result.text)
-                    val icon = brand.icon(this@WorkstationPairingActivity, code.binding)
-                    AlertDialog.Builder(this@WorkstationPairingActivity).setIcon(icon)
-                        .setTitle(if (icon != null) "绑定医生端" else "绑定 ${code.binding.hospitalName}")
+                    val title = if (brand.matches(code.binding)) "绑定医生端" else "绑定 ${code.binding.hospitalName}"
+                    pairingDialog(title, code.binding)
                         .setMessage("本机将连接此医生工作站。更换工作站时，原工作站的账号与缓存会独立保留。")
                         .setNegativeButton("取消") { _, _ -> scan() }
                         .setPositiveButton("确认绑定") { _, _ -> bind(code) }.show()
@@ -67,10 +95,9 @@ class WorkstationPairingActivity : Activity() {
                 val access = withContext(Dispatchers.IO) { LocalServerDiscovery.redeem(applicationContext, code) }
                 UnifiedMobileBridge.acceptWorkstation(access)
                 val binding = access.binding
-                val icon = brand.icon(this@WorkstationPairingActivity, binding)
-                val hospital = if (icon == null) binding.hospitalName + "\n" else ""
+                val hospital = if (brand.matches(binding)) "" else binding.hospitalName + "\n"
                 status.text = "绑定成功"
-                AlertDialog.Builder(this@WorkstationPairingActivity).setIcon(icon).setTitle("绑定成功")
+                pairingDialog("绑定成功", binding)
                     .setMessage("${hospital}授权编号 ${access.phoneId.takeLast(8)}\n请返回训练端注册或登录。")
                     .setPositiveButton("返回训练端") { _, _ -> finish() }.show()
             } catch (cancelled: CancellationException) { throw cancelled }

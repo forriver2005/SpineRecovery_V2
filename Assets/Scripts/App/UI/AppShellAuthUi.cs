@@ -70,13 +70,14 @@ namespace SpineRecovery.App
         private static RectTransform CreateAuthPage(Transform parent, string name, out GameObject panel, out RectTransform card)
         {
             var root = QuestionnaireUi.CreateScreen(parent, name, null, out panel);
-            var content = QuestionnaireUi.ScrollArea(root, 0, 0, 820);
+            const float footerHeight = 84;
+            var content = QuestionnaireUi.ScrollArea(root, 0, footerHeight, 820);
             var texture = Resources.Load<Texture2D>("AppUi/MetaSpineMark");
             if (texture != null)
             {
                 var mark = new GameObject("BrandMark", typeof(RectTransform), typeof(Image));
                 mark.transform.SetParent(content, false);
-                QuestionnaireUi.Place((RectTransform)mark.transform, 159, 28, 72, 64);
+                QuestionnaireUi.Place((RectTransform)mark.transform, (QuestionnaireUi.DesignWidth - 72) / 2, 28, 72, 64);
                 var image = mark.GetComponent<Image>();
                 image.sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(.5f, .5f));
                 image.preserveAspect = true;
@@ -85,7 +86,7 @@ namespace SpineRecovery.App
             AuthText(content, "MetaSpine", 20, 102, 350, 36, 26, true, QuestionnaireUi.Ink, TextAnchor.MiddleCenter);
             AuthText(content, "腰椎康复系统", 20, 142, 350, 28, 15, false, QuestionnaireUi.Muted, TextAnchor.MiddleCenter);
             card = QuestionnaireUi.Box(content, "AuthCard", Color.white, 24, 20, 198, 350, 580).rectTransform;
-            HospitalLogo.Place(card, 286, 22, 40);
+            HospitalLogo.PlaceFooter(QuestionnaireUi.Footer(root, footerHeight));
             return content;
         }
 

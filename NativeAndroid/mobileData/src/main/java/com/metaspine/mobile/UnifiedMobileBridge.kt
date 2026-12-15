@@ -2,6 +2,8 @@ package com.metaspine.mobile
 
 import android.content.Context
 import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.os.Handler
 import android.os.Looper
 import com.metaspine.mobile.data.*
@@ -63,8 +65,20 @@ object UnifiedMobileBridge {
     }
 
     private val brand by lazy { HospitalBrand(application) }
+    @JvmStatic fun beihangLogo(): String =
+        application.resources.openRawResource(com.metaspine.mobile.unified.R.drawable.beihang).use {
+            android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP)
+        }
     @JvmStatic fun hospitalLogo(): String = brand.logo()
     @JvmStatic fun showHospitalLogo(): Boolean = brand.matches(LocalServerDiscovery.binding)
+    // Wired glasses and wireless casting both expose a presentation display.
+    @JvmStatic fun hasTrainingDisplay(): Boolean {
+        val manager = application.getSystemService(DisplayManager::class.java) ?: return false
+        return manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).any {
+            it.displayId != Display.DEFAULT_DISPLAY && it.isValid && it.state == Display.STATE_ON
+        }
+    }
+
     @JvmStatic fun workstationName(): String = LocalServerDiscovery.binding?.let {
         if (brand.matches(it)) "已绑定" else it.hospitalName
     } ?: "未绑定医生端"

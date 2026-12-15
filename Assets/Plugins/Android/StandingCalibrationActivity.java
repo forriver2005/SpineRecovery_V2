@@ -2,6 +2,8 @@ package com.metaspine.mobile;
 
 import android.app.Activity;
 import android.content.Intent;
+import com.metaspine.mobile.CalibrationPage.Step;
+import com.metaspine.unity.trackerbindings.R.drawable;
 import dev.slimevr.VRServer;
 import dev.slimevr.tracking.trackers.Tracker;
 
@@ -19,16 +21,18 @@ public final class StandingCalibrationActivity extends GuidedCalibrationActivity
         return result;
     }
 
-    @Override String modeTitle() { return "站姿校准"; }
+    @Override String automaticAction() { return "返回首页"; }
+    @Override String mode() { return "站姿"; }
+    @Override String completionVoice() { return CalibrationTiming.END_VOICE; }
 
     @Override Step[] instructions() {
         return new Step[] {
-            new Step("第一步　自然站立", "面向前方，自然站直。双脚平行，与肩同宽。双臂自然垂在身体两侧，掌心朝向身体。",
-                "STAND", "standing_a"),
-            new Step("第二步　屈膝直臂前伸", "请脚不要动，慢慢屈膝下蹲，上身向前倾。双臂伸直，向正前方平举。保持这个姿势。",
-                "SKI", "standing_b"),
-            new Step("检查动作", "校准结束。10秒后返回首页",
-                "STAND", CalibrationTiming.END_VOICE)
+            new Step("自然站立", "standing_a", drawable.cal_standing_a,
+                new String[]{"面向前方", "双臂下垂", "双脚平行"},
+                "面向前方，自然站直。双脚平行，与肩同宽。双", "臂自然垂在身体两侧，掌心朝向身体。"),
+            new Step("屈膝直臂前伸", "standing_b", drawable.cal_standing_b,
+                new String[]{"双脚不动", "屈膝前倾", "直臂前伸"},
+                "双脚不要动，慢慢屈膝下蹲，上身向前倾。双臂", "伸直，向正前方平举，保持这个姿势。")
         };
     }
 

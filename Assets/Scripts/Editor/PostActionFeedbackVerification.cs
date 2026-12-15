@@ -22,6 +22,7 @@ public static class PostActionFeedbackVerification
     // per-item persistence, scene loads, and model-session invalidation in Play Mode.
     public static void RunSupine()
     {
+        CalibrationStatusVerification.Run();
         Run();
         string path = JsonFileStore.PathFor("unified-training-session.json");
         SessionState.SetString(PlayKey + ".backup", File.Exists(path) ? Convert.ToBase64String(File.ReadAllBytes(path)) : "-");
@@ -75,40 +76,96 @@ public static class PostActionFeedbackVerification
         var service = app.Training;
         var account = SessionState.GetString(PlayKey + ".account", "");
         service.ClearCurrentPlan();
-        app.State.SetSession(new UserSession { accountId = account });
+        var user = new UserSession { accountId = account, lifecycle = UserLifecycle.ReturningUser, preTrainingCheckPassed = true };
+        Call(shell, "HandleAuthenticated", user);
+        Button ButtonNamed(string name) => shell.GetComponentsInChildren<Button>().Single(b => b.name == name);
+        Check(app.State.Route == AppRoute.Home && !shell.GetComponentsInChildren<Text>().Any(t => t.text.Contains("校准")),
+            "Returning user sees home with no separate calibration");
+        ButtonNamed("EnterTraining").onClick.Invoke();
+        Check(app.State.Route == AppRoute.PreTraining, "An old pass never skips the questionnaire");
+        ButtonNamed("下一步").onClick.Invoke();
+        Check(app.State.Route == AppRoute.PreTraining, "Symptom choice required");
+        ButtonNamed("明显加重").onClick.Invoke();
+        ButtonNamed("下一步").onClick.Invoke();
+        Check(app.State.Route == AppRoute.PreTrainingBlocked, "Worsening symptoms stop before devices");
+        app.Router.Navigate(AppRoute.Home);
+
         string nativeId = null;
-        typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineLaunch", Private).SetValue(null, (Action<string>)(id => nativeId = id));
-        app.Router.Navigate(AppRoute.TrainingPreparation);
-        shell.GetComponentsInChildren<Button>().Single(b => b.name == "IMU 追踪器Action").onClick.Invoke();
-        Check(nativeId == null && app.State.Route == AppRoute.TrackingCalibration, "Preparation offers calibration choice");
-        Call(shell, "OpenEmbeddedSlimeVrQuickCalibration");
-        Check(nativeId != null, "Selecting supine opens its activity");
+        int launches = 0, starts = 0;
+        bool glasses = false;
+        var state = new EmbeddedSlimeVrBridge.RuntimeState { serverReady = true,
+            trackers = new[] {"left_hand","right_hand","left_lower_leg","right_lower_leg","waist"}
+                .Select(r => new SlimeVrHapticTrackerSnapshot {bodyPosition = "body:" + r, connected = true}).ToArray() };
+        typeof(AppShellUi).GetField("EditorDeviceState", Private).SetValue(shell, (Func<EmbeddedSlimeVrBridge.RuntimeState>)(() => state));
+        typeof(AppShellUi).GetField("EditorDisplayOnline", Private).SetValue(shell, (Func<bool>)(() => glasses));
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineLaunch", Private).SetValue(null, (Action<string>)(id => { nativeId = id; launches++; }));
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineValid", Private).SetValue(null, (Func<bool>)(() => true));
+        Action<NativeReply> deliver = null;
+        typeof(AppShellUi).GetField("EditorPlanRequest", Private).SetValue(shell, (Action<Action<NativeReply>>)(cb => deliver = cb));
+        service.TrainingStarted += _ => starts++;
+        void PassCheck()
+        {
+            ButtonNamed("EnterTraining").onClick.Invoke();
+            ButtonNamed("好转 / 不变").onClick.Invoke();
+            ButtonNamed("下一步").onClick.Invoke();
+            Check(app.State.Route == AppRoute.TrainingPreparation, "Questionnaire opens device check");
+        }
+        PassCheck();
+        Button start = ButtonNamed("开始训练");
+        Check(!start.interactable, "Five IMUs alone cannot start");
+        glasses = true;
+        Call(shell, "RefreshDevices");
+        Check(start.interactable, "All six devices enable start");
+        state.serverReady = false;
+        start.onClick.Invoke();
+        Check(nativeId == null && !start.interactable, "Tap rechecks sensor service");
+        state.serverReady = true;
+        Call(shell, "RefreshDevices");
+        start.onClick.Invoke();
+        start.onClick.Invoke();
+        Check(launches == 1 && !start.interactable, "One direct supine launch even after double tap");
+        string cancelledId = nativeId;
+        Call(shell, "FinishCalibrationAttempt", nativeId, false);
+        Check(start.interactable && deliver == null && service.CurrentPlan == null, "Cancellation stays on device check");
+        start.onClick.Invoke();
+        Call(shell, "FinishCalibrationAttempt", cancelledId, true);
+        Check(deliver == null, "A stale success cannot start training");
+        glasses = false;
         Call(shell, "FinishCalibrationAttempt", nativeId, true);
-        Check(app.State.Route == AppRoute.Home && service.CurrentPlan == null, "Supine calibration returns home without starting training");
-        bool standingValid = false;
-        int standingLaunches = 0;
-        typeof(EmbeddedSlimeVrBridge).GetField("EditorStandingLaunch", Private).SetValue(null, (Action<int>)(_ => standingLaunches++));
-        typeof(EmbeddedSlimeVrBridge).GetField("EditorStandingValid", Private).SetValue(null, (Func<bool>)(() => standingValid));
-        Call(shell, "OpenTrackingCalibrationFromPreparation");
-        Call(shell, "ReturnFromTrackingCalibration");
-        Check(app.State.Route == AppRoute.TrainingPreparation, "Back still returns to preparation");
-        Call(shell, "OpenTrackingCalibrationFromPreparation");
-        Call(shell, "OpenStandingCalibration");
-        Call(shell, "OpenStandingCalibration");
-        Check(standingLaunches == 1, "Standing calibration does not open twice");
-        Call(shell, "OnApplicationFocus", true);
-        Check(app.State.Route == AppRoute.TrackingCalibration && !EmbeddedSlimeVrBridge.HasValidCalibration(),
-            "Cancelled standing calibration stays uncalibrated on choice page");
-        Call(shell, "OpenStandingCalibration");
-        standingValid = true;
-        Call(shell, "OnApplicationFocus", true);
-        Check(app.State.Route == AppRoute.Home && EmbeddedSlimeVrBridge.HasValidCalibration(),
-            "Completed standing calibration returns home and is accepted");
-        standingValid = false;
-        Check(!EmbeddedSlimeVrBridge.HasValidCalibration(), "Runtime invalidation is not replaced with a sticky completion flag");
-        typeof(EmbeddedSlimeVrBridge).GetField("EditorStandingLaunch", Private).SetValue(null, null);
-        typeof(EmbeddedSlimeVrBridge).GetField("EditorStandingValid", Private).SetValue(null, null);
-        Begin(service, account);
+        Check(!start.interactable && deliver == null, "Glasses disconnected during calibration");
+        glasses = true;
+        Call(shell, "RefreshDevices");
+        start.onClick.Invoke();
+        Call(shell, "FinishCalibrationAttempt", nativeId, true);
+        Check(deliver != null && !start.interactable, "Confirmed calibration automatically requests the prescription");
+        var stale = deliver;
+        ButtonNamed("Back").onClick.Invoke();
+        PassCheck();
+        start.onClick.Invoke();
+        Call(shell, "FinishCalibrationAttempt", nativeId, true);
+        stale(new NativeReply {error = "stale"});
+        Check(!start.interactable && starts == 0, "Back invalidates the previous request");
+        deliver(new NativeReply { error = "offline" });
+        Check(start.interactable && starts == 0, "Network error allows retry");
+        int attempts = launches;
+        start.onClick.Invoke();
+        Check(attempts == launches, "Network retry reuses this visit's valid calibration");
+        var plan = new TrainingPlan { accountId = account, patientId = account, gender = "female", preTrainingEventId = user.preTrainingEventId,
+            prescriptionOrderId = 12, prescriptionContractVersion = 2,
+            actions = Enumerable.Range(0, 3).SelectMany(index => new[] {true, false}.Select(coach => {
+                string key = index == 0 ? "bird_dog" : "dead_bug";
+                var entry = TrainingActionCatalog.Find(key);
+                return new TrainingAction { actionId = key, actionName = "动作 " + index,
+                    prescriptionPosition = index, prescriptionItemId = 101 + index, arTaskType = coach ? "coach_training" : "game_training",
+                    sceneName = coach ? entry.Coach : entry.Game, sets = 1, reps = coach ? 4 : 3, holdSeconds = 0, level = "standard" };
+            })).ToArray() };
+        var response = new NativeReply {ok = true, dataJson = JsonUtility.ToJson(plan)};
+        deliver(response);
+        deliver(response);
+        Check(starts == 1 && service.CurrentPrescriptionItemNumber == 1, "Exactly one session starts at item one");
+        yield return null;
+        while (SceneManager.GetActiveScene().name != "BirdDogPractice") yield return null;
+        Check(service.CurrentPlan.preTrainingEventId == user.preTrainingEventId, "First prescribed coach loaded with this questionnaire");
         for (int i = 0; i < 3; i++)
         {
             FinishGame(service);
@@ -162,6 +219,7 @@ public static class PostActionFeedbackVerification
         Check(record.actionFeedbacks.Length == 3 && service.CurrentPlan == null,
             "Deferred answers saved once per prescription item after training");
         typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineLaunch", Private).SetValue(null, null);
+        typeof(EmbeddedSlimeVrBridge).GetField("EditorSupineValid", Private).SetValue(null, null);
     }
 
     private static object Get(object target, string field) => target.GetType().GetField(field, Private).GetValue(target);

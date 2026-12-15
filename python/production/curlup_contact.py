@@ -1,15 +1,10 @@
-"""Curl-up contacts and temporal upper-arm stabilization.
+"""Curl-up contacts and head-relative arm constraints.
 
 The pelvis/buttocks remain on the mat while the shoulders are free to rise.  Planted feet use the
 same geometry as the bridge solver, but bridge shoulder/arm floor contacts are deliberately disabled.
-Forearm orientations are sensed; only the unobserved upper arms are rate-limited, with the elbow
-counter-rotated so the sensed forearm global orientation is preserved.
-
-Hands behind the head (the crunch start pose, kept through the curls): the network places the
-unobserved upper arm so that, with the sensed forearm, the hands end 25-40 cm from the head (live
-crunch 2026-11-19).  When the sensed forearm can reach the back of the head from the shoulder (the
-elbow it implies is an upper-arm length from the shoulder) and points toward the body centre, the
-upper arm is turned so the wrist lands behind the head; the forearm stays as sensed.
+Hands stay behind the rebuilt head using a two-bone arm solve with outward elbows. Arm rotations
+are rebuilt from a fixed start reference on every frame, rather than from previous corrections or
+drifting model output. Forearm sensors still provide the curl signal, but do not rotate the hold.
 
 Crunch trunk: the network barely curls the unobserved upper trunk (live 2026-11-21: spine3
 elevation -12..+11 deg while the lumbar waist sensor rose 8-14 deg per curl and the head, judged from
@@ -18,8 +13,8 @@ cancels the visible lift; its neck/head angles look arbitrary.  The elbow positi
 (open: forearm turns with the head; pulled forward: it turns the other way), so the forearms cannot
 measure the curl.  Lying on the back the trunk is therefore rebuilt from the waist sensor: pelvis
 level on the mat, spine1 following the sensor's rise above its resting level, spine2/spine3 curling
-to CURL_GAIN x that rise, neck and head tucking a little with it.  Thighs, forearms and upper arms
-keep their global orientation.
+to CURL_GAIN x that rise, neck and head tucking a little with it. Thighs keep their global orientation;
+the arm constraints are applied after the rebuilt trunk and floor contacts.
 """
 from __future__ import annotations
 
@@ -70,9 +65,9 @@ NECK_TUCK, HEAD_TUCK = 0.20, 0.10     # neck / head flexion as a fraction of the
 # WHY: the 709800 recording showed a visible mid-range curl but the old 10-45 degree gate
 # compressed it to a small signal; a 5-25 degree gate makes ordinary lifts readable while the
 # existing 35-degree cap still rejects a full curl as more than the calibrated maximum.
-FOREARM_CURL_DEG = (12.0, 50.0)   # forearm elevation above the start hold: curl starts .. full
-FOREARM_CURL_MAX_DEG = 45.0       # upper-trunk curl at full
-FOREARM_BASELINE_OUTPUTS = 15     # outputs after a reset averaged as the start-hold baseline
+FOREARM_CURL_DEG = (6.0, 38.0)    # forearm elevation above the start hold: partial crunch starts .. full
+FOREARM_CURL_MAX_DEG = 45.0       # upper-trunk curl at full even when waist IMU barely moves
+FOREARM_BASELINE_OUTPUTS = 10     # outputs after a reset averaged as the start-hold baseline
 FLAT_BACK_PITCH_DEG = -4.5        # natural supine SMPL spine pitch so shoulders/head rest flat on the mat
 # Upper back on the mat: with the buttocks on the floor, the back surface behind spine2/spine3 and the
 # back of the head must not go below it.  Lowering from a curl the network put the shoulder blades 6-10 cm
@@ -130,6 +125,7 @@ class CurlUpContact:
     def reset(self, reason: str) -> None:
         self.contacts.reset(reason)
         self.previous_upper = {"left": None, "right": None}
+        self.behind_head_locals = None
         self.rest = {"pelvis": None}
         self.initial_pelvis_rest = None
         self.forearm_baseline = []
@@ -173,7 +169,7 @@ class CurlUpContact:
         if supine <= 0.0:
             return 0.0
         spine3 = float(np.clip(max(CURL_GAIN * rise, forearm_curl), 0.0, CURL_MAX_DEG))
-        spine1 = min(rise, spine3)
+        spine1 = max(min(rise, spine3), 0.25 * spine3)
         base_pitch = FLAT_BACK_PITCH_DEG * max(0.0, 1.0 - spine3 / 10.0)
         elevations = {3: base_pitch + spine1, 6: base_pitch + 0.5 * (spine1 + spine3), 9: base_pitch + spine3}
         # Pelvis flat on the mat: spine axis level and no roll, only the heading kept.  The waist sensor read
@@ -259,10 +255,62 @@ class CurlUpContact:
         contact["trunkCurlDeg"] = round(curl, 2)
         arm_diag = {}
         if supine > 0.0:
-            self._arms_above_mat(local, supine, arm_diag)
+            self._place_hands_behind_head(local, dt, supine, forearms, arm_diag)
         contact["arms"] = arm_diag
         contact["upperArmSmoothing"] = round(supine, 3)
         return local, contact
+
+    def _place_hands_behind_head(self, local, dt, supine, forearms, arm_diag):
+        """Constrain wrists to head-relative targets without accumulating shoulder/elbow twist.
+
+        Mutates the local arm rotations and adds per-arm contact diagnostics. Sensor
+        forearms and dt are unused: this prescribed hold follows the rebuilt head.
+        """
+        del dt, forearms
+        arm_joints = (13, 14, 16, 17, 18, 19, 20, 21, 22, 23)
+        if self.behind_head_locals is None:
+            if supine < 0.8:
+                return
+            self.behind_head_locals = {j: local[j].copy() for j in arm_joints}
+        original = local.copy()
+        for joint in arm_joints:
+            local[joint] = self.behind_head_locals[joint]
+        reference = _globals(local)
+        offsets = self.contacts.offsets
+        for side, collar, shoulder, elbow, wrist in (("left", 13, 16, 18, 20),
+                                                    ("right", 14, 17, 19, 21)):
+            rotations = _globals(local)
+            positions = self._positions(rotations)
+            target = positions[15] + rotations[15] @ HAND_BEHIND_HEAD[side]
+            floor = -float(rotations[0][1, 2]) * PELVIS_BACK_DEPTH
+            target[1] = max(float(target[1]), floor + WRIST_MIN_HEIGHT_M)
+            span = target - positions[shoulder]
+            span_length = float(np.linalg.norm(span))
+            upper_length = float(np.linalg.norm(offsets[elbow]))
+            forearm_length = float(np.linalg.norm(offsets[wrist]))
+            if min(span_length, upper_length, forearm_length) < 1e-9:
+                continue
+            distance = float(np.clip(span_length, abs(upper_length - forearm_length) + 1e-6,
+                                     upper_length + forearm_length - 1e-6))
+            axis = span / span_length
+            along = (upper_length ** 2 - forearm_length ** 2 + distance ** 2) / (2.0 * distance)
+            radius = math.sqrt(max(0.0, upper_length ** 2 - along ** 2))
+            outward = rotations[9][:, 0] * (1.0 if side == "left" else -1.0)
+            bend = outward - axis * float(outward @ axis)
+            if np.linalg.norm(bend) < 1e-6:
+                bend = rotations[9][:, 2] - axis * float(rotations[9][:, 2] @ axis)
+            bend /= max(float(np.linalg.norm(bend)), 1e-9)
+            elbow_target = positions[shoulder] + along * axis + radius * bend
+            upper = _rotation_between(reference[shoulder] @ offsets[elbow],
+                                      elbow_target - positions[shoulder]) @ reference[shoulder]
+            forearm = _rotation_between(reference[elbow] @ offsets[wrist],
+                                        target - elbow_target) @ reference[elbow]
+            local[shoulder] = rotations[collar].T @ upper
+            local[elbow] = upper.T @ forearm
+            arm_diag[side] = {"handBehindHead": round(supine, 3),
+                              "targetReachErrorM": round(abs(span_length - distance), 4)}
+        for joint in arm_joints:
+            local[joint] = original[joint] @ _scaled(original[joint].T @ local[joint], supine)
 
     def _anchor_ankles(self, local, supine, root_y=None, ankle_world_y=None):
         """Hold planted ankles with a two-bone solve and optional world-height targets."""

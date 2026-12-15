@@ -125,8 +125,7 @@ namespace SpineRecovery.App
 
         private static void ApplyBilateralRound(LiveTrainingProgress value, TrainingAction[] steps, string actionKey)
         {
-            // Left and right alternate as separate game steps. Count only this side
-            // in this prescription item, even if the same action occurs again later.
+            // Count only this side within this item, even when the prescription repeats it.
             int round = 0, rounds = 0;
             for (int i = 0; i < steps.Length; i++)
             {

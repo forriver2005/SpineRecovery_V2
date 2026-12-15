@@ -75,10 +75,9 @@ namespace SpineRecovery.App
         public bool CanCalibrateBeforeNextAction => IsV2Prescription && HasNextPrescriptionItem && !HasNextStepInItem &&
             SpineFlowTrainingSession.CurrentPrescriptionGameCompleted && string.IsNullOrEmpty(CurrentResult?.endReason);
         public int CurrentPrescriptionRestSeconds => IsV2Prescription ? CurrentStep.restSeconds : 30;
-        // A bilateral round is left then right; rest only before another round.
+        // Each side's game sets are separate steps. Switching to the other coach ends the set block.
         public bool RestAfterCurrentPrescriptionStep => HasNextStepInItem &&
-            (TrainingActionCatalog.Find(CurrentStep.actionId)?.Key == "side_bridge_right" ||
-             TrainingActionCatalog.Find(CurrentStep.actionId)?.Key == "side_bridge_right_hold30");
+            CurrentStep.arTaskType == "game_training" && !NextStepIsCoach;
         public string CurrentPrescriptionDifficulty => IsV2Prescription ? CurrentStep.level : null;
         public int CurrentPrescriptionItemNumber => IsV2Prescription ? CurrentItemIndex + 1 : 0;
         public bool HasNextPrescriptionItem => IsV2Prescription && CurrentItemIndex + 1 < FeedbackActionCount;
@@ -256,18 +255,8 @@ namespace SpineRecovery.App
 
         public static bool PreparePrescriptionPlan(TrainingPlan plan)
         {
-            if (!PrescriptionSequence.IsValid(plan)) return false;
-            // Android's stable wire format groups each side. Execute both coaches first,
-            // then alternate one left/right set without changing item identity or surveys.
-            plan.actions = plan.actions.GroupBy(a => a.prescriptionItemId).SelectMany(group =>
-            {
-                var steps = group.ToArray();
-                if (steps.Length <= 2) return steps;
-                var coaches = steps.Where(a => a.arTaskType == "coach_training").ToArray();
-                var games = steps.Where(a => a.arTaskType == "game_training").OrderBy(a => a.actionId.Contains("right") ? 1 : 0).ToArray();
-                int sets = games.Length / 2;
-                return coaches.Concat(Enumerable.Range(0, sets).SelectMany(i => new[] { games[i], games[sets + i] })).ToArray();
-            }).ToArray();
+            if (!PrescriptionSequence.TryGetOrderedSteps(plan, out var steps)) return false;
+            plan.actions = steps;
             plan.feedbackGroupedByPrescriptionItem = true;
             foreach (var action in plan.actions)
                 if (action.arTaskType == "coach_training")

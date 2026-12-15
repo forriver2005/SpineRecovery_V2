@@ -113,9 +113,9 @@ public static class PrescriptionGameSetsVerification
         if(live.side!="none")
         {
             var games=service.CurrentPlan.actions.Where(a=>
-                a.prescriptionItemId==live.prescriptionItemId && a.arTaskType=="game_training").ToArray();
+                a.prescriptionItemId==live.prescriptionItemId && a.arTaskType=="game_training" && a.actionId==live.actionId).ToArray();
             int offset=Array.IndexOf(games,service.CurrentPlan.actions[live.stepIndex]);
-            Check(live.oneSetPerStep && live.setCount==games.Length/2 && live.setIndex==offset/2,
+            Check(live.oneSetPerStep && live.setCount==games.Length && live.setIndex==offset,
                 "Incorrect live side round");
         }
         else if(adapter.RestRemaining>0)
@@ -270,11 +270,11 @@ public static class PrescriptionGameSetsVerification
             {
                 var entry = TrainingActionCatalog.Find(side);
                 actions.Add(new TrainingAction { actionId = side+"_coach", actionName = bilateral ? "侧桥" : side,
-                    arTaskType = "coach_training", sceneName = entry.Coach, sets = 1, reps = bilateral ? 2 : 4,
+                    arTaskType = "coach_training", sceneName = entry.Coach, level = "standard", sets = 1, reps = bilateral ? 2 : 4,
                     holdSeconds = 0, restSeconds = rest, prescriptionItemId = 100+position, prescriptionPosition = position });
                 for (int i=0; i<(bilateral?sets:1); i++) actions.Add(new TrainingAction {
                     actionId=side+"_game", actionName=bilateral?"侧桥":side, arTaskType="game_training", sceneName=entry.Game,
-                    sets=bilateral?1:sets,reps=reps,holdSeconds=hold,restSeconds=rest,prescriptionItemId=100+position,prescriptionPosition=position });
+                    level="standard",sets=bilateral?1:sets,reps=reps,holdSeconds=hold,restSeconds=rest,prescriptionItemId=100+position,prescriptionPosition=position });
             }
             position++;
         }

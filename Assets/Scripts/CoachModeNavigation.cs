@@ -21,7 +21,7 @@ public static class CoachModeNavigation
 
     public const string DeadBugGameScene = "DeadBug_RingSkinC_Recorded";
     public const string BirdDogGameScene = "BirdDog_RingSkinC_Recorded";
-    public const string HipThrustGameScene = "HipThrust_RingBridge_NewScoring";
+    public const string HipThrustGameScene = "BridgeWave_StandardFollow";
     public const string SideBridgeGameScene = "SideBridge_RingBridge_Dynamic";
     public const string SideBridgeRightGameScene = "SideBridgeRight_RingBridge_Dynamic";
 
@@ -101,21 +101,21 @@ public static class CoachModeNavigation
         switch (NormalizeSceneName(gameScene))
         {
             case DeadBugGameScene:
-            case "DeadBug_RingBridge_Hold30":
+            case "DeadBug_RingStar_Hold":
+            case "DeadBug_RingC_ThreePhaseHold":
             case "SpineV2Minimal":
             case "DeadBugGaming":
                 coachScene = DeadBugCoachScene;
                 return true;
             case BirdDogGameScene:
-            case "BirdDog_RingBridge_Hold30":
+            case "BirdDog_RingStar_Hold":
+            case "BirdDog_RingC_ThreePhaseHold":
             case "BirdDogMinimal":
             case "BirdDogGaming":
                 coachScene = BirdDogCoachScene;
                 return true;
             case HipThrustGameScene:
             case "HipThrust_RingBridge_Hold30":
-            case "HipThrust_TaikoNight_Dynamic":
-            case "BridgeWave_StandardFollow":
             case "HipThrust_RingBridge_Recorded":
             case "HipThrustMinimal":
             case "HipTrustGaming":
@@ -126,8 +126,6 @@ public static class CoachModeNavigation
                 coachScene = SideBridgeCoachScene;
                 return true;
             case SideBridgeRightGameScene:
-            case "SideBridgeOpposite_RingBridge_Dynamic":
-            case "SideBridgeOpposite_RingBridge_Hold30":
             case "SideBridgeRight_RingBridge_Hold30":
                 coachScene = SideBridgeRightCoachScene;
                 return true;

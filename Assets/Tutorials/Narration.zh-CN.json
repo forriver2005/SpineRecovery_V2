@@ -80,7 +80,7 @@
     {
       "kind": 1,
       "title": "臀桥 / 侧桥 · 动态模式教程",
-      "defaultGame": "HipThrust_RingBridge_NewScoring",
+      "defaultGame": "BridgeWave_StandardFollow",
       "steps": [
         {
           "id": "dynamic_intro",

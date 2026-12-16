@@ -99,10 +99,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
             // Game variants share the model calibration of their recorded coach action.
             scene = entry.Coach;
         }
-        else if (scene == "SideBridgeOpposite_RingBridge_Dynamic" || scene == "SideBridgeOpposite_RingBridge_Hold30")
-        {
-            scene = "SideBridgeOppositePractice";
-        }
         return scene switch
         {
             "DeadBugPractice" => "deadbug",

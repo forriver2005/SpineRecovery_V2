@@ -87,8 +87,20 @@ namespace TaikoNight
             Show(false, null, -1, 0, 0, false);
         }
 
+        int displayedStage;
+
+        internal void AttachHud(MetaSpine.UI.GameScreens hud)
+        {
+            MetaSpine.UI.GameScreens.Conceal(panel);
+            hud.Preview(panel.GetComponentInChildren<RawImage>(true).texture);
+        }
+
+        internal void DrawHud(MetaSpine.UI.GameScreens hud) =>
+            hud.Phase(displayedStage, fill.anchorMax.x, names, phase.text, timing.text);
+
         public void Show(bool visible, string count, int stage, float progress, float seconds, bool paused)
         {
+            displayedStage = stage;
             artCamera.orthographicSize = Mathf.Max(1.95f, 4.22f / artCamera.aspect);
             panel.gameObject.SetActive(visible);
             countdown.gameObject.SetActive(visible && !string.IsNullOrEmpty(count));

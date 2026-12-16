@@ -1,66 +1,128 @@
 using System;
+using MetaSpine.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>One settlement layout for all games; only the metrics vary by task type.</summary>
+/// <summary>Shared report for recorded, drum and wave games. All scores come from the settlement model.</summary>
 public sealed class TrainingResultPanel : MonoBehaviour
 {
-    CanvasScaler scaler;
-    TMP_FontAsset font;
-    TMP_Text title,score,scoreCaption,quality,holdTime,holdRatio,workoutStatus,returnLabel;
+    MetaSpineScreen screen;
+    TMP_Text score, returnLabel, status;
+    RectTransform dots;
+    Image ring;
     Action onReturn;
     PrescriptionGameSets prescription;
+    GameWorkoutScene game;
+    FinalTrainingScore shown;
     string shownAction;
+    bool preview;
+    int lastTotal = -1, lastHits = -1;
     public TMP_Text ScoreLabel => score;
     public Button ReturnButton { get; private set; }
     public Button SkipRestButton { get; private set; }
     public Button CalibrationButton { get; private set; }
 
-    public static TrainingResultPanel Create(TMP_FontAsset font,Action onReturn)
+    public static TrainingResultPanel Create(TMP_FontAsset font, Action onReturn)
     {
-        var root=new GameObject("Training Quality Result",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
-        var panel=root.AddComponent<TrainingResultPanel>();panel.font=font;panel.onReturn=onReturn;panel.Build();root.SetActive(false);return panel;
+        var view = GameScreens.Create("MS_Game_Result");
+        view.name = "Training Quality Result";
+        var panel = view.gameObject.AddComponent<TrainingResultPanel>();
+        panel.onReturn = onReturn;
+        panel.Bind(view);
+        panel.Hide();
+        return panel;
     }
-    void Build()
+
+    void Bind(MetaSpineScreen view)
     {
-        var canvas=GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=2500;
-        scaler=GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=new Vector2(1920,1080);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
-        var bg=Box("Background",Vector2.zero,new Vector2(1920,1080),new Color(.045f,.04f,.14f));
-        bg.anchorMin=Vector2.zero;bg.anchorMax=Vector2.one;bg.sizeDelta=Vector2.zero;
-        Box("Card",Vector2.zero,new Vector2(1660,920),new Color(.12f,.10f,.25f));
-        title=Label("本组训练报告",new Vector2(0,375),new Vector2(1500,70),48);title.color=new Color(.94f,.89f,1);
-        score=Label("—",new Vector2(-540,65),new Vector2(480,200),150);score.color=new Color(1,.82f,.39f);
-        scoreCaption=Label("总成绩 / 100",new Vector2(-540,-70),new Vector2(480,65),32);
-        quality=Metric("动作质量");holdTime=Metric("合格保持时长");holdRatio=Metric("保持达成率");
-        var buttonRect=Box("Return",new Vector2(0,-390),new Vector2(360,68),new Color(.40f,.31f,.67f));
-        ReturnButton=buttonRect.gameObject.AddComponent<Button>();ReturnButton.targetGraphic=buttonRect.GetComponent<Image>();
+        screen = view;
+        score = view.GetText("Txt_Score");
+        ring = view.Find("Ring_Score").Find("Fill").GetComponent<Image>();
+        dots = view.Get<RectTransform>("Bar_Dots");
+        status = view.GetText("Txt_Status");
+        ReturnButton = view.GetButton("Btn_Continue");
+        SkipRestButton = view.GetButton("Btn_SkipRest");
+        CalibrationButton = view.GetButton("Btn_Calibrate");
+        returnLabel = ReturnButton.transform.Find("Content/Txt_Label").GetComponent<TMP_Text>();
         ReturnButton.onClick.AddListener(ReturnOrContinue);
-        var training=SpineRecovery.App.AppBootstrap.Instance?.Training;
-        bool prescribed=training?.IsV2Prescription==true;
-        returnLabel=Label(prescribed?training.GameContinueLabel:"返回选择",new Vector2(0,-390),new Vector2(350,65),30);
-        workoutStatus=Label("",new Vector2(0,-318),new Vector2(1450,42),26);
-        var skip=Box("Skip rest",new Vector2(520,-390),new Vector2(280,68),new Color(.25f,.32f,.45f));
-        SkipRestButton=skip.gameObject.AddComponent<Button>();SkipRestButton.targetGraphic=skip.GetComponent<Image>();
-        var skipLabel=Label("跳过休息",new Vector2(520,-390),new Vector2(270,65),28);
-        skipLabel.transform.SetParent(skip,false);skipLabel.rectTransform.anchoredPosition=Vector2.zero;
-        SkipRestButton.onClick.AddListener(()=>
-        {
+        SkipRestButton.onClick.AddListener(() => {
             prescription ??= FindObjectOfType<PrescriptionGameSets>();
-            if(prescription!=null) prescription.SkipRest();
+            if (prescription != null) prescription.SkipRest();
             else GameWorkoutSession.Instance.SkipRest();
         });
-        skip.gameObject.SetActive(false);
-        var calibration=Box("Calibrate before next action",new Vector2(-520,-390),new Vector2(460,68),new Color(.25f,.32f,.45f));
-        CalibrationButton=calibration.gameObject.AddComponent<Button>();CalibrationButton.targetGraphic=calibration.GetComponent<Image>();
-        var calibrationLabel=Label("校准后继续下一动作",new Vector2(-520,-390),new Vector2(450,65),28);
-        calibrationLabel.transform.SetParent(calibration,false);calibrationLabel.rectTransform.anchoredPosition=Vector2.zero;
-        CalibrationButton.onClick.AddListener(()=>SpineRecovery.App.AppBootstrap.Instance?.GetComponent<SpineRecovery.App.AppShellUi>()?.CalibrateBeforeNextAction());
-        calibration.gameObject.SetActive(false);
+        CalibrationButton.onClick.AddListener(() => SpineRecovery.App.AppBootstrap.Instance?
+            .GetComponent<SpineRecovery.App.AppShellUi>()?.CalibrateBeforeNextAction());
+        foreach (var key in new[] { "Txt_Value1", "Txt_Value2", "Txt_Value3", "Txt_Status", "Txt_Sets", "Txt_Countdown" })
+        {
+            var label = view.GetText(key);
+            label.fontSizeMax = label.fontSize;
+            label.fontSizeMin = label.fontSize * .58f;
+            label.enableAutoSizing = true;
+        }
     }
-    public void Show(string actionName,FinalTrainingScore s,bool preview=false)
+
+    public void Show(string actionName, FinalTrainingScore s, bool preview = false)
     {
-        Refresh(actionName,s,preview);gameObject.SetActive(true);
+        Refresh(actionName, s, preview);
+        gameObject.SetActive(true);
+    }
+
+    public void Hide() => gameObject.SetActive(false);
+
+    public void Refresh(string actionName, FinalTrainingScore s, bool preview = false)
+    {
+        game ??= FindObjectOfType<GameWorkoutScene>();
+        prescription ??= FindObjectOfType<PrescriptionGameSets>();
+        shown = s;
+        shownAction = game != null ? GameScreens.Title(game) : actionName;
+        this.preview = preview;
+        Draw();
+    }
+
+    void LateUpdate()
+    {
+        if (shown != null) Draw();
+    }
+
+    static string Unit(string value) => $"<size=28><color=#B8B2E0> {value}</color></size>";
+
+    void Draw()
+    {
+        bool final = prescription?.Finished == true;
+        var s = final ? prescription.TotalScore : shown;
+        bool hold = s.Kind == FinalTrainingScore.Mode.TimedHold;
+        bool valid = s.CanPublish && !preview;
+        screen.SetText("Txt_ActionName", shownAction);
+        score.text = preview ? "流程测试" : valid ? s.Score.ToString() : "数据不足";
+        score.fontSize = valid ? 120 : 48;
+        ring.fillAmount = valid ? Mathf.Clamp01(s.Score / 100f) : 0f;
+        screen.SetActive("StartCap", ring.fillAmount > 0);
+        screen.SetActive("EndCap", ring.fillAmount > 0);
+        float angle = ring.fillAmount * 2 * Mathf.PI;
+        screen.Get<RectTransform>("EndCap").anchoredPosition =
+            new Vector2(Mathf.Sin(angle), Mathf.Cos(angle)) * 140f;
+        screen.SetText("Txt_ScoreCaption", hold ? "保持成绩 / 100" : "HIT 成绩 / 100");
+        screen.SetActive("Tile_Tertiary", hold);
+        var primary = screen.Get<RectTransform>("Tile_Primary");
+        primary.sizeDelta = new Vector2(primary.sizeDelta.x, hold ? 102 : 130);
+        screen.SetText("Txt_Caption1", hold ? "合格保持" : "HIT 次数 / 总次数");
+        screen.SetText("Txt_Caption2", hold ? "最长连续保持" : "HIT 成功率");
+        string ratio = valid ? $"{s.CompletionRatio * 100:0.0}" + Unit("%") : "—";
+        dots.gameObject.SetActive(!hold && valid);
+        if (hold)
+        {
+            screen.SetText("Txt_Value1", valid ? $"{s.ValidHold:0.0}" + Unit($"/ {s.TargetHold:0.0} 秒") : "—");
+            screen.SetText("Txt_Value2", valid ? $"{s.Longest:0.0}" + Unit("秒") : "—");
+            screen.SetText("Txt_Value3", ratio);
+        }
+        else
+        {
+            screen.SetText("Txt_Value1", valid ? s.SuccessfulHits + Unit("/ " + s.ExpectedHits) : "—");
+            screen.SetText("Txt_Value2", ratio);
+            if (valid) DrawHits(s.SuccessfulHits, s.ExpectedHits);
+        }
+        DrawFooter(final, s.Finished || preview);
     }
     private void ReturnOrContinue()
     {
@@ -74,79 +136,81 @@ public sealed class TrainingResultPanel : MonoBehaviour
         if(SpineFlowTrainingSession.HasMobileSession&&SpineFlowTrainingSession.TryReturnToMobile())return;
         Hide();if(GameWorkoutSession.Instance.IsRunning)GameWorkoutSession.Instance.Cancel();onReturn?.Invoke();
     }
-    public void Hide()=>gameObject.SetActive(false);
-    public void Refresh(string actionName,FinalTrainingScore s,bool preview=false)
+
+    void DrawHits(int hits, int total)
     {
-        shownAction=actionName;
-        prescription ??= FindObjectOfType<PrescriptionGameSets>();
-        if(prescription != null && prescription.Finished) s=prescription.TotalScore;
-        bool available=s.CanPublish&&!preview,hold=s.Kind==FinalTrainingScore.Mode.TimedHold;
-        ReturnButton.interactable=s.Finished||preview;
-        var training=SpineRecovery.App.AppBootstrap.Instance?.Training;
-        returnLabel.text=training?.IsV2Prescription==true?training.GameContinueLabel:
-            SpineFlowTrainingSession.HasMobileSession?"返回手机":"返回选择";
-        title.text=actionName+(prescription?.Finished==true?" · 本项训练报告":" · 本组训练报告");
-        score.text=preview?"流程测试":available?s.Score.ToString():"数据不足";score.fontSize=available?150:60;
-        scoreCaption.text=preview?"本次未记录训练成绩":hold?"保持成绩 / 100":"HIT 成绩 / 100";
-        quality.transform.parent.localPosition=new Vector3(250,hold?150:75,0);
-        holdTime.transform.parent.localPosition=new Vector3(250,hold?0:-75,0);
-        holdRatio.transform.parent.gameObject.SetActive(hold);
-        if(hold)
+        if (lastHits == hits && lastTotal == total) return;
+        lastHits = hits;
+        lastTotal = total;
+        // At large doses use proportional segments so the bar remains readable.
+        int count = Mathf.Min(40, total);
+        while (dots.childCount < count) Instantiate(dots.GetChild(0), dots, false);
+        for (int i = 0; i < dots.childCount; i++)
         {
-            quality.text=$"合格保持   {s.ValidHold:0.0} / {s.TargetHold:0.0} 秒";
-            holdTime.text=$"最长连续保持   {s.Longest:0.0} 秒";
-            holdRatio.text=$"保持达成率   {s.CompletionRatio*100:0.0}%";
-        }
-        else
-        {
-            quality.text=$"HIT 次数 / 总次数   {s.SuccessfulHits} / {s.ExpectedHits}";
-            holdTime.text=$"HIT 成功率   {s.CompletionRatio*100:0.0}%";
+            var dot = dots.GetChild(i);
+            dot.gameObject.SetActive(i < count);
+            dot.GetComponent<Image>().color = (i + 1) * total <= hits * count
+                ? MetaSpineTheme.Mint : MetaSpineTheme.WithAlpha(MetaSpineTheme.Lavender, .2f);
         }
     }
-    void LateUpdate()
+
+    void DrawFooter(bool final, bool finished)
     {
-        prescription ??= FindObjectOfType<PrescriptionGameSets>();
-        var app=SpineRecovery.App.AppBootstrap.Instance;
-        var shell=app?.GetComponent<SpineRecovery.App.AppShellUi>();
-        bool calibrating=shell?.IsActionCalibrationPending==true;
-        CalibrationButton.gameObject.SetActive(app?.Training.CanCalibrateBeforeNextAction==true);
-        CalibrationButton.interactable=!calibrating && (prescription==null || prescription.CanContinue);
-        SkipRestButton.gameObject.SetActive(prescription != null
-            ? prescription.RestRemaining > 0 : GameWorkoutSession.Instance.RestSecondsRemaining > 0);
-        if(prescription != null)
+        var app = SpineRecovery.App.AppBootstrap.Instance;
+        var shell = app?.GetComponent<SpineRecovery.App.AppShellUi>();
+        bool calibrating = shell?.IsActionCalibrationPending == true;
+        var session = GameWorkoutSession.Instance;
+        bool prescribed = prescription != null;
+        float remaining = prescribed ? prescription.RestRemaining : session.RestSecondsRemaining;
+        bool resting = remaining > 0;
+        int number = 1, total = 1;
+        if (prescribed)
         {
-            if(prescription.Finished) Refresh(shownAction,prescription.TotalScore);
-            ReturnButton.interactable=prescription.CanContinue && !calibrating;
-            int seconds=Mathf.CeilToInt(prescription.RestRemaining);
-            workoutStatus.text=seconds>0?$"已完成 {prescription.CompletedSets} / {prescription.Sets} 组 · 休息 {seconds} 秒":
-                prescription.Finished?$"{Mathf.CeilToInt(prescription.AutoContinueRemaining)} 秒后自动继续":"正在准备下一组";
-            if(!prescription.Finished) returnLabel.text="休息后进入下一组";
-            else if(seconds>0) returnLabel.text=$"休息 {seconds} 秒后继续";
-            if(CalibrationButton.gameObject.activeSelf && !string.IsNullOrEmpty(shell?.ActionCalibrationMessage))
-                workoutStatus.text=shell.ActionCalibrationMessage;
-            return;
+            total = prescription.Sets;
+            number = Mathf.Clamp(prescription.CompletedSets, 1, total);
+            var ui = game?.GetComponent<GameScreens>();
+            if (ui != null && ui.PrescribedTotal > 0)
+            {
+                number = ui.PrescribedRound;
+                total = ui.PrescribedTotal;
+                final &= number == total;
+            }
         }
-        var session=GameWorkoutSession.Instance;
-        ReturnButton.interactable=session.RestSecondsRemaining<=0 && (session.IsRunning || ReturnButton.interactable);
-        workoutStatus.text=session.IsRunning&&session.RestSecondsRemaining>0?$"组间休息 · {session.RestSecondsRemaining} 秒后准备下一组":"";
-    }
-    TMP_Text Metric(string name)
-    {
-        var row=Box(name,new Vector2(250,-150),new Vector2(970,125),new Color(.19f,.16f,.34f));
-        var text=Label(name,Vector2.zero,new Vector2(910,110),34);
-        text.transform.SetParent(row,false);
-        text.alignment=TextAlignmentOptions.MidlineLeft;return text;
-    }
-    RectTransform Box(string name,Vector2 position,Vector2 size,Color color)
-    {
-        var rect=new GameObject(name,typeof(RectTransform),typeof(Image)).GetComponent<RectTransform>();rect.SetParent(transform,false);
-        rect.anchorMin=rect.anchorMax=new Vector2(.5f,.5f);rect.sizeDelta=size;rect.anchoredPosition=position;rect.GetComponent<Image>().color=color;return rect;
-    }
-    TMP_Text Label(string text,Vector2 position,Vector2 size,float fontSize)
-    {
-        var rect=new GameObject("Result Label",typeof(RectTransform)).GetComponent<RectTransform>();rect.SetParent(transform,false);
-        rect.anchorMin=rect.anchorMax=new Vector2(.5f,.5f);rect.sizeDelta=size;rect.anchoredPosition=position;
-        var label=rect.gameObject.AddComponent<TextMeshProUGUI>();label.font=font;label.text=text;label.fontSize=fontSize;
-        label.color=new Color(.90f,.86f,.97f);label.alignment=TextAlignmentOptions.Center;label.enableWordWrapping=true;label.raycastTarget=false;return label;
+        else if (session.IsRunning && session.Plan?.actions is GameWorkoutAction[] actions &&
+            session.ActionIndex >= 0 && session.ActionIndex < actions.Length)
+        {
+            total = actions[session.ActionIndex].sets;
+            number = Mathf.Clamp(session.CompletedSets, 1, total);
+        }
+
+        screen.SetText("Txt_Report", final ? "本项训练报告" : "本组训练报告");
+        screen.SetText("Txt_Sets", final ? $"{total} 组全部完成" : $"第 {number} / {total} 组");
+        CalibrationButton.gameObject.SetActive(app?.Training.CanCalibrateBeforeNextAction == true);
+        CalibrationButton.interactable = !calibrating && (!prescribed || prescription.CanContinue);
+        SkipRestButton.gameObject.SetActive(resting);
+        ReturnButton.interactable = prescribed ? prescription.CanContinue && !calibrating :
+            !resting && (session.IsRunning || finished);
+
+        int seconds = Mathf.CeilToInt(remaining);
+        int countdown = prescribed ? Mathf.CeilToInt(prescription.AutoContinueRemaining) : 0;
+        bool auto = prescribed && prescription.Finished && !resting && !calibrating && countdown > 0;
+        screen.SetActive("Badge_Countdown", auto);
+        screen.SetActive("Icon", auto);
+        screen.SetText("Txt_Countdown", countdown.ToString());
+        screen.SetActive("Icon_Clock", resting);
+        screen.SetActive("Bar_Rest", resting);
+        if (resting)
+        {
+            float length = prescribed ? prescription.RestSeconds : 30f;
+            screen.SetProgress("Bar_Rest", 1f - remaining / Mathf.Max(1, length));
+        }
+        status.rectTransform.anchoredPosition = resting ? new Vector2(44,-2) : new Vector2(0,-23);
+        status.text = resting ? $"已完成 {number} / {total} 组 · 休息 {seconds} 秒" :
+            auto ? $"{countdown} 秒后自动继续" : prescribed && !prescription.Finished ? "正在准备下一组" : "";
+        if (calibrating && !string.IsNullOrEmpty(shell.ActionCalibrationMessage))
+            status.text = shell.ActionCalibrationMessage;
+        returnLabel.text = resting ? "休息后进入下一组" :
+            prescribed ? app.Training.GameContinueLabel :
+            SpineFlowTrainingSession.HasMobileSession ? "返回手机" : "返回选择";
     }
 }

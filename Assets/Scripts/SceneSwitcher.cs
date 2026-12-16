@@ -36,8 +36,7 @@ public class SceneSwitcher : MonoBehaviour
         // Practice menus own their StopPractice + return callback. Keep it intact.
         string scene = gameObject.scene.name;
         if (AppBootstrap.Instance == null ||
-            (scene != PlayBackScene && !CoachModeNavigation.IsSupportedGameScene(scene) &&
-             scene != "DeadBugRhythmHapticsTest")) return;
+            (scene != PlayBackScene && !CoachModeNavigation.IsSupportedGameScene(scene))) return;
 
         foreach (Button button in FindObjectsOfType<Button>(true))
         {
@@ -91,8 +90,7 @@ public class SceneSwitcher : MonoBehaviour
             {
                 coachScene = BirdDogPracticeScene;
             }
-            else if (currentScene == "SpineV2Minimal" ||
-                     currentScene == "DeadBugRhythmHapticsTest")
+            else if (currentScene == "SpineV2Minimal")
             {
                 coachScene = DeadBugPracticeScene;
             }

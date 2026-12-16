@@ -12,9 +12,7 @@ using UnityEngine.UI;
 public static class GameStartMenuVerification
 {
     const string Flag = nameof(GameStartMenuVerification);
-    static readonly string[] Scenes = GameTestMenu.Scenes.Concat(new[] {
-        "SideBridgeOpposite_RingBridge_Dynamic", "SideBridgeOpposite_RingBridge_Hold30"
-    }).ToArray();
+    static readonly string[] Scenes = GameTestMenu.Scenes;
     static int index, phase, firstFrame;
     static double deadline;
 

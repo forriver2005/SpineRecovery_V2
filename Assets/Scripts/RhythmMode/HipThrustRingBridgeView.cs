@@ -40,8 +40,10 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
     public string ContinuousMetricText=>continuousMetric!=null?continuousMetric.text:"";
     readonly Image[] phaseBadges = new Image[3];
     readonly TMP_Text[] phaseBadgeLabels = new TMP_Text[3];
-    string[] PhaseNames => transport.RuleScoring!=null&&transport.RuleScoring.recordedAction!=null
-        ? transport.RuleScoring.recordedAction.PhaseNames : new[]{"抬起", "保持", "放下"};
+    RingExercise.RingExerciseChart exercise;
+    string[] exerciseLabels;
+    string[] PhaseNames => exerciseLabels ?? (transport.RuleScoring!=null&&transport.RuleScoring.recordedAction!=null
+        ? transport.RuleScoring.recordedAction.PhaseNames : new[]{"抬起", "保持", "放下"});
     static readonly Color[] PhaseColors = { new Color(1,.49f,.67f), new Color(1,.84f,.39f), new Color(.73f,.61f,1) };
     SpriteRenderer background;
     RectTransform hudRect;
@@ -62,6 +64,34 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
             if (canvas.gameObject.scene == gameObject.scene && canvas.name == "EndMenuCanvas") endMenu = canvas.gameObject;
         EnsureDisplay();
         SetVisible(false);
+    }
+
+    void Start()
+    {
+        if (gameObject.scene.name is "BirdDog_RingStar_Hold" or "DeadBug_RingStar_Hold")
+            HoldAbsorb.HoldDisplay.Install(this);
+        string key = gameObject.scene.name switch
+        {
+            "BirdDog_RingC_ThreePhaseHold" => "BirdDog",
+            "DeadBug_RingC_ThreePhaseHold" => "DeadBug",
+            "HipThrust_RingBridge_Hold30" => "HipThrust",
+            "SideBridge_RingBridge_Hold30" or "SideBridgeRight_RingBridge_Hold30" => "SidePlank",
+            "LyingCat_RingBridge_Hold30" => "Cat",
+            "Crunch_RingBridge_Hold30" => "Crunch",
+            _ => null
+        };
+        if (key == null) return;
+        exercise = Instantiate(Resources.Load<RingExercise.RingExerciseChart>("ThreePhase/RingC_" + key), artwork.transform, false);
+        exerciseLabels = System.Array.ConvertAll(exercise.sections, section => section.name);
+        foreach (Transform child in artwork.transform)
+            if (child != exercise.transform) child.gameObject.SetActive(false);
+        foreach (Transform node in exercise.GetComponentsInChildren<Transform>(true))
+            node.gameObject.layer = artwork.layer;
+        foreach (var sprite in exercise.GetComponentsInChildren<SpriteRenderer>(true))
+            if (!System.Array.Exists(exercise.sections, section => section.progress == sprite))
+                sprite.sharedMaterial = background.sharedMaterial;
+        background = exercise.transform.Find("Background/rb_bg").GetComponent<SpriteRenderer>();
+        renderPhaseChart = false;
     }
 
     void LateUpdate()
@@ -161,6 +191,36 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
         }
     }
 
+    internal void AttachHud(MetaSpine.UI.GameScreens skin)
+    {
+        foreach (var icon in artwork.GetComponentsInChildren<SpriteRenderer>(true))
+            if (icon.name.EndsWith("_hud_pause", System.StringComparison.Ordinal)) icon.enabled = false;
+        MetaSpine.UI.GameScreens.Conceal(previewPanelRect);
+        MetaSpine.UI.GameScreens.Conceal(coachPhase.transform);
+        MetaSpine.UI.GameScreens.Conceal(coachTiming.transform);
+        if (ruleHint != null) MetaSpine.UI.GameScreens.Conceal(ruleHint.transform);
+        if (assessmentPanel != null) MetaSpine.UI.GameScreens.Conceal(assessmentPanel.transform);
+        skin.Preview(coachPreview);
+    }
+
+    internal void DrawHud(MetaSpine.UI.GameScreens skin)
+    {
+        skin.Phase(transport.IsRunning ? CurrentSample.phase : -1, phaseProgress.anchorMax.x,
+            PhaseNames, coachPhase.text, coachTiming.text, ruleHint != null ? ruleHint.text : "");
+        if (assessmentPanel == null) return;
+        if (IsTimedHold)
+        {
+            skin.Metrics(qualityMetric.text, holdMetric.text.Replace("累计有效 ", ""),
+                continuousMetric.text.Replace("当前连续 ", ""), repetitionMetric.text.Replace("连续达标 ", ""),
+                $"{transport.CompletedDemonstrations}/{transport.PrescriptionDose.Total} 次");
+        }
+        else
+        {
+            var counts = repetitionMetric.text.Split('·');
+            skin.Metrics(qualityMetric.text, holdMetric.text, "", counts[0], counts.Length > 1 ? counts[1] : "");
+        }
+    }
+
     public void RenderAtSourceFrame(float frame)
     {
         bool repeated = transport.IsRunning && transport.Elapsed >= transport.PhaseTimeline.repeatEndFrame / (double)transport.PhaseTimeline.sourceClip.frameRate;
@@ -168,6 +228,7 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
         if (transport.IsRunning && transport.Hold30Timeline != null)
             CurrentSample = transport.Hold30Timeline.Evaluate(transport.Elapsed,out _,out _,out _);
         if(renderPhaseChart)chart.RenderRecorded(CurrentSample);
+        if (exercise != null) exercise.Render(CurrentSample, transport.IsRunning ? (float)transport.Elapsed : 0);
     }
 
     public void SetCaptureResolution(int width, int height)

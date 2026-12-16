@@ -11,6 +11,7 @@ namespace TaikoNight
     {
         static readonly string[] Keys = { "hard", "standard", "simple" };
         static readonly string[] ButtonNames = { "Hard", "Standard", "Simple" };
+        internal Button StartControl => start;
         static bool Prescribed => SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true;
         static readonly Color Ink = new Color(.08f, .14f, .24f);
         readonly Button[] difficulties = new Button[3];

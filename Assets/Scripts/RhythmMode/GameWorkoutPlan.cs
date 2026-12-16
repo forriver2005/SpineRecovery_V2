@@ -22,20 +22,20 @@ public sealed class GameWorkoutPlan
     {
         if(action=="birddog_star_hold")return "BirdDog_RingStar_Hold";
         if(action=="deadbug_star_hold")return "DeadBug_RingStar_Hold";
-        if (action == "birddog_hold30") return "BirdDog_RingBridge_Hold30";
-        if (action == "deadbug_hold30") return "DeadBug_RingBridge_Hold30";
+        if (action == "birddog_hold30") return "BirdDog_RingC_ThreePhaseHold";
+        if (action == "deadbug_hold30") return "DeadBug_RingC_ThreePhaseHold";
         if (action == "crunch_hold30") return "Crunch_RingBridge_Hold30";
         if (action == "lyingcat_hold30" || action == "lying_cat_hold30") return "LyingCat_RingBridge_Hold30";
-        if (action == "hipthrust_taiko" || action == "hipthrust_taiko_night") return "HipThrust_TaikoNight_Dynamic";
+        if (action == "hipthrust_taiko" || action == "hipthrust_taiko_night") return "BridgeWave_StandardFollow";
         if (action == "crunch" || action == "crunch_taiko") return "CrunchPractice_TaikoNight";
         if (action == "lyingcat" || action == "lying_cat" || action == "lying_cat_taiko") return "LyingCatPractice_TaikoNight";
         if (action == "hipthrust_curve" || action == "bridgewave") return "BridgeWave_StandardFollow";
-        if (action == "hipthrust_newscore") return "HipThrust_RingBridge_NewScoring";
+        if (action == "hipthrust_newscore") return "BridgeWave_StandardFollow";
         if (action == "hipthrust_hold30") return "HipThrust_RingBridge_Hold30";
         if (action == "sidebridge") return "SideBridge_RingBridge_Dynamic";
         if (action == "sidebridge_hold30") return "SideBridge_RingBridge_Hold30";
-        if (action == "sidebridge_right") return "SideBridgeOpposite_RingBridge_Dynamic";
-        if (action == "sidebridge_right_hold30") return "SideBridgeOpposite_RingBridge_Hold30";
+        if (action == "sidebridge_right") return "SideBridgeRight_RingBridge_Dynamic";
+        if (action == "sidebridge_right_hold30") return "SideBridgeRight_RingBridge_Hold30";
         if (action == "rightsidebridge") return "SideBridgeRight_RingBridge_Dynamic";
         if (action == "rightsidebridge_hold30") return "SideBridgeRight_RingBridge_Hold30";
         if (recordedCoach)
@@ -44,7 +44,7 @@ public sealed class GameWorkoutPlan
             {
                 case "deadbug": return "DeadBug_RingSkinC_Recorded";
                 case "birddog": return "BirdDog_RingSkinC_Recorded";
-                case "hipthrust": return "HipThrust_RingBridge_NewScoring";
+                case "hipthrust": return "BridgeWave_StandardFollow";
                 default: return null;
             }
         }
@@ -52,7 +52,7 @@ public sealed class GameWorkoutPlan
         {
             case "deadbug": return "DeadBug_RingSkinC_Recorded";
             case "birddog": return "BirdDog_RingSkinC_Recorded";
-            case "hipthrust": return "HipThrust_RingBridge_NewScoring";
+            case "hipthrust": return "BridgeWave_StandardFollow";
             default: return null;
         }
     }
@@ -63,13 +63,13 @@ public sealed class GameWorkoutPlan
         {
             case "birddog_star_hold": return "鸟狗式 · 星轨保持";
             case "deadbug_star_hold": return "死虫式 · 星轨保持";
-            case "birddog_hold30": return "鸟狗式 · 保持";
-            case "deadbug_hold30": return "死虫式 · 保持";
+            case "birddog_hold30": return "鸟狗式 · 三段保持";
+            case "deadbug_hold30": return "死虫式 · 三段保持";
             case "crunch_hold30": return "卷腹 · 保持";
             case "lyingcat_hold30":
             case "lying_cat_hold30": return "卧位猫式 · 保持";
             case "hipthrust_taiko":
-            case "hipthrust_taiko_night": return "臀桥 · 星轨敲鼓";
+            case "hipthrust_taiko_night": return "臀桥 · 曲线";
             case "crunch":
             case "crunch_taiko": return "卷腹 · 星轨敲鼓";
             case "lyingcat":
@@ -80,7 +80,7 @@ public sealed class GameWorkoutPlan
             case "hipthrust": return "臀桥";
             case "hipthrust_curve":
             case "bridgewave": return "臀桥";
-            case "hipthrust_newscore": return "臀桥 · 新评分";
+            case "hipthrust_newscore": return "臀桥 · 曲线";
             case "hipthrust_hold30": return "臀桥 · 保持";
             case "sidebridge": return "左侧桥 · 动态";
             case "sidebridge_hold30": return "左侧桥 · 保持";

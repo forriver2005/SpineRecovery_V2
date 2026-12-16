@@ -10,18 +10,20 @@ using UnityEngine.UI;
 public sealed class GameTestMenu : MonoBehaviour
 {
     public static readonly string[] Scenes = {
-        "BirdDog_RingSkinC_Recorded", "BirdDog_RingBridge_Hold30", "DeadBug_RingSkinC_Recorded", "DeadBug_RingBridge_Hold30",
-        "HipThrust_RingBridge_NewScoring", "HipThrust_RingBridge_Hold30", "SideBridge_RingBridge_Dynamic", "SideBridge_RingBridge_Hold30",
+        "BirdDog_RingSkinC_Recorded", "DeadBug_RingSkinC_Recorded",
+        "HipThrust_RingBridge_Hold30", "SideBridge_RingBridge_Dynamic", "SideBridge_RingBridge_Hold30",
         "SideBridgeRight_RingBridge_Dynamic", "SideBridgeRight_RingBridge_Hold30", "CrunchPractice_TaikoNight", "Crunch_RingBridge_Hold30",
-        "LyingCatPractice_TaikoNight", "LyingCat_RingBridge_Hold30", "HipThrust_TaikoNight_Dynamic", "BridgeWave_StandardFollow",
-        "BirdDog_RingStar_Hold", "DeadBug_RingStar_Hold"
+        "LyingCatPractice_TaikoNight", "LyingCat_RingBridge_Hold30", "BridgeWave_StandardFollow",
+        "BirdDog_RingStar_Hold", "DeadBug_RingStar_Hold",
+        "BirdDog_RingC_ThreePhaseHold", "DeadBug_RingC_ThreePhaseHold"
     };
     public static readonly string[] Titles = {
-        "鸟狗式 · 往复", "鸟狗式 · 保持", "死虫式 · 往复", "死虫式 · 保持",
-        "臀桥 · 动态", "臀桥 · 保持", "左侧桥 · 动态", "左侧桥 · 保持",
+        "鸟狗式 · 往复", "死虫式 · 往复",
+        "臀桥 · 保持", "左侧桥 · 动态", "左侧桥 · 保持",
         "右侧桥 · 动态", "右侧桥 · 保持", "卷腹 · 往复", "卷腹 · 保持",
-        "卧位猫式 · 往复", "卧位猫式 · 保持", "臀桥 · 星轨", "臀桥 · 曲线",
-        "鸟狗式 · 星轨保持", "死虫式 · 星轨保持"
+        "卧位猫式 · 往复", "卧位猫式 · 保持", "臀桥 · 曲线",
+        "鸟狗式 · 星轨保持", "死虫式 · 星轨保持",
+        "鸟狗式 · 三段保持", "死虫式 · 三段保持"
     };
     public static bool EnabledForBuild
     {

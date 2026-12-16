@@ -106,6 +106,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
                 this, belowGuide: bridgeWave != null);
         session.Changed += Refresh;
         session.Attach(this);
+        gameObject.AddComponent<MetaSpine.UI.GameScreens>();
     }
 
     private void OnDestroy()
@@ -257,6 +258,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
         var toggle = ButtonAt("动作串", uiRoot.transform, new Vector2(24, -24), new Vector2(210, 100), TogglePanel);
         workoutToggle = toggle.gameObject;
         var app = SpineRecovery.App.AppBootstrap.Instance;
+        MetaSpine.UI.GameScreens.StyleButton(toggle);
         toggle.gameObject.SetActive(!hideWorkoutToggle && app?.Training.IsV2Prescription != true);
         if (app?.Training.CurrentPlan != null)
             ButtonAt("返回手机首页", uiRoot.transform, new Vector2(245, -24), new Vector2(220, 100), () =>

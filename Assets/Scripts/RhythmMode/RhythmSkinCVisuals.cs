@@ -50,10 +50,20 @@ public sealed class RhythmSkinCVisuals : MonoBehaviour
     private readonly List<SpriteRenderer> limbLabelSources = new List<SpriteRenderer>();
     private readonly List<MaterialPropertyBlock> originalSymbolBlocks = new List<MaterialPropertyBlock>();
 
+    private RingStarMotion.RecordedRing starRing;
+
+    private void Awake()
+    {
+        if (!Application.IsPlaying(gameObject)) return;
+        var scene = gameObject.scene.name;
+        if (scene != "BirdDog_RingSkinC_Recorded" && scene != "DeadBug_RingSkinC_Recorded") return;
+        starRing = new RingStarMotion.RecordedRing(this);
+    }
+
     private void LateUpdate()
     {
         bool visible = artwork != null && artwork.activeInHierarchy;
-        if (visible && !limbLabelsInstalled) InstallLimbLabels();
+        if (starRing == null && visible && !limbLabelsInstalled) InstallLimbLabels();
         // Preview only the static labels in Scene view. Gameplay presentation stays in Play mode.
         if (!Application.IsPlaying(gameObject)) return;
         if (presentationCamera != null)
@@ -67,7 +77,8 @@ public sealed class RhythmSkinCVisuals : MonoBehaviour
             presentationCamera.orthographicSize = scale * Mathf.Max(1.95f, 4.22f / presentationCamera.aspect) / Mathf.Clamp(viewScale, 0.5f, 1f);
             presentationCamera.transform.position = layout.transform.position +
                 new Vector3(0f, 0.2f * scale, -10f);
-            FitBackgroundToView();
+            if (starRing == null) FitBackgroundToView();
+            else if (visible) starRing.Draw(presentationCamera.aspect);
         }
         if (!visible && wasVisible)
         {
@@ -78,6 +89,7 @@ public sealed class RhythmSkinCVisuals : MonoBehaviour
             coreHitTime = -100f;
         }
         wasVisible = visible;
+        if (starRing != null) return;
         for (int i = 0; i < zoneFlashes.Length; i++)
         {
             float age = Time.time - flashTimes[i];
@@ -319,6 +331,7 @@ public sealed class RhythmSkinCVisuals : MonoBehaviour
     public GameObject CreateNote(RhythmBodyTarget target, Vector3 gameplayScale)
     {
         int lane = (int)target;
+        if (starRing != null && lane < 4) return starRing.Spawn(lane);
         GameObject root = new GameObject("SkinC_Note");
         root.layer = gameObject.layer;
         Transform art = new GameObject("Visual").transform;
@@ -336,6 +349,11 @@ public sealed class RhythmSkinCVisuals : MonoBehaviour
     public void PlayResult(RhythmNoteResult result)
     {
         int lane = (int)result.Target;
+        if (starRing != null)
+        {
+            starRing.Resolve(result);
+            if (result.IsHit) return;
+        }
         if (!result.IsHit)
         {
             GameObject miss = new GameObject("SkinC_FX_Miss");

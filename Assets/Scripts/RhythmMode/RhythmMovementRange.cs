@@ -77,6 +77,13 @@ public sealed class RhythmMovementRange
             Mathf.Abs(tilt)<.7f&&Mathf.Abs(front)>.35f&&front*current.front>0;
     public bool AtEndpoint(DeadBugGamingPoseScorer scorer,RhythmBodyTarget a,RhythmBodyTarget b,bool up,Vector2 minimum)
     {
+        if (scorer.BirdDogTargets != null)
+        {
+            if (up) return RhythmPoseJudge.MeetsEndpoint(scorer,this,a,scorer.BirdDogLevel,out _) &&
+                           RhythmPoseJudge.MeetsEndpoint(scorer,this,b,scorer.BirdDogLevel,out _);
+            return TryRestEndpoint(scorer,a,out _,out var qa) && qa > 0 &&
+                   TryRestEndpoint(scorer,b,out _,out var qb) && qb > 0;
+        }
         if(current==null||!DeadBugGamingPoseScorer.FloorOrientation(scorer.UserAnimator,out float front,out float tilt)||
             Mathf.Abs(tilt)>=.7f||Mathf.Abs(front)<=.35f||front*current.front<=0)return false;
         var pose=scorer.CaptureAssessmentPose(true);
@@ -93,6 +100,12 @@ public sealed class RhythmMovementRange
     {
         progress=quality=0;
         if(!HasMatchingPosture(scorer))return false;
+        if (scorer.BirdDogTargets != null)
+        {
+            if (!scorer.BirdDogTargets.Measure(scorer.UserAnimator,target,scorer.BirdDogLevel,out progress)) return false;
+            quality = 100f * Mathf.Clamp01(progress);
+            return true;
+        }
         var pose=scorer.CaptureAssessmentPose(true);
         if(!Progress(pose,target,out progress))return false;
         if(!HasPlausibleLegDirections(pose,target,true))return false;
@@ -117,6 +130,14 @@ public sealed class RhythmMovementRange
     {
         progress=quality=0;
         if(!HasMatchingPosture(scorer))return false;
+        if (scorer.BirdDogTargets != null)
+        {
+            // No separate return level is authored. Confirm four-point support
+            // and release of the easiest target for the return diagnostic.
+            if (!scorer.BirdDogTargets.Measure(scorer.UserAnimator,target,"simple",out progress)) return false;
+            quality = progress < 1 && RelaxedPreparation.IsFourPoint(scorer.UserAnimator) ? 100 : 0;
+            return true;
+        }
         var pose=scorer.CaptureAssessmentPose(true);
         if(!Progress(pose,target,out progress))return false;
         if(!HasPlausibleLegDirections(pose,target,false))return false;
@@ -148,6 +169,12 @@ public sealed class RhythmMovementRange
         =>100*(1-Mathf.InverseLerp(leg?GameDifficultyPolicy.LegPerfectAngle:18f,leg?GameDifficultyPolicy.LegZeroAngle:70f,Vector3.Angle(actual,expected)));
     public Vector2 CurrentProgress(DeadBugGamingPoseScorer scorer,RhythmBodyTarget a,RhythmBodyTarget b)
     {
+        if (scorer.BirdDogTargets != null)
+        {
+            TryEndpoint(scorer,a,out float arm,out _);
+            TryEndpoint(scorer,b,out float leg,out _);
+            return new Vector2(Mathf.Clamp01(arm),Mathf.Clamp01(leg));
+        }
         var pose=scorer.CaptureAssessmentPose(true);Progress(pose,a,out float x);Progress(pose,b,out float y);return new Vector2(x,y);
     }
     bool Progress(Dictionary<HumanBodyBones,Vector3> pose,RhythmBodyTarget target,out float result)

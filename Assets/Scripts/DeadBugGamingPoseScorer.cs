@@ -204,6 +204,16 @@ public bool HasCurrentUserInput
     public AnatomicalPoseScore LastFrameScore => lastFrameResult;
     public AnatomicalLimbScores LastLimbScores => lastLimbScores;
     public bool IsCalibrated => calibrated;
+    public BirdDogThresholds BirdDogTargets { get; private set; }
+    public string BirdDogLevel { get; private set; }
+
+    public void BeginBirdDogMeasurement(string level)
+    {
+        if (BirdDogTargets == null) return;
+        BirdDogLevel = level;
+        BirdDogTargets.Reset();
+        if (HasFreshInput) BirdDogTargets.Capture(userAnimator);
+    }
     public bool IsFlowTestCalibrationBypassed =>
         disableCalibrationForFlowTest &&
         (Application.isEditor || Debug.isDebugBuild);
@@ -276,6 +286,8 @@ public bool HasCurrentUserInput
 
     private void Awake()
     {
+        if (TrainingActionCatalog.ForGame(gameObject.scene.name)?.Coach == CoachModeNavigation.BirdDogCoachScene)
+            BirdDogTargets = new BirdDogThresholds();
         scoringEngine = new AnatomicalMotionScoringEngine(anatomicalScoring);
         ResolveReferences();
     }
@@ -334,6 +346,8 @@ public bool HasCurrentUserInput
     private void LateUpdate()
     {
         if (UsesFiveImuCalibration) UpdateFiveImuCalibration();
+        if (BirdDogTargets != null && BirdDogLevel != null && !BirdDogTargets.Ready && HasFreshInput)
+            BirdDogTargets.Capture(userAnimator);
         if (!sessionActive || !calibrated || coachAnimator == null || userAnimator == null)
         {
             return;
@@ -752,6 +766,7 @@ public bool HasCurrentUserInput
             return;
         }
 
+        if (BirdDogTargets != null) BeginBirdDogMeasurement(SelectedDifficultyKey);
         sessionMotionEvidence.Begin(coachAnimator, userAnimator, scoringBones);
         SessionStarted?.Invoke();
     }

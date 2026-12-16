@@ -6,10 +6,12 @@ using UnityEngine;
 public partial class PoseScorer
 {
     CoachTargetCriterion coachTargetCriterion;
+    public BirdDogThresholds BirdDogTargets { get; private set; }
     bool UsesCoachTargetCriterion => coachTargetCriterion != null;
     public void ConfigureCoachTargetCriterion(Animator coach, CoachMotionPackage package)
     {
-        coachTargetCriterion = new CoachTargetCriterion(coach, userAnimator, package, preparationMaxKneeBend);
+        BirdDogTargets = package.actionId == "bird_dog" ? new BirdDogThresholds() : null;
+        coachTargetCriterion = new CoachTargetCriterion(coach, userAnimator, package, preparationMaxKneeBend, BirdDogTargets);
     }
     bool IsCoachTargetReached(BodyPart part, bool preparation = false) =>
         coachTargetCriterion != null && coachTargetCriterion.Reached(userAnimator,
@@ -34,13 +36,16 @@ internal sealed class CoachTargetCriterion
     }
     readonly Reference[] references;
     readonly string action;
+    readonly BirdDogThresholds birdDog;
     readonly float straightKneeLimit;
     readonly AnatomicalMotionScoringEngine capture = new AnatomicalMotionScoringEngine(new AnatomicalMotionScoringSettings());
     readonly HipThrustHoldGeometry hip = new HipThrustHoldGeometry();
     readonly SideBridgePoseGeometry side;
 
-    public CoachTargetCriterion(Animator coach, Animator user, CoachMotionPackage package, float straightKneeLimit)
+    public CoachTargetCriterion(Animator coach, Animator user, CoachMotionPackage package, float straightKneeLimit,
+        BirdDogThresholds birdDog)
     {
+        this.birdDog = birdDog;
         this.straightKneeLimit = straightKneeLimit;
         action = package.actionId;
         side = new SideBridgePoseGeometry(action == "side_bridge_right"
@@ -70,7 +75,7 @@ internal sealed class CoachTargetCriterion
                     SideBridgePoseGeometry.TryMeasure(patient.Animator, side.Side, out r.sideTarget);
                     references[i] = r;
                 }
-                if (action == "dead_bug" || action == "bird_dog")
+                if (action == "dead_bug")
                 {
                     var ready = references[0];
                     ready.target = new Dictionary<HumanBodyBones, Vector3>(ready.rest);
@@ -105,9 +110,22 @@ internal sealed class CoachTargetCriterion
         // evaluated against the lesson's authored poses rather than game notes.
         if (part == BodyPart.Torso || !Floor(user, out float front, out float tilt) ||
             Mathf.Abs(tilt) >= .7f || Mathf.Abs(front) <= .35f || front * r.front <= 0) return false;
+        if (action == "bird_dog")
+        {
+            if (birdDog == null || !birdDog.Ready) return false;
+            if (preparation) return true;
+            var limb = part switch
+            {
+                BodyPart.LeftArm => RhythmBodyTarget.LeftHand,
+                BodyPart.RightArm => RhythmBodyTarget.RightHand,
+                BodyPart.LeftLeg => RhythmBodyTarget.LeftFoot,
+                BodyPart.RightLeg => RhythmBodyTarget.RightFoot,
+                _ => RhythmBodyTarget.Waist
+            };
+            return birdDog.Hit(user, limb, difficulty, out _);
+        }
         Bones(part, out var primary, out var secondary);
-        var actual = action == "bird_dog" ? FiveImuVmcSession.BirdDogCoachPose(user) : null;
-        actual ??= capture.CaptureRawPose(user);
+        var actual = capture.CaptureRawPose(user);
         // Tabletop is defined by vertical forearms and level shanks. Upper-arm
         // travel towards the extension target is not a measure of wrist elevation.
         if (preparation && action == "dead_bug" && FiveImuVmcSession.DeadBugTrackers(user) is float[] trackers)

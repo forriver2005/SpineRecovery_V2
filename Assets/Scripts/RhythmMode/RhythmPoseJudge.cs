@@ -90,6 +90,9 @@ public sealed class RhythmPoseJudge : MonoBehaviour
         RhythmBodyTarget target,string difficulty,out float score)
     {
         score=0;
+        if (scorer != null && scorer.BirdDogTargets != null)
+            return reference != null && reference.HasMatchingPosture(scorer) &&
+                scorer.BirdDogTargets.Hit(scorer.UserAnimator, target, difficulty, out score);
         return reference!=null&&reference.TryEndpoint(scorer,target,out float progress,out score)&&
             progress>=GameDifficultyPolicy.MinimumExtension(difficulty,target)&&score>=GameDifficultyPolicy.HitThreshold(difficulty,target);
     }
@@ -98,6 +101,8 @@ public sealed class RhythmPoseJudge : MonoBehaviour
     {
         poseScore=0;
         if(!HasTracking(target)||reference==null)return false;
+        if (poseScorer.BirdDogTargets != null)
+            return reference.TryRestEndpoint(poseScorer,target,out _,out poseScore) && poseScore > 0;
         return reference.TryRestEndpoint(poseScorer,target,out float progress,out poseScore)&&
             progress<=(GameDifficultyPolicy.IsLeg(target) ? GameDifficultyPolicy.LegRestLimit : 1f-GameDifficultyPolicy.MinimumExtension(Difficulty,target))&&
             poseScore>=GameDifficultyPolicy.HitThreshold(Difficulty,target);

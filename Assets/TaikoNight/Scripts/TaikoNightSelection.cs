@@ -78,10 +78,7 @@ namespace TaikoNight
             Label(doseCaption, "目标次数", 0, 0, 100, 20, 10, new Color(.49f,.60f,.73f));
             DeadBugStartMenuController.HideGameDifficultyButtons(panel.gameObject);
             Bind("guide", OpenGuide);
-            Bind("Return", () => {
-                var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
-                if (training != null) training.FinishAndReturn(); else SceneManager.LoadScene("AppShell");
-            });
+            panel.Find("Return").gameObject.SetActive(false);
             var planButton = ExtraButton(panel, "动作串  >\n" + title, new Color(.19f,.29f,.40f), 0, 0, 210, 100, OpenWorkout, 25);
             Corner(planButton, false);
             planButton.gameObject.SetActive(!Prescribed);

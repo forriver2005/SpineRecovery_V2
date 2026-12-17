@@ -35,7 +35,7 @@ namespace SpineRecovery.App
         private void BuildGameControls()
         {
             // Above the preparation and report canvases, below scene loading and the pause modal.
-            gameControls = TutorialUI.Canvas("游戏暂停入口", 4000, new Vector2(1920, 1080));
+            gameControls = TutorialUI.Canvas("游戏暂停入口", 4000, new Vector2(1920, 864));
             MetaSpine.UI.GameScreens.PauseButton(gameControls.transform, PauseGame);
         }
 

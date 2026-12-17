@@ -71,7 +71,9 @@ namespace MetaSpine.UI
             status.fontSizeMin = 14;
             status.fontSizeMax = 21;
             Bind(originalStart, start.GetButton("Btn_Start"));
-            Bind(parent.Find("Return").GetComponent<Button>(), start.GetButton("Btn_Home"));
+            // End an active training session through the pause menu's confirmation.
+            parent.Find("Return")?.gameObject.SetActive(false);
+            start.SetActive("Btn_Home", false);
             var message = start.Find("Message");
             var guide = message.gameObject.AddComponent<Button>();
             guide.targetGraphic = message.Find("Fill").GetComponent<Image>();
@@ -184,6 +186,7 @@ namespace MetaSpine.UI
             hud.SetActive("StatsCard", false);
             hud.SetActive("Btn_Home", false);
             hud.SetActive("Btn_Pause", false);
+            SizePauseButton(hud.GetButton("Btn_Pause"));
             FitText("Txt_Remaining", 15);
             FitText("Txt_ActionName", 18);
             FitText("Txt_Hint", 14);
@@ -257,11 +260,19 @@ namespace MetaSpine.UI
             }
         }
 
+        static void SizePauseButton(Button button)
+        {
+            // Uniformly scale the prefab's icon, border and hit area together.
+            var rect = (RectTransform)button.transform;
+            rect.localScale = Vector3.one * (96f / rect.sizeDelta.x);
+        }
+
         internal static Button PauseButton(Transform parent, UnityEngine.Events.UnityAction click)
         {
             var template = Resources.Load<MetaSpineScreen>("MetaSpineGame/MS_Game_Ring");
             var button = Instantiate(template.GetButton("Btn_Pause"), parent);
             button.name = "暂停";
+            SizePauseButton(button);
             button.onClick.AddListener(click);
             return button;
         }

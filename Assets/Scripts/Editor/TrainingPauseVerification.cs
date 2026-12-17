@@ -77,6 +77,21 @@ public static class TrainingPauseVerification
         ((Canvas)typeof(TrainingPauseMenu).GetField("gameControls", Private).GetValue(menu)).GetComponentInChildren<Button>();
     internal static void Continue(TrainingPauseMenu menu) => Click(Buttons(menu).Single(b => b.name == "继续训练"));
 
+    private static void CheckGameControls(string scene, TrainingPauseMenu menu)
+    {
+        Canvas.ForceUpdateCanvases();
+        var pause = PauseButton(menu);
+        var rect = (RectTransform)pause.transform;
+        var size = Vector2.Scale(rect.rect.size, rect.localScale);
+        Check(Vector2.Distance(size, new Vector2(96, 96)) < .1f &&
+              rect.anchorMax == Vector2.one && rect.pivot == Vector2.one,
+              scene + " square top-right pause");
+        var buttons = UnityEngine.Object.FindObjectsOfType<Button>();
+        Check(!buttons.Any(b => b.name == "Btn_Home" || b.name == "Home" ||
+              b.GetComponentInChildren<TMPro.TMP_Text>()?.text == "返回手机首页"),
+              scene + " no direct home exit");
+    }
+
     private static System.Collections.IEnumerator ExerciseGames()
     {
         var host = new GameObject("Pause verification"); host.SetActive(false);
@@ -95,6 +110,7 @@ public static class TrainingPauseVerification
             var menu = game.GetComponent<TrainingPauseMenu>();
             Time.timeScale = 4;
             yield return null;
+            CheckGameControls(scene, menu);
             Click(PauseButton(menu));
             yield return null;
             Check(Time.timeScale == 0 && AudioListener.pause && !game.IsPlaying, scene + " pause before calibration");

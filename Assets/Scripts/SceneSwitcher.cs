@@ -35,8 +35,9 @@ public class SceneSwitcher : MonoBehaviour
     {
         // Practice menus own their StopPractice + return callback. Keep it intact.
         string scene = gameObject.scene.name;
-        if (AppBootstrap.Instance == null ||
-            (scene != PlayBackScene && !CoachModeNavigation.IsSupportedGameScene(scene))) return;
+        bool game = System.Array.IndexOf(GameTestMenu.Scenes, scene) >= 0;
+        if (!game && (AppBootstrap.Instance == null ||
+            (scene != PlayBackScene && !CoachModeNavigation.IsSupportedGameScene(scene)))) return;
 
         foreach (Button button in FindObjectsOfType<Button>(true))
         {
@@ -46,6 +47,11 @@ public class SceneSwitcher : MonoBehaviour
                 button.onClick.GetPersistentTarget(0) != this ||
                 button.onClick.GetPersistentMethodName(0) != nameof(ReturnToMobileApp)) continue;
             button.onClick = new Button.ButtonClickedEvent();
+            if (game)
+            {
+                button.gameObject.SetActive(false);
+                continue;
+            }
             button.onClick.AddListener(ReturnToMobileApp);
         }
     }

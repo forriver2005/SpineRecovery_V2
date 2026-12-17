@@ -257,14 +257,10 @@ public sealed class GameWorkoutScene : MonoBehaviour
             ((RectTransform)uiRoot.transform).sizeDelta = ((RectTransform)gameCanvas.transform).rect.size;
         }
         var app = SpineRecovery.App.AppBootstrap.Instance;
-        float left = app?.Training.CurrentPlan != null && !hideWorkoutToggle && !app.Training.IsV2Prescription ? 245 : 24;
-        var toggle = ButtonAt("动作串", uiRoot.transform, new Vector2(left, -24), new Vector2(210, 100), TogglePanel);
+        var toggle = ButtonAt("动作串", uiRoot.transform, new Vector2(24, -24), new Vector2(210, 100), TogglePanel);
         workoutToggle = toggle.gameObject;
         MetaSpine.UI.GameScreens.StyleButton(toggle);
         toggle.gameObject.SetActive(!hideWorkoutToggle && app?.Training.IsV2Prescription != true);
-        if (app?.Training.CurrentPlan != null)
-            ButtonAt("返回手机首页", uiRoot.transform, new Vector2(left + 221, -24), new Vector2(220, 100), () =>
-            { session.Cancel(); StopTraining(); app.Training.FinishAndReturn(); });
         summary = toggle.GetComponentInChildren<TMP_Text>();
         summary.fontSize = 25;
         panel = Rect("Workout Panel", uiRoot.transform, new Vector2(24, -135), new Vector2(440, 650)).gameObject;

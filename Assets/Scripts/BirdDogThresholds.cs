@@ -43,7 +43,7 @@ public sealed class BirdDogThresholds
     static int Index(string key) => key switch
     {
         "简单" or "simple" => 0,
-        "中等" or "standard" => 1,
+        "标准" or "中等" or "standard" => 1,
         "困难" or "hard" => 2,
         _ => -1
     };

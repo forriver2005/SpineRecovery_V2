@@ -1,0 +1,63 @@
+{
+    "schemaVersion": 2,
+    "actionId": "2",
+    "motionSha256": "3aaf855da406fa27063639db9a980cfbce0217bafa11e777d44f4e231d07f6ee",
+    "actionClass": "ab",
+    "actionName": "卧位猫test",
+    "actionVersion": 1,
+    "segmentIndex": 0,
+    "startFrame": 259,
+    "parts": [
+        "Hips"
+    ],
+    "levels": [
+        {
+            "name": "简单",
+            "frame": 277,
+            "time": 9.2332763671875,
+            "targets": [
+                {
+                    "part": "Hips",
+                    "displacement": {
+                        "x": 0.0010823914781212807,
+                        "y": -0.018974164500832559,
+                        "z": 0.010463577695190907
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        },
+        {
+            "name": "标准",
+            "frame": 287,
+            "time": 9.566619873046875,
+            "targets": [
+                {
+                    "part": "Hips",
+                    "displacement": {
+                        "x": -0.0007737988489679992,
+                        "y": -0.048710040748119357,
+                        "z": 0.02897307090461254
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        },
+        {
+            "name": "困难",
+            "frame": 295,
+            "time": 9.833282470703125,
+            "targets": [
+                {
+                    "part": "Hips",
+                    "displacement": {
+                        "x": -0.002062296262010932,
+                        "y": -0.07417698949575424,
+                        "z": 0.04971933737397194
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        }
+    ]
+}

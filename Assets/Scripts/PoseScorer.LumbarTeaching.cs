@@ -27,7 +27,10 @@ public partial class PoseScorer
     {
         lumbarTeachingProfile = profile;
         lumbarTeachingEvidence?.Dispose();
-        lumbarTeachingEvidence = new LumbarTeachingEvidence(profile);
+        lumbarTeachingEvidence = new LumbarTeachingEvidence(profile)
+        {
+            Difficulty = coachingDifficultyKeyOverride ?? "standard"
+        };
         scoringBones = profile.scoringBones;
         guidanceExercise = PoseGuidanceExercise.Generic;
         useSessionStartCalibration = false;

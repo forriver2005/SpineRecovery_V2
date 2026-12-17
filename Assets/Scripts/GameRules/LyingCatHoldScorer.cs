@@ -45,8 +45,8 @@ public struct LyingCatPose
 }
 
 /// <summary>
-/// Player-driven lying_cat recognizer. A/B progress is calibrated from the recorded
-/// motion, while difficulty changes required curl, form tolerance and valid hold.
+/// Player-driven lying_cat recognizer. Coach and games share the admin A/B
+/// displacement. The game still owns hold duration, return and round settlement.
 /// </summary>
 [DefaultExecutionOrder(31000)]
 public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
@@ -66,8 +66,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     private float previousProgress;
     private float progressSpeed;
     private bool hasPreviousProgress;
-    private float signedProgressSpeed, peakProgress, troughProgress, phaseSeconds;
-    private bool progressInitialized;
+    private float signedProgressSpeed, phaseSeconds;
     private float postureTotal;
     private float stabilityTotal;
     private int validSamples;
@@ -75,11 +74,10 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     private bool hasPendingRound;
     private float pendingRoundScore;
 
-    private float startProgress;
-    private float enterProgress;
-    private float exitProgress;
-    private float restProgress;
-    private float restBaselineProgress;
+    private readonly LyingCatThresholds thresholds = new LyingCatThresholds();
+    private string level;
+    private const float restProgress = LyingCatThresholds.Rest;
+    private const float enterProgress = LyingCatThresholds.Target;
     private float tolerance;
     private float targetHoldSeconds;
     private float maximumStableSpeed;
@@ -98,7 +96,6 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     public float PostureQuality => .65f * CurrentCurlQuality + .10f * CurrentChestBendQuality +
         .15f * CurrentSymmetryQuality + .10f * CurrentNeckQuality;
     private LyingCatPose baseline;
-    private bool hasBaseline;
     public float StabilityQuality { get; private set; }
     public float LastRoundScore { get; private set; }
     public bool HasCompletedRound { get; private set; }
@@ -106,7 +103,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     public bool SupportAvailable { get; private set; }
     public float ValidHoldSeconds => validHoldSeconds;
     public float TargetHoldSeconds => targetHoldSeconds;
-    // Read-only threshold for prescribed hold tasks; the existing recognizer is unchanged.
+    // The prescribed hold uses the same normalized B as the repetition game.
     public float HoldEntryProgress => enterProgress;
 
     public event Action<HipThrustPhase> PhaseChanged;
@@ -120,7 +117,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         user = trackedUser;
         restReference = restPose;
         holdReference = holdPose;
-        calibrated = Mathf.Abs(holdPose.SpineBend - restPose.SpineBend) > 0.04f;
+        calibrated = trackedUser != null && trackedUser.isHuman;
         tracker = FindTracker();
         constraint = user != null ? user.GetComponent<LyingCatAnatomicalConstraint>() : null;
         ApplyDifficultyProfile(DifficultyMode);
@@ -130,7 +127,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     {
         if (!calibrated || user == null || !user.isHuman) return false;
         active = true;
-        hasBaseline = false;
+        thresholds.Reset();
         TrackingAvailable = SupportAvailable = false;
         ResetForNextRepetition();
         SessionStarted?.Invoke(int.MaxValue);
@@ -140,7 +137,6 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     public void ResetForNextRepetition()
     {
         preparationSeen = false;
-        progressInitialized = false;
         missingSeconds = 0f;
         HasCompletedRound = false;
         LastRoundScore = 0f;
@@ -160,7 +156,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     {
         if (!calibrated || worldUp.sqrMagnitude < 0.0001f ||
             !LyingCatPose.TryCapture(avatar, out LyingCatPose pose)) return false;
-        return hasBaseline && pose.Supported && GetProgress(pose) <= restProgress;
+        return pose.Supported && thresholds.Measure(avatar, level, out float p) && p <= restProgress;
     }
 
     public void SetDifficultyMode(HipThrustDifficultyMode mode)
@@ -176,15 +172,15 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         switch (mode)
         {
             case HipThrustDifficultyMode.Easy:
-                startProgress = 0.010f; enterProgress = 0.040f; exitProgress = 0.020f; restProgress = 0.030f;
+                level = "simple";
                 tolerance = 3.50f; targetHoldSeconds = 0.15f; maximumStableSpeed = 1.00f;
                 break;
             case HipThrustDifficultyMode.Hard:
-                startProgress = 0.018f; enterProgress = 0.090f; exitProgress = 0.050f; restProgress = 0.070f;
+                level = "hard";
                 tolerance = 2.30f; targetHoldSeconds = 0.30f; maximumStableSpeed = 0.65f;
                 break;
             default:
-                startProgress = 0.012f; enterProgress = 0.060f; exitProgress = 0.030f; restProgress = 0.045f;
+                level = "standard";
                 tolerance = 2.90f; targetHoldSeconds = 0.20f; maximumStableSpeed = 0.80f;
                 break;
         }
@@ -214,14 +210,16 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
 
         SupportAvailable = pose.Supported;
         if (!pose.Supported) { LoseTracking(dt); TrackingAvailable = true; return; }
+        if (!thresholds.Ready)
+        {
+            if (!thresholds.Capture(user)) { LoseTracking(dt); return; }
+            baseline = pose;
+        }
+        if (!thresholds.Measure(user, level, out float progress)) { LoseTracking(dt); return; }
         TrackingAvailable = true;
         missingSeconds = 0f;
-        if (!hasBaseline) { baseline = pose; hasBaseline = true; }
-        RawProgress = GetProgress(pose);
-        // A brief return between beats must not inherit the preceding peak.
-        CurrentProgress = progressInitialized && preparationSeen
-            ? Mathf.Lerp(CurrentProgress, RawProgress, 1f - Mathf.Exp(-14f * dt)) : RawProgress;
-        progressInitialized = true;
+        RawProgress = progress;
+        CurrentProgress = Mathf.Clamp01(progress);
         float signedSpeed = hasPreviousProgress ? (CurrentProgress - previousProgress) / dt : 0f;
         float speed = Mathf.Abs(signedSpeed);
         signedProgressSpeed = Mathf.Lerp(signedProgressSpeed, signedSpeed, 1f - Mathf.Exp(-10f * dt));
@@ -242,7 +240,6 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         if (!preparationSeen)
         {
             preparationSeen = Confirm(HipThrustPhase.WaitingForRaise, CurrentProgress <= restProgress, dt, 0.025f);
-            if (preparationSeen) restBaselineProgress = CurrentProgress;
             CurrentLiveComparisonScore = 0f;
             LiveScoreChanged?.Invoke(0f);
             return;
@@ -263,13 +260,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         switch (Phase)
         {
             case HipThrustPhase.WaitingForRaise:
-                // Depart from the observed A baseline, including a partial A.
-                // A stationary pose in the expanded rest zone never auto-starts.
-                restBaselineProgress = Mathf.Min(restBaselineProgress, CurrentProgress);
-                float minimumDeparture = DifficultyMode == HipThrustDifficultyMode.Easy ? 0.030f :
-                    DifficultyMode == HipThrustDifficultyMode.Hard ? 0.050f : 0.040f;
-                float departureProgress = Mathf.Max(minimumDeparture, restBaselineProgress + startProgress);
-                if (Confirm(HipThrustPhase.Raising, CurrentProgress >= departureProgress, dt, 0.02f))
+                if (Confirm(HipThrustPhase.Raising, CurrentProgress > restProgress, dt, 0.02f))
                     ChangePhase(HipThrustPhase.Raising);
                 break;
             case HipThrustPhase.Raising:
@@ -286,7 +277,6 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                     dt, 0.025f)) ResetRound();
                 break;
             case HipThrustPhase.Holding:
-                peakProgress = Mathf.Max(peakProgress, CurrentProgress);
                 if (!roundSettled && CurrentProgress >= enterProgress)
                 {
                     validHoldSeconds += dt;
@@ -294,18 +284,14 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                     stabilityTotal += StabilityQuality;
                     validSamples++;
                 }
-                // Notice an intentional return near B, without waiting until
-                // the user has crossed most of the full A/B span.
-                bool returning = signedProgressSpeed < -0.012f && peakProgress - CurrentProgress >= Mathf.Max(.020f, peakProgress * .25f);
                 if (Confirm(HipThrustPhase.Lowering, phaseSeconds >= 0.035f &&
-                    (CurrentProgress <= exitProgress || returning), dt, 0.025f))
+                    CurrentProgress < enterProgress, dt, 0.025f))
                 {
                     CompleteRound();
                     ChangePhase(HipThrustPhase.Lowering);
                 }
                 break;
             case HipThrustPhase.Lowering:
-                troughProgress = Mathf.Min(troughProgress, CurrentProgress);
                 if (phaseSeconds >= 0.035f && CurrentProgress <= restProgress)
                 {
                     if (Confirm(HipThrustPhase.WaitingForRaise, true, dt, 0.025f))
@@ -315,8 +301,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
                     }
                 }
                 else if (Confirm(HipThrustPhase.Raising,
-                    CurrentProgress >= enterProgress && CurrentProgress >= troughProgress + 0.029f &&
-                    signedProgressSpeed > 0.010f, dt, 0.025f)) ChangePhase(HipThrustPhase.Raising);
+                    CurrentProgress >= enterProgress, dt, 0.025f)) ChangePhase(HipThrustPhase.Raising);
                 break;
         }
     }
@@ -352,7 +337,6 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         missingSeconds += dt;
         confirmation = 0f;
         hasPreviousProgress = false;
-        progressInitialized = false;
         signedProgressSpeed = 0f;
         CurrentLiveComparisonScore = 0f;
         LiveScoreChanged?.Invoke(0f);
@@ -384,8 +368,6 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         Phase = next;
         confirmation = 0f;
         phaseSeconds = 0f;
-        if (next == HipThrustPhase.Holding) peakProgress = CurrentProgress;
-        if (next == HipThrustPhase.Lowering) troughProgress = CurrentProgress;
         PhaseChanged?.Invoke(next);
     }
 
@@ -394,27 +376,16 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         roundSettled = false;
         hasPendingRound = false;
         pendingRoundScore = 0f;
-        restBaselineProgress = CurrentProgress;
         confirmation = validHoldSeconds = progressSpeed = postureTotal = stabilityTotal = 0f;
         validSamples = 0;
         hasPreviousProgress = false;
         signedProgressSpeed = 0f;
-        peakProgress = troughProgress = CurrentProgress;
         CurrentLiveComparisonScore = 0f;
         ChangePhase(HipThrustPhase.WaitingForRaise);
         LiveScoreChanged?.Invoke(0f);
     }
 
     private void OnDisable() => CancelSession();
-
-    private static float ReferenceProgress(float value, float rest, float hold)
-    {
-        float delta = hold - rest;
-        return Mathf.Abs(delta) < 0.0001f ? 0f : (value - rest) / delta;
-    }
-
-    private float GetProgress(LyingCatPose pose) => Mathf.Clamp01(
-        ReferenceProgress(pose.SpineBend - baseline.SpineBend, 0f, holdReference.SpineBend - restReference.SpineBend));
 
     private static float Score(float error, float perfect, float zero) =>
         100f * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(perfect, zero, error)));

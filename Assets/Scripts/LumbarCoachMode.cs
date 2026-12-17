@@ -65,8 +65,10 @@ public static class LumbarCoachMode
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
-            feedbackEnterMin = 0.050f, feedbackEnterMax = 1.65f, feedbackReleaseMin = 0.030f, feedbackReleaseMax = 1.80f, feedbackStableSeconds = 0.100f,
-            readyProgress = 0.020f, relaxedProgress = 0.040f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.060f,
+            feedbackEnterMin = LyingCatThresholds.Target, feedbackEnterMax = float.PositiveInfinity,
+            feedbackReleaseMin = LyingCatThresholds.Target, feedbackReleaseMax = float.PositiveInfinity, feedbackStableSeconds = 0.100f,
+            readyProgress = LyingCatThresholds.Target, relaxedProgress = LyingCatThresholds.Rest,
+            scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.060f,
             scoringBones = Torso,
             movementBones = TrunkMotion
         },
@@ -314,11 +316,15 @@ public sealed class LumbarTeachingEvidence : IDisposable
     private HumanPoseHandler handler;
     private HumanPose pose;
     private float[] baseline;
-    public bool HasBaseline => baseline != null;
+    readonly LyingCatThresholds cat;
+    Animator catUser;
+    public string Difficulty { get; set; } = "standard";
+    public bool HasBaseline => cat != null ? cat.Ready : baseline != null;
 
     public LumbarTeachingEvidence(LumbarCoachProfile profile)
     {
         this.profile = profile;
+        if (profile.actionId == "cat_camel") cat = new LyingCatThresholds();
         foreach (HumanBodyBones bone in profile.movementBones)
             for (int axis = 0; axis < 3; axis++)
             {
@@ -351,6 +357,12 @@ public sealed class LumbarTeachingEvidence : IDisposable
     public bool Sample(Animator user, Animator coach, out float progress)
     {
         progress = 0f;
+        if (cat != null)
+        {
+            if (!LyingCatPose.TryCapture(user, out var support) || !support.Supported) return false;
+            catUser = user;
+            return !cat.Ready || cat.Measure(user, Difficulty, out progress);
+        }
         if (!HipThrustPoseGuidance.TryCapture(user, out HipThrustPoseGeometry current) ||
             !HipThrustPoseGuidance.TryCapture(coach, out HipThrustPoseGeometry target) ||
             Mathf.Abs(current.torsoTilt - target.torsoTilt) > profile.tiltTolerance ||
@@ -385,6 +397,9 @@ public sealed class LumbarTeachingEvidence : IDisposable
         out float progress)
     {
         progress = 0f;
+        if (cat != null)
+            return LyingCatPose.TryCapture(user, out var support) && support.Supported &&
+                cat.Measure(user, Difficulty, out progress);
         if (!HasBaseline || profile.recordedStart == null ||
             profile.recordedTarget == null || !TryReadPose(user)) return false;
         progress = MeasureProgress(pose.muscles, baseline,
@@ -406,12 +421,14 @@ public sealed class LumbarTeachingEvidence : IDisposable
 
     public void CaptureBaseline()
     {
+        if (cat != null) { cat.Capture(catUser); return; }
         baseline ??= new float[pose.muscles.Length];
         pose.muscles.CopyTo(baseline, 0);
     }
 
     public bool RecoverFlexionBaseline(Animator user, Animator coach)
     {
+        if (cat != null) return Sample(user, coach, out _) && cat.Capture(user);
         if (!profile.UsesTrunkFlexion || profile.recordedStart == null || profile.recordedTarget == null ||
             !Sample(user, coach, out _)) return false;
 
@@ -438,11 +455,6 @@ public sealed class LumbarTeachingEvidence : IDisposable
             // Spine and Chest differently from the recorded coach.
             float lumbar = current[spine] - rest[spine], thoracic = current[chest] - rest[chest];
             float spineRange = target[spine] - start[spine], chestRange = target[chest] - start[chest];
-            if (profile.actionId == "cat_camel")
-            {
-                float range = spineRange + chestRange;
-                return Mathf.Abs(range) < .01f ? 0f : (lumbar + thoracic) / range;
-            }
             // The recorded curl has lumbar counter-rotation. When both joints
             // flex together, don't let that mismatch cancel chest flexion.
             if (thoracic * chestRange > 0f && lumbar * spineRange < 0f)
@@ -468,6 +480,6 @@ public sealed class LumbarTeachingEvidence : IDisposable
         return length > 0.0001f && movement >= 0.0025f ? dot / length : 0f;
     }
 
-    public void Reset() => baseline = null;
+    public void Reset() { baseline = null; cat?.Reset(); catUser = null; }
     public void Dispose() => handler?.Dispose();
 }

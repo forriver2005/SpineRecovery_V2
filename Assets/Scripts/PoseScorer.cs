@@ -695,6 +695,7 @@ public partial class PoseScorer : MonoBehaviour
     public void SetCoachingDifficultyKey(string key)
     {
         coachingDifficultyKeyOverride = string.IsNullOrEmpty(key) ? "standard" : key;
+        if (lumbarTeachingEvidence != null) lumbarTeachingEvidence.Difficulty = coachingDifficultyKeyOverride;
         DifficultyLevel level = coachingDifficultyKeyOverride == "simple"
             ? DifficultyLevel.Relaxed
             : coachingDifficultyKeyOverride == "hard" ? DifficultyLevel.Strict : DifficultyLevel.Medium;
@@ -2073,10 +2074,14 @@ public partial class PoseScorer : MonoBehaviour
         string correctionPart = null;
         foreach (BodyPart part in AllGuidanceParts)
         {
-            if ((BirdDogTargets != null ? !IsCoachTargetReached(part) :
-                guidanceCandidateParts.Contains(part) && guidancePartValidity[part]) &&
-                HasPositiveTargetTracking(part) &&
-                currentSegmentInfo.poseGuidanceRule.GetRole(part) == PoseGuidanceRegionRole.Active)
+            if (currentSegmentInfo.poseGuidanceRule.GetRole(part) != PoseGuidanceRegionRole.Active)
+                continue;
+            bool needsCorrection = BirdDogTargets != null ? !IsCoachTargetReached(part) :
+                guidanceCandidateParts.Contains(part) && guidancePartValidity[part];
+            if (part == BodyPart.Torso && lumbarTeachingProfile?.actionId == "cat_camel" &&
+                lumbarTeachingEvidence.TryGetProgress(userAnimator, out float catProgress))
+                needsCorrection = catProgress < LyingCatThresholds.Target;
+            if (needsCorrection && HasPositiveTargetTracking(part))
             { correctionPart = part.ToString(); break; }
         }
         voiceManager?.ObserveLessonCorrection(correctionPart,

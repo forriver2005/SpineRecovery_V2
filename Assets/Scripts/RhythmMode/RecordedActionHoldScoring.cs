@@ -146,7 +146,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
             // The static game is pose-driven, not the practice A->B->A state
             // machine. Re-entering B after signal loss must resume credit without
             // requiring another A pose or an increment of its private timer.
-            float targetProgress=crunch!=null?crunch.HoldEntryProgress:GameDifficultyPolicy.CatHoldExtension(difficulty);
+            float targetProgress=crunch!=null?crunch.HoldEntryProgress:cat.HoldEntryProgress;
             // Both scorers validate the base pose before publishing progress.
             bool form=crunch!=null || cat.SupportAvailable;
             Quality=crunch!=null ? crunch.PostureQuality : cat.PostureQuality;

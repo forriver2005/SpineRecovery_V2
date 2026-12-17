@@ -1360,6 +1360,7 @@ public partial class PoseScorer : MonoBehaviour
 
     public void BeginTrainingMeasurement()
     {
+        BirdDogTargets?.Reset();
         if (effectiveStabilityBones == null || effectiveStabilityBones.Length == 0)
         {
             BuildEffectiveStabilityBones();
@@ -1506,6 +1507,9 @@ public partial class PoseScorer : MonoBehaviour
     {
         guidanceInputIsFresh = !Application.isPlaying ||
             UpdateGuidanceVmcFreshness(Time.unscaledDeltaTime);
+        if (BirdDogTargets != null && continuousObservationActive && guidanceInputIsFresh &&
+            !HasHardPoseConstraint() && !BirdDogTargets.Ready)
+            BirdDogTargets.Capture(userAnimator);
         ShowMisalignedBodyParts();
         UpdateCoarseActionReadiness(Time.deltaTime);
     }
@@ -2069,7 +2073,8 @@ public partial class PoseScorer : MonoBehaviour
         string correctionPart = null;
         foreach (BodyPart part in AllGuidanceParts)
         {
-            if (guidanceCandidateParts.Contains(part) && guidancePartValidity[part] &&
+            if ((BirdDogTargets != null ? !IsCoachTargetReached(part) :
+                guidanceCandidateParts.Contains(part) && guidancePartValidity[part]) &&
                 HasPositiveTargetTracking(part) &&
                 currentSegmentInfo.poseGuidanceRule.GetRole(part) == PoseGuidanceRegionRole.Active)
             { correctionPart = part.ToString(); break; }

@@ -20,6 +20,15 @@ public sealed class RingSkinCCoachView : MonoBehaviour
     public string PhaseText => phaseLabel != null ? phaseLabel.text : "";
     public RectTransform PanelRect => panel;
 
+    internal void AttachHud(MetaSpine.UI.GameScreens hud)
+    {
+        MetaSpine.UI.GameScreens.Conceal(display.transform);
+        hud.Preview(texture);
+    }
+
+    internal void DrawHud(MetaSpine.UI.GameScreens hud) =>
+        hud.Phase(Phase, PhaseProgress, Names, phaseLabel.text, timingLabel.text);
+
     static readonly string[] Names = { "伸展", "收回" };
     static readonly Color[] Colors = { new Color(1,.49f,.67f), new Color(.73f,.61f,1) };
     Canvas display;

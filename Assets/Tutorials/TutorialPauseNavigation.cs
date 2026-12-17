@@ -57,10 +57,10 @@ public sealed class TutorialPauseNavigation : MonoBehaviour
         SceneManager.MoveGameObjectToScene(fallback.gameObject, gameObject.scene);
         if (entry.taiko == null && entry.taikoNightAction == null && entry.bridgeWave == null)
         {
-            var button = TutorialUI.Button(fallback.transform, entry.font, "暂停", Vector2.zero, new Vector2(150, 60), () =>
+            var button = MetaSpine.UI.GameScreens.PauseButton(fallback.transform, () =>
             { if (menu != null) menu.Open(); else TogglePause(); });
             var rect = (RectTransform)button.transform;
-            rect.anchorMin = rect.anchorMax = new Vector2(1, 1); rect.anchoredPosition = new Vector2(-120, -70);
+            rect.anchoredPosition = new Vector2(-48, -36);
             pauseButton = button.gameObject;
         }
         if (menu != null)
@@ -88,6 +88,7 @@ public sealed class TutorialPauseNavigation : MonoBehaviour
             int index = i;
             var button = TutorialUI.Button(parent, entry.font, Titles[i], new Vector2((i - 1) * 400, buttonsY), new Vector2(378, 62), () => Open(index), 25);
             button.name = "Open " + Scenes[i];
+            MetaSpine.UI.GameScreens.StyleButton(button);
         }
         TutorialUI.Text(parent, entry.font, "观看期间保留本局进度，返回后仍为暂停状态", new Vector2(0, hintY), new Vector2(1180, 40), 23);
     }

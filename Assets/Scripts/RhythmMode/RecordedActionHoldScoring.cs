@@ -51,6 +51,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
         if(user==null||!user.isHuman)return Ready=false;
         if(IsLimbAction)
         {
+            if(kind==ActionKind.BirdDog) calibration.BeginBirdDogMeasurement(level);
             range=new RhythmMovementRange();
             if(upStates==null||upStates.Length==0||firstTargets.Length!=upStates.Length||secondTargets.Length!=upStates.Length)return Ready=false;
         }

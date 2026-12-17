@@ -59,6 +59,25 @@ namespace BridgeWave
             if (state == BridgeWaveFollowController.RunState.Finished) phase = "本组完成";
             gamePhase.text = "教练 · " + phase;
         }
+        static readonly string[] Labels = { "抬起", "保持", "放下" };
+
+        internal void DrawHud(MetaSpine.UI.GameScreens hud)
+        {
+            var track = controller.game.standardTrack;
+            float time = controller.Session.Elapsed;
+            var sample = track.Evaluate(time, controller.game.totalCount);
+            int index = Mathf.Clamp(sample.cycle, 0, controller.game.totalCount - 1);
+            var cycle = track.cycles[index % track.cycles.Length];
+            float local = time - track.CycleStart(index);
+            int stage = sample.phase == BridgeWaveGame.Phase.Lift ? 0 :
+                sample.phase == BridgeWaveGame.Phase.Hold ? 1 : sample.phase == BridgeWaveGame.Phase.Lower ? 2 : -1;
+            if (stage > 0) local -= cycle.liftSeconds;
+            if (stage > 1) local -= cycle.holdSeconds;
+            float duration = stage == 0 ? cycle.liftSeconds : stage == 1 ? cycle.holdSeconds : cycle.lowerSeconds;
+            hud.Phase(stage, stage < 0 || duration <= 0 ? 0 : local / duration, Labels,
+                gamePhase.text.Replace("教练 · ", ""), stage < 0 ? "跟随教练完成动作" : $"剩余 {Mathf.Max(0,duration-local):0.0} 秒");
+        }
+
         void OnDestroy()
         {
             if (previewCamera != null) previewCamera.targetTexture = previousTexture;

@@ -6542,7 +6542,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   actionName: HipThrust
-  targetSceneName: HipThrust_RingBridge_NewScoring
+  targetSceneName: BridgeWave_StandardFollow
   hitArea: {fileID: 521654081}
   previewAnimator: {fileID: 4870552772799392600}
   selectionHighlight: {fileID: 1821027878}

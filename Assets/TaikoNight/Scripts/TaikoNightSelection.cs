@@ -9,6 +9,7 @@ namespace TaikoNight
     // The panel prefab contains the original RingSkinC menu graphics, buttons and layout.
     public sealed class TaikoNightSelection : MonoBehaviour
     {
+        internal Button StartControl => start;
         static bool Prescribed => SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true;
         static readonly Color Ink = new Color(.08f, .14f, .24f);
         RectTransform panel, dialog;

@@ -36,18 +36,7 @@ namespace SpineRecovery.App
         {
             // Above the preparation and report canvases, below scene loading and the pause modal.
             gameControls = TutorialUI.Canvas("游戏暂停入口", 4000, new Vector2(1920, 1080));
-            var button = TutorialUI.Button(gameControls.transform, font, "暂停", Vector2.zero,
-                new Vector2(198, 78), PauseGame, 36);
-            var rect = button.image.rectTransform;
-            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
-            rect.anchoredPosition = new Vector2(36, -24);
-            var sprite = Resources.Load<Sprite>("ActionLibrary/PauseButton");
-            if (sprite != null)
-            {
-                button.image.sprite = sprite;
-                button.image.color = Color.white;
-                button.GetComponentInChildren<TMP_Text>().enabled = false;
-            }
+            MetaSpine.UI.GameScreens.PauseButton(gameControls.transform, PauseGame);
         }
 
         internal void PauseGame()
@@ -111,6 +100,11 @@ namespace SpineRecovery.App
             }
             bool finished = game != null && game.PrescriptionSets?.Finished == true;
             bool canSkip = Training.IsV2Prescription && (!finished || Training.HasNextStepInItem);
+            if (game != null)
+            {
+                ShowGameCard(canSkip, !finished && FiveImuVmcSession.UsesModel(gameObject.scene));
+                return;
+            }
             Page("训练已暂停", calibrationRequired ? "请完成当前动作校准后继续训练" :
                 canSkip ? "跳过动作将跳过本动作剩余的教练和游戏" : "");
             float y = 145;
@@ -131,6 +125,50 @@ namespace SpineRecovery.App
             }
             Add("结束训练", y, ShowEnd);
             CoachAvatarPicker.AddPauseButton(card, new Vector2(0, y - 110), new Vector2(660, 70));
+        }
+
+        private void ShowGameCard(bool canSkip, bool canCalibrate)
+        {
+            reconnectButton = null;
+            if (card != null) RemovePanel(card.gameObject);
+            var template = Resources.Load<MetaSpine.UI.MetaSpineScreen>("MetaSpineGame/MS_PauseMenu");
+            root.transform.GetChild(0).GetComponent<Image>().color = MetaSpine.UI.MetaSpineTheme.Dim;
+            card = Instantiate((RectTransform)template.Find("Card"), root.transform);
+            var page = card.gameObject.AddComponent<MetaSpine.UI.MetaSpineScreen>();
+            var sets = game.PrescriptionSets;
+            string actionName = MetaSpine.UI.GameScreens.Title(game).Split('·')[0].Trim();
+            page.SetText("Txt_Context", actionName + " · 游戏模式" +
+                (sets == null ? "" : $" · 第 {sets.CurrentSet} / {sets.Sets} 组"));
+            page.SetText("Txt_Hint", calibrationRequired ? "请完成当前动作校准后继续训练" :
+                canSkip ? "跳过动作将跳过本动作剩余的教练和游戏" : "");
+            void Bind(string key, bool show, UnityEngine.Events.UnityAction action)
+            {
+                var button = page.GetButton(key);
+                button.name = button.GetComponentInChildren<TMP_Text>().text;
+                button.gameObject.SetActive(show);
+                button.onClick.AddListener(action);
+            }
+            Bind("Btn_Resume", !calibrationRequired, Resume);
+            Bind("Btn_Recalibrate", canCalibrate, Recalibrate);
+            Bind("Btn_SkipAction", canSkip, ShowSkip);
+            Bind("Btn_EndTraining", true, ShowEnd);
+            if (!canSkip)
+            {
+                var end = page.Get<RectTransform>("Btn_EndTraining");
+                end.sizeDelta = new Vector2(608,76);
+                end.anchoredPosition = new Vector2(56,-350);
+            }
+            var picker = page.GetButton("Btn_SwitchCoach");
+            picker.name = "SwitchCoach";
+            CoachAvatarPicker.Bind(picker);
+            var label = picker.GetComponentInChildren<TMP_Text>();
+            void RefreshCoach()
+            {
+                page.SetText("Txt_CoachName", label.text.Replace("切换教练 · ", ""));
+                label.text = "切换教练";
+            }
+            RefreshCoach();
+            picker.onClick.AddListener(RefreshCoach);
         }
 
         private void Recalibrate()

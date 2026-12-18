@@ -31,7 +31,7 @@ public sealed class GamePreparationAutoStart : MonoBehaviour
     {
         // A manual pause preserves the remaining time. On resume, recheck the pose
         // and admission before rebasing the clock on the first unpaused frame.
-        if (game != null && game.IsPaused) { readySince = -1; return; }
+        if (game != null && (game.IsPaused || game.Lesson != null)) { readySince = -1; return; }
         // Calibration and the receiver update at different points in the frame.
         // Re-evaluate the visible legacy button after both have applied their state;
         // otherwise a transient missing frame can leave it disabled indefinitely.

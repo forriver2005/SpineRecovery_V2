@@ -93,7 +93,7 @@ public sealed class GameTestMenu : MonoBehaviour
         safeArea.anchorMin = new Vector2(area.xMin / Screen.width, area.yMin / Screen.height);
         safeArea.anchorMax = new Vector2(area.xMax / Screen.width, area.yMax / Screen.height);
         safeArea.offsetMin = safeArea.offsetMax = Vector2.zero;
-        if (Input.GetKeyDown(KeyCode.Escape)) { if (panel.activeSelf) Close(); else Open(); }
+        if (entry.Lesson == null && Input.GetKeyDown(KeyCode.Escape)) { if (panel.activeSelf) Close(); else Open(); }
         SynchronizePause();
         bool visible = opened || IsPaused;
         panel.SetActive(visible);

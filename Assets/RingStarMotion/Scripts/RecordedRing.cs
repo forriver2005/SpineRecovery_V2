@@ -15,7 +15,7 @@ namespace RingStarMotion
         readonly RhythmModeController controller;
         double centerHit = double.NegativeInfinity;
 
-        sealed class Lane
+        internal sealed class Lane
         {
             readonly CssTrack[] flight;
             readonly FlowDash[] dashes;
@@ -59,9 +59,16 @@ namespace RingStarMotion
                 bool active = note != null && note.gameObject.activeInHierarchy;
                 float phase = active ? Arrival * Mathf.Clamp01((float)((time - start) /
                     System.Math.Max(.001, note.HitTime - start))) : -1;
+                Sample(phase, age, success);
+                return phase;
+            }
+
+            // Sample the same artwork from a live note or a guided practice clock.
+            internal void Sample(float phase, float age, bool hit)
+            {
                 float release = age >= 0 && age < 1f ? Arrival + age : 0;
-                float t = active ? phase : release;
-                art.SetActive(active || (success && release > 0 && age < .075f));
+                float t = phase >= 0 ? phase : release;
+                art.SetActive(phase >= 0 || (hit && release > 0 && age < .075f));
                 if (art.activeSelf)
                 {
                     foreach (var track in flight) track.Sample(t);
@@ -69,11 +76,10 @@ namespace RingStarMotion
                 }
                 fill.Sample(t);
                 arc.Sample(t);
-                float impact = success ? release : 0;
+                float impact = hit ? release : 0;
                 flash.Sample(impact);
                 ripple.Sample(impact);
                 text.Sample(impact);
-                return phase;
             }
         }
 

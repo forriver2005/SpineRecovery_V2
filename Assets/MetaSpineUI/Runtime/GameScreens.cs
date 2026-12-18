@@ -79,6 +79,8 @@ namespace MetaSpine.UI
             guide.targetGraphic = message.Find("Fill").GetComponent<Image>();
             guide.targetGraphic.raycastTarget = true;
             Bind(parent.Find("guide").GetComponent<Button>(), guide);
+            start.SetActive("Btn_Tutorial",game.HasLesson);
+            start.OnClick("Btn_Tutorial",game.OpenLesson);
             BindAuxiliary(setup?.Find("5IMU preparation button"), "开始准备", 0, -381);
             if (game.bridgeWave != null)
                 BindAuxiliary(game.bridgeWave.calibrationButton.transform, "躺姿校准", 380, -381);

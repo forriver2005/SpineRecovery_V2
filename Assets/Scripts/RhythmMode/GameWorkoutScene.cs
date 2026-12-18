@@ -35,7 +35,30 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public bool IsMenuVisible => taikoNightAction != null ? taikoNightAction.IsMenuVisible : menu.IsTrainingMenuVisible;
     public PrescriptionGameSets PrescriptionSets { get; internal set; }
     internal GamePreparationAutoStart PreparationAutoStart { get; set; }
-    internal bool CanAutoStartFromPreparation => IsMenuVisible && !IsPlaying &&
+    private MonoBehaviour lesson;
+    internal MonoBehaviour Lesson
+    {
+        get => lesson;
+        set
+        {
+            lesson = value;
+            if (taiko != null) taiko.LessonOwnsPreview = value != null;
+        }
+    }
+    internal bool HasLesson => taikoNightAction != null ||
+        RingExercise.ThreePhaseLesson.Key(gameObject.scene.name) != null ||
+        RingTutorial.LimbLesson.Supports(gameObject.scene.name) ||
+        BridgeWave.CurveLesson.Supports(gameObject.scene.name);
+
+    internal void OpenLesson()
+    {
+        if (Lesson != null || (!IsMenuVisible && !IsPaused)) return;
+        if (taikoNightAction != null) DrumLesson.Open(this);
+        else if (RingExercise.ThreePhaseLesson.Key(gameObject.scene.name) != null) RingExercise.ThreePhaseLesson.Open(this);
+        else if (BridgeWave.CurveLesson.Supports(gameObject.scene.name)) BridgeWave.CurveLesson.Open(this);
+        else if (RingTutorial.LimbLesson.Supports(gameObject.scene.name)) RingTutorial.LimbLesson.Open(this);
+    }
+    internal bool CanAutoStartFromPreparation => Lesson == null && IsMenuVisible && !IsPlaying &&
         Time.timeScale > 0f && !AudioListener.pause && session != null && !session.IsRunning &&
         (panel == null || !panel.activeInHierarchy) &&
         GetComponent<GameTestMenu>()?.IsOpen != true &&

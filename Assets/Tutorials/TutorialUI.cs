@@ -5,6 +5,25 @@ using UnityEngine.UI;
 
 public static class TutorialUI
 {
+    public static Canvas LessonCanvas(GameWorkoutScene game, string name)
+    {
+        var canvas = Canvas(name, 15100, new Vector2(1688, 780));
+        var training = game.GetComponent<GameTrainingMusic>();
+        var clock = training == null ? System.Array.Find(Object.FindObjectsOfType<RhythmSongClock>(true),
+            c => c.gameObject.scene == game.gameObject.scene) : null;
+        var clip = training != null ? training.clip : clock?.Song;
+        if (clip != null)
+        {
+            var music = canvas.gameObject.AddComponent<AudioSource>();
+            music.clip = clip;
+            music.volume = training != null ? training.volume : clock.MusicVolume;
+            music.loop = true;
+            music.ignoreListenerPause = true;
+            music.Play();
+        }
+        return canvas;
+    }
+
     public static readonly Color Panel = new Color(.045f, .045f, .14f, .97f);
     public static RectTransform Box(Transform parent, string name, Vector2 position, Vector2 size, Color color)
     {

@@ -63,7 +63,7 @@ namespace SpineRecovery.App
         private void Update()
         {
             if (leaving || Training?.CurrentPlan == null) return;
-            if (game != null && root == null && Input.GetKeyDown(KeyCode.Escape)) PauseGame();
+            if (game != null && game.Lesson == null && root == null && Input.GetKeyDown(KeyCode.Escape)) PauseGame();
             if (Time.unscaledTime >= nextImuCheck) CheckImus();
             if (IsPaused && root == null) ShowPause();
             else if (!IsPaused && root != null) Close();
@@ -150,6 +150,14 @@ namespace SpineRecovery.App
             }
             Bind("Btn_Resume", !calibrationRequired, Resume);
             Bind("Btn_Recalibrate", canCalibrate, Recalibrate);
+            page.SetActive("Btn_Tutorial",game.HasLesson);
+            page.OnClick("Btn_Tutorial",game.OpenLesson);
+            if (canCalibrate != game.HasLesson)
+            {
+                var single = page.Get<RectTransform>(canCalibrate ? "Btn_Recalibrate" : "Btn_Tutorial");
+                single.sizeDelta = new Vector2(608,76);
+                single.anchoredPosition = new Vector2(56,-260);
+            }
             Bind("Btn_SkipAction", canSkip, ShowSkip);
             Bind("Btn_EndTraining", true, ShowEnd);
             if (!canSkip)

@@ -39,7 +39,8 @@ namespace BridgeWave
         {
             var track = controller.game.standardTrack;
             var state = controller.State;
-            if (state == BridgeWaveFollowController.RunState.Ready) return;
+            if (state == BridgeWaveFollowController.RunState.Ready ||
+                (controller.workout != null && controller.workout.Lesson != null)) return;
             float time = controller.Session.Elapsed;
             var sample = track.Evaluate(time, controller.game.totalCount);
             int index = Mathf.Clamp(sample.cycle, 0, controller.game.totalCount - 1);

@@ -82,6 +82,17 @@ public sealed class TutorialPauseNavigation : MonoBehaviour
     }
     void AddLinks(Transform parent, float titleY, float buttonsY, float hintY)
     {
+        if (entry.HasLesson)
+        {
+            var template = Resources.Load<MetaSpine.UI.MetaSpineScreen>("MetaSpineGame/MS_PauseMenu");
+            var lesson = Instantiate(template.GetButton("Btn_Tutorial"), parent, false);
+            lesson.name = "Btn_Tutorial";
+            var rect = (RectTransform)lesson.transform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * .5f;
+            rect.anchoredPosition = new Vector2(0,buttonsY);
+            lesson.onClick.AddListener(entry.OpenLesson);
+            return;
+        }
         TutorialUI.Text(parent, entry.font, "玩法教程 · 中文语音自动演示", new Vector2(0, titleY), new Vector2(1180, 44), 27);
         for (int i = 0; i < Scenes.Length; i++)
         {

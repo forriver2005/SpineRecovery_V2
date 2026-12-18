@@ -130,19 +130,30 @@ namespace BridgeWave
 
         float YAt(float level) { return bottomY - (bottomY - topY) * level; }
         float SAt(float x, float t) { return t + (x - orbX) / speedPx; }
-        Vector3 W(float x, float y) { return DesignSpace.ToWorld(x, y); }
+        // Side-bridge artwork renders on its own camera, away from the world origin.
+        internal Vector3 viewOrigin;
+        internal BridgeWaveTutorial lesson;
+        internal bool lessonInputValid = true;
+        internal float trackRight = 854f;
+        Vector3 W(float x, float y) { return viewOrigin + DesignSpace.ToWorld(x, y); }
 
         // ------------------------------------------------------------------ setup
 
         void Start()
         {
+            PrepareTrack();
+        }
+
+        internal void PrepareTrack(float? displayHalfWidth = null)
+        {
+            if (bandA != null) return;
             bandA = MakeLine("TrackBandOuter", 0.34f, bandOuter, baseSortingOrder);
             bandB = MakeLine("TrackBandInner", 0.28f, bandInner, baseSortingOrder + 1);
             if (standardTrack != null)
             {
                 // LineRenderer expands perpendicular to the local tangent, not vertically.
                 // The same half-width is used by the closest-point judgement below.
-                bandB.widthMultiplier = 2f * tolerance * (bottomY - topY) * DesignSpace.PxToUnit;
+                bandB.widthMultiplier = 2f * (displayHalfWidth ?? tolerance) * (bottomY - topY) * DesignSpace.PxToUnit;
                 bandA.widthMultiplier = bandB.widthMultiplier + .06f;
             }
         }
@@ -150,6 +161,7 @@ namespace BridgeWave
         LineRenderer MakeLine(string name, float width, Color c, int order)
         {
             GameObject g = new GameObject(name);
+            g.layer = gameObject.layer;
             g.transform.SetParent(transform, false);
             LineRenderer lr = g.AddComponent<LineRenderer>();
             lr.useWorldSpace = true;
@@ -170,6 +182,7 @@ namespace BridgeWave
             while (itemPool.Count <= i)
             {
                 GameObject g = new GameObject("Item" + itemPool.Count);
+                g.layer = gameObject.layer;
                 g.transform.SetParent(transform, false);
                 SpriteRenderer r = g.AddComponent<SpriteRenderer>();
                 r.sortingOrder = baseSortingOrder + 10;
@@ -182,12 +195,17 @@ namespace BridgeWave
 
         void LateUpdate()
         {
+            RenderTrack();
+        }
+
+        internal void RenderTrack()
+        {
             float t = GameTime;
             float rep = Rep;
 
             // Track band across the whole screen
             pts.Clear();
-            for (float x = -10f; x <= 854f; x += stepPx) pts.Add(W(x, YAt(Level(SAt(x, t)))));
+            for (float x = -10f; x <= trackRight; x += stepPx) pts.Add(W(x, YAt(Level(SAt(x, t)))));
             SetPoints(bandA, pts); SetPoints(bandB, pts);
 
             // Coloured phase lines: bright ahead of the orb, fading trail behind it, dim further back
@@ -228,9 +246,9 @@ namespace BridgeWave
         int Segment(int used, float s0, float s1, float t, Color core, Color glow)
         {
             float xa = orbX + (s0 - t) * speedPx, xb = orbX + (s1 - t) * speedPx;
-            if (xb < -10f || xa > 854f) return used;
+            if (xb < -10f || xa > trackRight) return used;
             xa = Mathf.Max(xa, -10f);
-            xb = Mathf.Min(xb, 854f);
+            xb = Mathf.Min(xb, trackRight);
             if (xb - xa < 1f) return used;
             if (cores.Count <= used)
             {
@@ -299,13 +317,15 @@ namespace BridgeWave
                     bool star=i<starFractions.Length;
                     float s=standardTrack.CycleStart(k)+cycle.liftSeconds+(star?starFractions[i]*cycle.holdSeconds:cycle.holdSeconds+noteFractions[i-starFractions.Length]*cycle.lowerSeconds);
                     float x=orbX+(s-t)*speedPx;
-                    if(x<orbX-50 || x>870)continue;
+                    if(x<orbX-50 || x>trackRight+16f)continue;
                     long key=k*32+i;
                     if(t>=s && !resolved.ContainsKey(key)) resolved[key]=(judging&&inTrack)?s:-s;
                     var r=Item(n++); r.enabled=true; r.sprite=star?starSprite:noteSprite;
                     r.transform.position=W(x,YAt(Level(s)));
                     r.transform.localScale=Vector3.one * .7f;
                     r.color=Color.white;
+                    if (trackRight < 854f)
+                        r.color = new Color(1, 1, 1, Mathf.Clamp01((trackRight - x) / 24f));
                     if(resolved.TryGetValue(key,out float hit))
                     {
                         float age=t-Mathf.Abs(hit);
@@ -343,7 +363,7 @@ namespace BridgeWave
                     float hit;
                     if (!resolved.TryGetValue(key, out hit) && t >= s)
                     {
-                        bool ok = Mathf.Abs(level - itemLevel) <= tolerance;
+                        bool ok = lessonInputValid && Mathf.Abs(level - itemLevel) <= tolerance;
                         hit = ok ? s : -s;
                         resolved[key] = hit;
                         if (ok) { if (star) burstGoldAt = t; else burstLilacAt = t; }
@@ -361,7 +381,9 @@ namespace BridgeWave
                         else { a = Mathf.Lerp(1f, 0.25f, Mathf.Clamp01(d / 0.3f)); }
                     }
                     r.transform.localScale = new Vector3(sc, sc, 1f);
-                    Color c = hit < 0f && resolved.ContainsKey(key) ? new Color(0.6f, 0.6f, 0.7f, a) : new Color(1f, 1f, 1f, a);
+                    Color c = hit < 0f && resolved.ContainsKey(key)
+                        ? (lesson != null ? new Color(1f, .22f, .28f, 1f) : new Color(.6f, .6f, .7f, a))
+                        : new Color(1f, 1f, 1f, a);
                     r.color = c;
                 }
             }

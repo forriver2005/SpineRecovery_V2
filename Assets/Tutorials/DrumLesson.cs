@@ -11,7 +11,6 @@ public sealed class DrumLesson : MonoBehaviour
     Sprite[] poses;
     Image pose, up, down, judge;
     TMP_Text prompt;
-    Button replay;
     bool crunch;
     float clock;
 
@@ -44,9 +43,6 @@ public sealed class DrumLesson : MonoBehaviour
         up = Picture(chart.strip.Find("Lift0").GetComponent<SpriteRenderer>().sprite,Vector2.zero,Vector2.one*132);
         down = Picture(chart.strip.Find("Lower0").GetComponent<SpriteRenderer>().sprite,Vector2.zero,Vector2.one*132);
         prompt = TutorialUI.Text(canvas.transform,owner.font,"",new Vector2(0,-265),new Vector2(1080,90),38);
-        replay = TutorialUI.Button(canvas.transform,owner.font,"再看一次",new Vector2(0,-265),new Vector2(280,80),Play,32);
-        GameScreens.StyleButton(replay);
-        Play();
     }
 
     Image Picture(Sprite sprite,Vector2 at,Vector2 size)
@@ -58,17 +54,10 @@ public sealed class DrumLesson : MonoBehaviour
         return img;
     }
 
-    void Play()
-    {
-        clock=0;
-        replay.gameObject.SetActive(false);
-        prompt.enabled=true;
-    }
-
     void Update()
     {
         if(Input.GetKeyDown(KeyCode.Escape)||(!owner.IsMenuVisible&&!owner.IsPaused)){Close();return;}
-        if(clock>=11f)return;
+        if(clock>=9.6f)return;
         clock+=Time.unscaledDeltaTime;
         float lift=Mathf.Clamp01((clock-1f)/3f);
         float lower=Mathf.Clamp01((clock-6f)/3f);
@@ -81,7 +70,7 @@ public sealed class DrumLesson : MonoBehaviour
         judge.rectTransform.localScale=Vector3.one*(1+.12f*Mathf.Sin(clock*7));
         prompt.text=clock<4 ? (crunch?"粉色箭头到鼓心时，卷起到位":"粉色箭头到鼓心时，拱背到位") :
             clock<6 ? "稳住，等蓝色箭头" : clock<9.6f ? (crunch?"跟着蓝色箭头慢慢放下":"跟着蓝色箭头慢慢还原") : "完成一轮";
-        if(clock>=11f){prompt.enabled=false;replay.gameObject.SetActive(true);}
+        if(clock>=9.6f)StartCoroutine(TutorialUI.ReturnAfterResult(Close));
     }
 
     void OnDisable() => Close();

@@ -105,7 +105,6 @@ namespace RingExercise
         {
             replay.gameObject.SetActive(value);
             practice.gameObject.SetActive(value);
-            practice.GetComponentInChildren<TMP_Text>(true).text=Current==Round.Result?"再试一次":"我来试试";
         }
         void Watch()
         {
@@ -199,7 +198,7 @@ namespace RingExercise
             cue.text=Completed?"练习完成！":!fresh?"请检查传感器连接":
                 Pair&&success[0]!=success[1]?(success[0]?"再练右手和左腿":"再练左手和右腿"):
                 !beganLow?"请从起始姿势开始":held<2.5f?"保持到金色光点走完":"记得回到起始姿势";
-            Controls(true);
+            StartCoroutine(TutorialUI.ReturnAfterResult(Close));
         }
 
         PracticePose reference;

@@ -5,6 +5,13 @@ using UnityEngine.UI;
 
 public static class TutorialUI
 {
+    public static System.Collections.IEnumerator ReturnAfterResult(System.Action close)
+    {
+        // A lesson opened from pause must finish even at timeScale zero.
+        yield return new WaitForSecondsRealtime(3f);
+        close();
+    }
+
     public static Canvas LessonCanvas(GameWorkoutScene game, string name)
     {
         var canvas = Canvas(name, 15100, new Vector2(1688, 780));

@@ -52,7 +52,7 @@ namespace RingTutorial
             original = preview.GetCurrentAnimatorStateInfo(0);
             preview.speed = 0;
             var texture = hold ? FindObjectOfType<HipThrustRingBridgeView>(true).coachPreview : ring.previewCamera.targetTexture;
-            board = new LessonBoard(game, GameScreens.Title(game), texture, Close, Practice, Watch);
+            board = new LessonBoard(game, GameScreens.Title(game), texture, Close);
             Watch();
         }
 
@@ -162,13 +162,13 @@ namespace RingTutorial
             if (side == 0) { BeginSide(1); return; }
             Current = Round.Result;
             Completed = successes == 3;
-            board.Controls(true, true);
-            board.Message(successes switch {
+            board.ShowResult(successes switch {
                 3 => "两侧都完成了！",
                 1 => "再练一次右手和左腿",
                 2 => "再练一次左手和右腿",
-                _ => "再试一次，手脚同时到位"
+                _ => "注意手脚同时到位"
             });
+            StartCoroutine(TutorialUI.ReturnAfterResult(Close));
         }
 
         bool Check(RhythmBodyTarget target) =>

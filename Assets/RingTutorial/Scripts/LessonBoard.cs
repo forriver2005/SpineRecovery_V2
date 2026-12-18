@@ -19,15 +19,13 @@ namespace RingTutorial
         readonly SpriteRenderer note, mark, perfect, burst;
         readonly GameObject lane;
         readonly TMP_Text caption, detail, message, mode;
-        readonly Button practice, replay;
         readonly Image card, step;
         readonly TMP_Text number;
         readonly TMP_FontAsset font;
         readonly MetaSpineScreen theme;
 
         internal readonly LessonCountdown countdown;
-        public LessonBoard(GameWorkoutScene game, string title, Texture coach, UnityAction close,
-            UnityAction tryNow, UnityAction replayDemo)
+        public LessonBoard(GameWorkoutScene game, string title, Texture coach, UnityAction close)
         {
             font = game.font;
             theme = Resources.Load<MetaSpineScreen>("MetaSpineGame/MS_Game_Ring");
@@ -78,9 +76,6 @@ namespace RingTutorial
             caption.alignment=detail.alignment=TextAlignmentOptions.Left;
             detail.color=MetaSpineTheme.TextSoft;
             message = Label("",-516,-242,540,88,32);
-            replay = ButtonAt("再看一次",430,-183,205,replayDemo);
-            practice = ButtonAt("我来试试",663,-183,211,tryNow);
-            practice.image.color=MetaSpineTheme.Primary;
             countdown = new LessonCountdown(canvas,font);
         }
 
@@ -131,20 +126,15 @@ namespace RingTutorial
             art.Find("Notes_Hits").gameObject.SetActive(true);
             art.Find("Tutorial").gameObject.SetActive(true);
             card.enabled = true;
-            Controls(false);
+            mode.text = "先看示范";
         }
 
-        public void Controls(bool on, bool retry = false)
+        public void ShowResult(string text)
         {
-            if (on)
-            {
-                card.enabled = true;
-                if (practiceHint != null) practiceHint.enabled = false;
-            }
-            practice.gameObject.SetActive(on);
-            replay.gameObject.SetActive(on);
-            practice.GetComponentInChildren<TMP_Text>(true).text = retry ? "再试一次" : "我来试试";
-            mode.text = on ? "" : "先看示范";
+            card.enabled = true;
+            practiceHint.enabled = false;
+            mode.text = "";
+            Message(text);
         }
 
         public void Message(string text)
@@ -174,7 +164,6 @@ namespace RingTutorial
             if (exercise == null)
                 exercise = new PracticeRing(art, mark, hold);
             exercise.Reset();
-            Controls(false);
             caption.enabled = detail.enabled = number.enabled = step.enabled = message.enabled = card.enabled = false;
             if (practiceHint == null)
                 practiceHint = Label("",546,-157,506,100,32);

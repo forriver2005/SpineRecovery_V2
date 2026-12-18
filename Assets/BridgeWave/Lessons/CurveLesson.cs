@@ -108,7 +108,6 @@ namespace BridgeWave
         {
             retry.gameObject.SetActive(show);
             replay.gameObject.SetActive(show);
-            retry.GetComponentInChildren<TMP_Text>(true).text = Current == Stage.Result ? "再试一次" : "我来试试";
         }
 
         void Watch()
@@ -248,8 +247,13 @@ namespace BridgeWave
             Completed = !demo && reached && lowered;
             cue.text = demo ? "准备跟练" : Completed ? "练习完成！" :
                 !valid ? "请检查姿势和传感器" : !reached ? "再试一次，让光球到达金色平段" : "沿紫色下坡，慢慢放低";
+            if (!demo)
+            {
+                StartCoroutine(TutorialUI.ReturnAfterResult(Close));
+                return;
+            }
             Controls(true);
-            if (demo && owner.FiveImuReady && (Hip ? owner.bridgeWave.input.Valid : owner.scorer.HasCurrentUserInput))
+            if (owner.FiveImuReady && (Hip ? owner.bridgeWave.input.Valid : owner.scorer.HasCurrentUserInput))
                 Practice();
         }
 

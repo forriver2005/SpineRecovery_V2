@@ -71,12 +71,16 @@ namespace MetaSpine.UI
             status.fontSizeMin = 14;
             status.fontSizeMax = 21;
             Bind(originalStart, start.GetButton("Btn_Start"));
-            Bind(parent.Find("Return").GetComponent<Button>(), start.GetButton("Btn_Home"));
+            // Phone sessions already have a return control on the workout canvas.
+            if (training?.CurrentPlan != null && selection == null) start.SetActive("Btn_Home", false);
+            else Bind(parent.Find("Return").GetComponent<Button>(), start.GetButton("Btn_Home"));
             var message = start.Find("Message");
             var guide = message.gameObject.AddComponent<Button>();
             guide.targetGraphic = message.Find("Fill").GetComponent<Image>();
             guide.targetGraphic.raycastTarget = true;
             Bind(parent.Find("guide").GetComponent<Button>(), guide);
+            start.SetActive("Btn_Tutorial",game.HasLesson);
+            start.OnClick("Btn_Tutorial",game.OpenLesson);
             BindAuxiliary(setup?.Find("5IMU preparation button"), "开始准备", 0, -381);
             if (game.bridgeWave != null)
                 BindAuxiliary(game.bridgeWave.calibrationButton.transform, "躺姿校准", 380, -381);

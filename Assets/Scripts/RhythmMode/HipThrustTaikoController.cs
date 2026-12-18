@@ -143,6 +143,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
     public string RoutineStateName => routineStateName;
     public string ActionDisplayName => actionDisplayName;
     public Animator PreviewAnimator => coachPreviewAnimator;
+    internal bool LessonOwnsPreview { get; set; }
     public event Action Completed;
     public GameTrainingAssessment Assessment { get; set; }
     public HipThrustHold30Timeline.Repetition[] AssessmentRepetitions()
@@ -362,6 +363,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
 
     private void SampleCoach(Animator animator, float normalized, string stateName=null)
     {
+        if (LessonOwnsPreview && animator == coachPreviewAnimator) return;
         animator.enabled = true;
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         animator.speed = 0f;

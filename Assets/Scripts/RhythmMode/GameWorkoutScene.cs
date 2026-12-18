@@ -25,10 +25,36 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public DeadBugGamingPoseScorer Scorer => scorer;
     public FinalTrainingScore FinalScore => bridgeWave!=null?bridgeWave.FinalScore:taikoNightAction!=null?taikoNightAction.FinalScore:GetComponent<GameTrainingAssessment>()?.FinalScore;
     public bool IsPlaying { get; private set; }
+    internal bool IsPaused => bridgeWave != null ? bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Paused
+        : taikoNightAction != null ? TaikoNight.TaikoNightPracticeClock.IsPaused
+        : taiko != null ? taiko.IsPaused : coach != null && coach.IsActionPaused;
     public bool IsMenuVisible => taikoNightAction != null ? taikoNightAction.IsMenuVisible : menu.IsTrainingMenuVisible;
     public PrescriptionGameSets PrescriptionSets { get; internal set; }
     internal GamePreparationAutoStart PreparationAutoStart { get; set; }
-    internal bool CanAutoStartFromPreparation => IsMenuVisible && !IsPlaying &&
+    private MonoBehaviour lesson;
+    internal MonoBehaviour Lesson
+    {
+        get => lesson;
+        set
+        {
+            lesson = value;
+            if (taiko != null) taiko.LessonOwnsPreview = value != null;
+        }
+    }
+    internal bool HasLesson => taikoNightAction != null ||
+        RingExercise.ThreePhaseLesson.Key(gameObject.scene.name) != null ||
+        RingTutorial.LimbLesson.Supports(gameObject.scene.name) ||
+        BridgeWave.CurveLesson.Supports(gameObject.scene.name);
+
+    internal void OpenLesson()
+    {
+        if (Lesson != null || (!IsMenuVisible && !IsPaused)) return;
+        if (taikoNightAction != null) DrumLesson.Open(this);
+        else if (RingExercise.ThreePhaseLesson.Key(gameObject.scene.name) != null) RingExercise.ThreePhaseLesson.Open(this);
+        else if (BridgeWave.CurveLesson.Supports(gameObject.scene.name)) BridgeWave.CurveLesson.Open(this);
+        else if (RingTutorial.LimbLesson.Supports(gameObject.scene.name)) RingTutorial.LimbLesson.Open(this);
+    }
+    internal bool CanAutoStartFromPreparation => Lesson == null && IsMenuVisible && !IsPlaying &&
         Time.timeScale > 0f && !AudioListener.pause && session != null && !session.IsRunning &&
         (panel == null || !panel.activeInHierarchy) &&
         GetComponent<GameTestMenu>()?.IsOpen != true &&
@@ -261,8 +287,12 @@ public sealed class GameWorkoutScene : MonoBehaviour
         MetaSpine.UI.GameScreens.StyleButton(toggle);
         toggle.gameObject.SetActive(!hideWorkoutToggle && app?.Training.IsV2Prescription != true);
         if (app?.Training.CurrentPlan != null)
-            ButtonAt("返回手机首页", uiRoot.transform, new Vector2(245, -24), new Vector2(220, 100), () =>
+        {
+            var home = ButtonAt("返回手机首页", uiRoot.transform, new Vector2(24, -24), new Vector2(210, 90), () =>
             { session.Cancel(); StopTraining(); app.Training.FinishAndReturn(); });
+            MetaSpine.UI.GameScreens.StyleButton(home);
+            home.image.pixelsPerUnitMultiplier = 3f;
+        }
         summary = toggle.GetComponentInChildren<TMP_Text>();
         summary.fontSize = 25;
         panel = Rect("Workout Panel", uiRoot.transform, new Vector2(24, -135), new Vector2(440, 650)).gameObject;

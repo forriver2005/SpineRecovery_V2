@@ -18,8 +18,7 @@ public sealed class TutorialPauseNavigation : MonoBehaviour
     GameObject fallbackPanel, pauseButton;
     bool installed;
     static TutorialPauseNavigation owner;
-    bool IsPaused => entry != null && (entry.bridgeWave!=null?entry.bridgeWave.State==BridgeWave.BridgeWaveFollowController.RunState.Paused:
-        entry.taikoNightAction!=null?TaikoNight.TaikoNightPracticeClock.IsPaused:entry.taiko!=null?entry.taiko.IsPaused:entry.coach!=null&&entry.coach.IsActionPaused);
+    bool IsPaused => entry != null && entry.IsPaused;
     void TogglePause(){if(entry.bridgeWave!=null)entry.bridgeWave.TogglePause();else if(entry.taikoNightAction!=null)entry.taikoNightAction.TogglePause();else if(entry.taiko!=null)entry.taiko.TogglePause();else entry.coach?.TogglePause();}
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -44,7 +43,7 @@ public sealed class TutorialPauseNavigation : MonoBehaviour
         if (!installed) Install();
         if (fallbackPanel != null) fallbackPanel.SetActive(IsPaused && !IsTutorialOpen);
         if (pauseButton != null) pauseButton.SetActive(!IsTutorialOpen && !entry.IsMenuVisible && !IsPaused);
-        if (IsTutorialOpen || menu != null) return;
+        if (entry.Lesson != null || IsTutorialOpen || menu != null) return;
         if (Input.GetKeyDown(KeyCode.Escape) && !entry.IsMenuVisible)
         { TogglePause(); }
     }
@@ -81,6 +80,17 @@ public sealed class TutorialPauseNavigation : MonoBehaviour
     }
     void AddLinks(Transform parent, float titleY, float buttonsY, float hintY)
     {
+        if (entry.HasLesson)
+        {
+            var template = Resources.Load<MetaSpine.UI.MetaSpineScreen>("MetaSpineGame/MS_PauseMenu");
+            var lesson = Instantiate(template.GetButton("Btn_Tutorial"), parent, false);
+            lesson.name = "Btn_Tutorial";
+            var rect = (RectTransform)lesson.transform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * .5f;
+            rect.anchoredPosition = new Vector2(0,buttonsY);
+            lesson.onClick.AddListener(entry.OpenLesson);
+            return;
+        }
         TutorialUI.Text(parent, entry.font, "玩法教程 · 中文语音自动演示", new Vector2(0, titleY), new Vector2(1180, 44), 27);
         for (int i = 0; i < Scenes.Length; i++)
         {

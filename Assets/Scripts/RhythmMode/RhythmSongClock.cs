@@ -14,6 +14,8 @@ public sealed class RhythmSongClock : MonoBehaviour
     private GameWorkoutScene entry;
 
     public bool IsRunning => running;
+    internal AudioClip Song => song != null ? song : musicSource?.clip;
+    internal float MusicVolume => musicVolume;
     public double SongTime => running
         ? AudioSettings.dspTime - startDspTime + calibrationOffsetSeconds
         : 0d;

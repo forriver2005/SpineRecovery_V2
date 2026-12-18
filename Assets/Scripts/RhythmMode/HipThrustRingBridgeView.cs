@@ -41,6 +41,7 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
     readonly Image[] phaseBadges = new Image[3];
     readonly TMP_Text[] phaseBadgeLabels = new TMP_Text[3];
     RingExercise.RingExerciseChart exercise;
+    BridgeWave.SideBridgeWaveView sideWave;
     string[] exerciseLabels;
     string[] PhaseNames => exerciseLabels ?? (transport.RuleScoring!=null&&transport.RuleScoring.recordedAction!=null
         ? transport.RuleScoring.recordedAction.PhaseNames : new[]{"抬起", "保持", "放下"});
@@ -68,6 +69,13 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
 
     void Start()
     {
+        if (gameObject.scene.name is "SideBridge_RingBridge_Dynamic" or "SideBridgeRight_RingBridge_Dynamic")
+        {
+            sideWave = BridgeWave.SideBridgeWaveView.Install(this, background.sharedMaterial);
+            background = sideWave.Background;
+            renderPhaseChart = false;
+            return;
+        }
         if (gameObject.scene.name is "BirdDog_RingStar_Hold" or "DeadBug_RingStar_Hold")
             HoldAbsorb.HoldDisplay.Install(this);
         string key = gameObject.scene.name switch
@@ -217,7 +225,9 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
         else
         {
             var counts = repetitionMetric.text.Split('·');
-            skin.Metrics(qualityMetric.text, holdMetric.text, "", counts[0], counts.Length > 1 ? counts[1] : "");
+            string streak = sideWave != null && transport.IsRunning
+                ? $"{transport.RuleScoring.sideBridge.Rule.ContinuousHoldSeconds:0.0} 秒" : "";
+            skin.Metrics(qualityMetric.text, holdMetric.text, streak, counts[0], counts.Length > 1 ? counts[1] : "");
         }
     }
 
@@ -228,6 +238,7 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
         if (transport.IsRunning && transport.Hold30Timeline != null)
             CurrentSample = transport.Hold30Timeline.Evaluate(transport.Elapsed,out _,out _,out _);
         if(renderPhaseChart)chart.RenderRecorded(CurrentSample);
+        if (sideWave != null) sideWave.Render();
         if (exercise != null) exercise.Render(CurrentSample, transport.IsRunning ? (float)transport.Elapsed : 0);
     }
 

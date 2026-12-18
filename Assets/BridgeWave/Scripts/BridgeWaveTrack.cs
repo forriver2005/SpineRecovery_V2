@@ -19,8 +19,12 @@ namespace BridgeWave
         public float leadInSeconds = 1.5f;
         public float restSeconds = .6f;
         public Cycle[] cycles;
+        // Recorded side bridges may have a different gap after each repetition.
+        [NonSerialized] internal float[] recordedStarts;
         public float CycleStart(int index)
         {
+            if (recordedStarts != null && (uint)index < (uint)recordedStarts.Length)
+                return recordedStarts[index];
             float t = leadInSeconds;
             for (int i = 0; i < index; i++) t += cycles[i % cycles.Length].Duration + restSeconds;
             return t;

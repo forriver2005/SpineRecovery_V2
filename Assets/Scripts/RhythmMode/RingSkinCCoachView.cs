@@ -69,6 +69,8 @@ public sealed class RingSkinCCoachView : MonoBehaviour
 
     void LateUpdate()
     {
+        // The paused game and the lesson share the same preview animator.
+        if (entry.Lesson != null) return;
         bool visible = entry.gameCanvas.gameObject.activeInHierarchy && !entry.menu.IsTrainingMenuVisible &&
             (endMenu == null || !endMenu.activeInHierarchy);
         display.gameObject.SetActive(visible);

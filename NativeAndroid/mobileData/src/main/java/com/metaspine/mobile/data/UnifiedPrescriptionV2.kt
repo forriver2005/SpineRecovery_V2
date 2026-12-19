@@ -64,9 +64,16 @@ internal object UnifiedPrescriptionV2 {
             val exercises = exercisesFor(item)
             fun add(exercise: BuiltInExercise, coach: Boolean, sets: Int, reps: Int) {
                 val mode = if (coach) "coach" else "game"
+                val name = if (exercises.size == 2) "侧桥" else exercise.names.first()
+                val suffix = when (item.movementVariant) {
+                    "arms_only" -> " · 只动手"
+                    "legs_only" -> " · 只动脚"
+                    else -> ""
+                }
                 actions.put(JSONObject()
                     .put("actionId", "${exercise.key}_$mode")
-                    .put("actionName", if (exercises.size == 2) "侧桥" else exercise.names.first())
+                    .put("actionName", name + suffix)
+                    .apply { if (item.action == "dead_bug") put("movementVariant", item.movementVariant ?: "combined") }
                     .put("arTaskType", "${mode}_training")
                     .put("level", item.level ?: "standard")
                     .put("sets", sets).put("reps", reps)

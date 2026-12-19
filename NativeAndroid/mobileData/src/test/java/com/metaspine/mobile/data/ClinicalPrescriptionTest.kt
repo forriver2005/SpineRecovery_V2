@@ -15,6 +15,30 @@ class ClinicalPrescriptionTest {
         return order.copy(resourceManifestSha256 = order.computeManifestSha256())
     }
 
+    @Test fun deadBugVariantsKeepExistingScenesAndMatchServerManifest() {
+        for (variant in listOf("arms_only", "legs_only", "combined", null)) {
+            val original = order("dead_bug")
+            val item = original.items.single().copy(legacyId = null, movementVariant = variant)
+            val saved = original.copy(items = listOf(item))
+            val decoded = AdmissionPrescriptionV2.fromDirectiveJson(saved.toJson())
+            assertEquals(saved, decoded)
+            val steps = UnifiedPrescriptionV2.actionsFor(decoded)
+            assertEquals("DeadBugPractice", steps.getJSONObject(0).getString("sceneName"))
+            assertEquals("DeadBug_RingSkinC_Recorded", steps.getJSONObject(1).getString("sceneName"))
+            for (i in 0..1) assertEquals(variant ?: "combined", steps.getJSONObject(i).getString("movementVariant"))
+            if (variant == "arms_only") {
+                val star = saved.copy(items = listOf(item.copy(gameVariant = "star", restSeconds = 17, holdSeconds = 47)))
+                assertEquals("c14bfe9157ff1601c40670b43b05f642d1efe7342ffaf74878f67c9a4c98bf8b", star.computeManifestSha256())
+                assertEquals("DeadBug_RingStar_Hold", UnifiedPrescriptionV2.actionsFor(star).getJSONObject(1).getString("sceneName"))
+            }
+        }
+        for (action in listOf("dead_bug", "bird_dog")) {
+            val json = order(action).toJson()
+            json.getJSONArray("items").getJSONObject(0).put("movementVariant", if (action == "bird_dog") "arms_only" else "bad")
+            assertThrows(IllegalArgumentException::class.java) { AdmissionPrescriptionV2.fromJson(json) }
+        }
+    }
+
     @Test fun sideBridgeRunsEachCoachBeforeAllGamesOnThatSide() {
         for (sets in listOf(1, 2, 20)) {
             val order = order().let { it.copy(items = listOf(it.items.single().copy(sets = sets))) }

@@ -56,7 +56,8 @@ data class AdmissionPrescriptionItemV2(
     val asset: AdmissionPrescriptionAsset? = null,
     val level: String? = null,
     val gameVariant: String? = null,
-    val restSeconds: Int? = null
+    val restSeconds: Int? = null,
+    val movementVariant: String? = null
 )
 
 data class AdmissionPrescriptionV2(
@@ -80,6 +81,7 @@ data class AdmissionPrescriptionV2(
                 a.sha256, item.sets, item.reps, item.holdSeconds)).apply { item.level?.let { put(it) } }
             if (item.gameVariant != null || item.restSeconds != null)
                 row.put(JSONArray(listOf(item.gameVariant, item.restSeconds)))
+            item.movementVariant?.let { row.put(it) }
             row
         })
         val manifest = JSONArray(listOf(CONTRACT_VERSION, orderId, rows))
@@ -101,6 +103,8 @@ data class AdmissionPrescriptionV2(
                 parsed.all { it.itemId > 0 && it.sets in 1..20 && it.reps in 1..100 && it.holdSeconds in 0..600 &&
                     (it.level == null || it.level in listOf("simple", "standard", "hard")) &&
                     (it.restSeconds == null || it.restSeconds in 0..600) &&
+                    (it.movementVariant == null || it.action == "dead_bug" &&
+                        it.movementVariant in listOf("arms_only", "legs_only", "combined")) &&
                     (it.gameVariant == null || it.gameVariant in listOf("normal", "star") && it.action in listOf("dead_bug", "bird_dog") && it.holdSeconds > 0) } &&
                 parsed.distinctBy { it.itemId }.size == parsed.size &&
                 parsed.all { (it.asset == null) == (parsed.first().asset == null) }) { "处方条目或剂量异常" }
@@ -128,7 +132,8 @@ private fun parseItem(json: JSONObject, itemIdKey: String): AdmissionPrescriptio
         json.getInt("sets"), json.getInt("reps"), json.getInt("holdSeconds"), id, asset,
         if (json.has("level")) json.getString("level").also { require(it in listOf("simple", "standard", "hard")) { "处方动作难度无效" } } else null,
         if (json.has("gameVariant")) json.getString("gameVariant") else null,
-        if (json.has("restSeconds")) json.getInt("restSeconds") else null)
+        if (json.has("restSeconds")) json.getInt("restSeconds") else null,
+        if (json.has("movementVariant")) json.getString("movementVariant") else null)
 }
 
 private fun AdmissionPrescriptionItemV2.toJson(): JSONObject = JSONObject()
@@ -137,6 +142,7 @@ private fun AdmissionPrescriptionItemV2.toJson(): JSONObject = JSONObject()
     .apply {
         level?.let { put("level", it) }
         gameVariant?.let { put("gameVariant", it) }
+        movementVariant?.let { put("movementVariant", it) }
         restSeconds?.let { put("restSeconds", it) }
         if (legacyId == null) put("action", action) else put("actionId", legacyId)
         if (asset != null) {

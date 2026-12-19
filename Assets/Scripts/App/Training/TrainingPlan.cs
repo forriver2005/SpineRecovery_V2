@@ -7,6 +7,7 @@ namespace SpineRecovery.App
     {
         public string actionId;
         public string actionName;
+        public string movementVariant;
         public string arTaskType;
         public string level = "standard";
         public int sets = 1;

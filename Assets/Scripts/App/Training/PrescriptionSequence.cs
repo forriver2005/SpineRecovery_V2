@@ -22,6 +22,11 @@ namespace SpineRecovery.App
                     a.level != steps[0].level || (a.level != "simple" && a.level != "standard" && a.level != "hard"))) return false;
                 var first = TrainingActionCatalog.Find(steps[0].actionId);
                 if (first == null) return false;
+                var movement = steps[0].movementVariant;
+                if (steps.Any(step => step.movementVariant != movement)) return false;
+                if (!string.IsNullOrEmpty(movement) &&
+                    (first.Coach != "DeadBugPractice" ||
+                     (movement != "arms_only" && movement != "legs_only" && movement != "combined"))) return false;
                 bool bilateral = first.Key == "side_bridge" || first.Key == "side_bridge_hold30";
                 if (bilateral ? steps.Length < 4 || steps.Length > 42 || steps.Length % 2 != 0 : steps.Length != 2) return false;
                 // Older plans put both coaches first, then alternate left/right games.

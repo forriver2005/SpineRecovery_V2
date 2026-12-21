@@ -34,8 +34,57 @@ class ClinicalPrescriptionTest {
         }
         for (action in listOf("dead_bug", "bird_dog")) {
             val json = order(action).toJson()
-            json.getJSONArray("items").getJSONObject(0).put("movementVariant", if (action == "bird_dog") "arms_only" else "bad")
+            json.getJSONArray("items").getJSONObject(0).put("movementVariant", "bad")
             assertThrows(IllegalArgumentException::class.java) { AdmissionPrescriptionV2.fromJson(json) }
+        }
+    }
+
+    @Test fun mixedPreviewAndVariantsMatchWorkstationAndCanContinueWithoutScores() {
+        val original = order("bird_dog")
+        val bird = original.items.single().copy(legacyId = null, movementVariant = "arms_only")
+        val preview = bird.copy(itemId = 8, position = 1, action = "spine_relax", actionName = "放松脊柱",
+            asset = null, holdSeconds = 20, movementVariant = null)
+        val items = listOf(bird, preview, bird.copy(itemId = 9, position = 2, movementVariant = "legs_only"),
+            bird.copy(itemId = 10, position = 3, action = "dead_bug", movementVariant = "legs_only"))
+        val mixed = original.copy(items = items,
+            resourceManifestSha256 = "75ce32a10df0b79ee688970e9d9e446bdbf9d65b58532b7aa4d4d52cbc9cc314")
+        val decoded = AdmissionPrescriptionV2.fromDirectiveJson(mixed.toJson())
+        assertEquals(mixed.resourceManifestSha256, decoded.computeManifestSha256())
+        assertEquals(decoded, AdmissionPrescriptionV2.fromActivationJson(JSONObject(mixed.toJson().toString().replace("itemId", "id"))))
+        val actions = UnifiedPrescriptionV2.actionsFor(decoded)
+        assertEquals(8, actions.length())
+        for (i in items.indices) {
+            val coach = actions.getJSONObject(i * 2)
+            val game = actions.getJSONObject(i * 2 + 1)
+            if (i == 1) {
+                assertEquals("AppShell", coach.getString("sceneName"))
+                assertEquals("AppShell", game.getString("sceneName"))
+                assertFalse(coach.has("movementVariant"))
+            } else {
+                val base = UnifiedPrescriptionV2.actionsFor(order(items[i].action))
+                for ((j, step) in listOf(coach, game).withIndex()) {
+                    assertEquals(items[i].movementVariant, step.getString("movementVariant"))
+                    assertEquals(base.getJSONObject(j).getString("sceneName"), step.getString("sceneName"))
+                }
+            }
+        }
+        val plan = JSONObject().put("prescriptionContractVersion", 2).put("prescriptionJson", decoded.toJson().toString())
+            .put("actions", actions).put("startedAt", "2026-11-27T01:02:03.000Z")
+        val measurements = JSONArray((0 until actions.length()).map { i -> JSONObject()
+            .put("prescriptionItemId", items[i / 2].itemId).put("trainingMode", if (i % 2 == 0) "coach" else "game")
+            .put("prescriptionModeSkipped", i / 2 == 1).put("prescriptionModeCompleted", i / 2 != 1)
+            .put("completedRepetitions", if (i / 2 == 1) 0 else 4).put("scoreAvailable", false) })
+        val record = TrainingHistoryRecord("mixed", "2026-11-27T01:02:04.000Z", "", null, planJson = plan.toString())
+        val wire = UnifiedPrescriptionV2.result(record, JSONObject().put("userId", "patient1").put("actionResults", measurements))!!
+        PrescriptionResultV2.parse(wire, "patient1")
+        val rows = wire.getJSONArray("itemResults")
+        assertEquals("SKIPPED", rows.getJSONObject(1).getString("status"))
+        assertTrue(rows.getJSONObject(1).getJSONArray("modeResults").getJSONObject(1).isNull("score"))
+        assertEquals("COMPLETED", rows.getJSONObject(3).getString("status"))
+        for (bad in listOf(preview.copy(asset = bird.asset), preview.copy(movementVariant = "legs_only"))) {
+            assertThrows(IllegalArgumentException::class.java) {
+                AdmissionPrescriptionV2.fromJson(mixed.copy(items = listOf(bird, bad)).toJson())
+            }
         }
     }
 
@@ -66,7 +115,7 @@ class ClinicalPrescriptionTest {
     }
 
     @Test fun gameVariantsAndHoldDurationsSelectTheCorrectScenes() {
-        assertEquals("HipThrust_TaikoNight_Dynamic", UnifiedPrescriptionV2.actionsFor(order("hip_thrust_taiko")).getJSONObject(1).getString("sceneName"))
+        assertEquals("BridgeWave_StandardFollow", UnifiedPrescriptionV2.actionsFor(order("hip_thrust_taiko")).getJSONObject(1).getString("sceneName"))
         for (seconds in listOf(1, 30, 45, 600)) {
             val bridge = UnifiedPrescriptionV2.actionsFor(order("hip_thrust_taiko", seconds))
             assertEquals("HipThrust_RingBridge_Hold30", bridge.getJSONObject(1).getString("sceneName"))
@@ -79,7 +128,7 @@ class ClinicalPrescriptionTest {
     }
 
     @Test fun remainingGamesUseHoldsAndCurveWithIndependentRepeatedItems() {
-        val scenes = mapOf("dead_bug" to "DeadBug_RingBridge_Hold30", "bird_dog" to "BirdDog_RingBridge_Hold30",
+        val scenes = mapOf("dead_bug" to "DeadBug_RingC_ThreePhaseHold", "bird_dog" to "BirdDog_RingC_ThreePhaseHold",
             "curl_up" to "Crunch_RingBridge_Hold30", "cat_camel" to "LyingCat_RingBridge_Hold30")
         for ((key, scene) in scenes) for (seconds in listOf(1, 30, 47, 600)) {
             val actions = UnifiedPrescriptionV2.actionsFor(order(key, seconds))

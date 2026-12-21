@@ -3,7 +3,7 @@ import hashlib
 import sys
 import tarfile
 
-from package_v7_runtime import CHECKPOINT, mobile_sources
+from package_v7_runtime import CHECKPOINT, EXPERT_CHECKPOINT, EXPERT_SOURCE, mobile_sources
 
 
 def digest(data):
@@ -31,6 +31,7 @@ def verify(original, merged):
     root, = [name.split("/")[0] for name in merged if name.endswith("/" + CHECKPOINT)]
     expected = {name: digest(data.replace(b"\r\n", b"\n") if "/" not in name else data)
                 for name, data in mobile_sources(root)}
+    expected[root + "/" + EXPERT_CHECKPOINT] = digest(EXPERT_SOURCE.read_bytes())
     for name, sha in expected.items():
         assert merged.get(name) == sha, f"Missing or stale mobile source: {name}"
     for suffix in ("model-runtime-args.txt", root + "/" + CHECKPOINT,

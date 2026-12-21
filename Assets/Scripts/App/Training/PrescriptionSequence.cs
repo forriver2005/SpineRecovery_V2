@@ -20,12 +20,24 @@ namespace SpineRecovery.App
                 var steps = groups[position].ToArray();
                 if (groups[position].Key <= 0 || steps.Any(a => a.prescriptionPosition != position ||
                     a.level != steps[0].level || (a.level != "simple" && a.level != "standard" && a.level != "hard"))) return false;
+                // V2 results require two mode slots, but P16 has one model-only view.
+                if (steps[0].actionId == "spine_relax_coach")
+                {
+                    if (steps.Length != 2 || steps[1].actionId != "spine_relax_game" ||
+                        steps[0].arTaskType != "coach_training" || steps[1].arTaskType != "game_training" ||
+                        steps.Any(step => step.sceneName != "AppShell" || !string.IsNullOrEmpty(step.movementVariant) ||
+                            step.sets < 1 || step.sets > 20 || step.reps < 1 || step.reps > 100 ||
+                            step.holdSeconds != 0 || step.restSeconds < 0 || step.restSeconds > 600)) return false;
+                    steps.CopyTo(sequence, offset);
+                    offset += steps.Length;
+                    continue;
+                }
                 var first = TrainingActionCatalog.Find(steps[0].actionId);
                 if (first == null) return false;
                 var movement = steps[0].movementVariant;
                 if (steps.Any(step => step.movementVariant != movement)) return false;
                 if (!string.IsNullOrEmpty(movement) &&
-                    (first.Coach != "DeadBugPractice" ||
+                    ((first.Coach != "DeadBugPractice" && first.Coach != "BirdDogPractice") ||
                      (movement != "arms_only" && movement != "legs_only" && movement != "combined"))) return false;
                 bool bilateral = first.Key == "side_bridge" || first.Key == "side_bridge_hold30";
                 if (bilateral ? steps.Length < 4 || steps.Length > 42 || steps.Length % 2 != 0 : steps.Length != 2) return false;

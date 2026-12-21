@@ -73,7 +73,7 @@ internal object UnifiedPrescriptionV2 {
                 actions.put(JSONObject()
                     .put("actionId", "${exercise.key}_$mode")
                     .put("actionName", name + suffix)
-                    .apply { if (item.action == "dead_bug") put("movementVariant", item.movementVariant ?: "combined") }
+                    .apply { if (item.action == "dead_bug" || item.action == "bird_dog") put("movementVariant", item.movementVariant ?: "combined") }
                     .put("arTaskType", "${mode}_training")
                     .put("level", item.level ?: "standard")
                     .put("sets", sets).put("reps", reps)
@@ -93,6 +93,7 @@ internal object UnifiedPrescriptionV2 {
     }
 
     internal fun exercisesFor(item: AdmissionPrescriptionItemV2): List<BuiltInExercise> {
+        if (item.action == "spine_relax") return listOf(BuiltInExercise.SPINE_RELAX)
         if (item.action.endsWith("star_hold")) return listOf(requireNotNull(BuiltInExercise.forKey(item.action)))
         if (item.gameVariant == "star") return listOf(requireNotNull(BuiltInExercise.forKey("${item.action}_star_hold")))
         val holding = item.holdSeconds > 0 || item.action.endsWith("hold30")

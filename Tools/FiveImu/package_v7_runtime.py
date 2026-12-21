@@ -10,11 +10,13 @@ from hospital_sync import instrument_run
 TOOLS = Path(__file__).resolve().parent
 PRODUCTION = TOOLS.parents[1] / "python/production"
 CHECKPOINT = "local_models/checkpoints/v7_imuformer2p7m_joint7_20261128/checkpoint.pt"
+EXPERT_CHECKPOINT = "local_models/checkpoints/expert33_1m/checkpoint.pt"
+EXPERT_SOURCE = TOOLS.parents[1] / "Models/expert33_1m/checkpoint.pt"
 # Only live modules belong in the phone service. Keep browser exports and analysis tools out.
 MODULES = """
     __init__ accel_frame arm_prior birddog_contact birddog_floor birddog_support
     birddog_transitions bridge_contact calibration curlup_contact deadbug_floor deadbug_legs
-    exercise_calibration exercise_countdown frame_chain hold_floor input_recording layout layouts
+    exercise_calibration exercise_countdown expert33 frame_chain hold_floor input_recording layout layouts
     lyingcat_contact model_backends paths pose_calibration pose_context reach_heading recording
     rotmat run sidebridge_contact solarxr_client start_pose_constraint start_pose_fit stream_out
     web_visualizer
@@ -39,6 +41,8 @@ def add_bytes(target, name, data):
 
 
 def package(base, handoff, output):
+    if not EXPERT_SOURCE.is_file() or EXPERT_SOURCE.stat().st_size < 38_000_000:
+        raise FileNotFoundError(f"Missing expert33 weights: {EXPERT_SOURCE}")
     if not (handoff / CHECKPOINT).is_file():
         raise FileNotFoundError(handoff / CHECKPOINT)
     root = handoff.name
@@ -57,6 +61,7 @@ def package(base, handoff, output):
                              "runtime/python/runtime_contract.py", "START.txt"):
                 target.add(handoff / relative, f"{root}/{relative}",
                            filter=lambda entry: None if "__pycache__" in Path(entry.name).parts else entry)
+            target.add(EXPERT_SOURCE, f"{root}/{EXPERT_CHECKPOINT}")
             add_bytes(target, "model-runtime-args.txt", flags.encode())
             for name, data in mobile_sources(root):
                 add_bytes(target, name, data)

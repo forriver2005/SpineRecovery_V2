@@ -42,6 +42,15 @@ internal sealed class SmplVrmSkinTransfer
     private readonly Quaternion[] globalRotations = new Quaternion[24];
     private readonly Vector3[] jointPositions = new Vector3[24];
     private Vector3 appliedTranslation;
+    internal SkinnedMeshRenderer Skin => renderer;
+
+    // Include the floor offset in the translation removed on the next pose or session release.
+    internal void ShiftRoot(Vector3 worldDelta)
+    {
+        var delta = root.parent != null ? root.parent.InverseTransformVector(worldDelta) : worldDelta;
+        root.localPosition += delta;
+        appliedTranslation += delta;
+    }
 
     private SmplVrmSkinTransfer(Transform translationRoot, SkinnedMeshRenderer skin,
         SkinContract source, int boneOffset)

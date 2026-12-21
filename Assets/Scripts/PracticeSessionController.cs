@@ -408,7 +408,8 @@ public class PracticeSessionController : MonoBehaviour
                 // Yaw around the common normal preserves height between IMU samples.
                 if (imuSession != null && groundPoseVersion != imuSession.AppliedPoseVersion)
                 {
-                    userFloor = userGround.Height(avatarDirectionReference.position, up);
+                    // Expert poses already touch the local plane. Only apply the coach's display offset.
+                    userFloor = imuSession.HasGrounding ? 0f : userGround.Height(avatarDirectionReference.position, up);
                     if (!float.IsInfinity(userFloor)) groundPoseVersion = imuSession.AppliedPoseVersion;
                 }
                 float lift = coachVisual != null && !float.IsInfinity(userFloor) ? coachVisual.PracticeFloor - userFloor : 0f;

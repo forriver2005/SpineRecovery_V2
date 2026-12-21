@@ -12,7 +12,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 from production.bridge_contact import (TRUNK_BIAS_MAX_SPREAD_DEG, WAIST_FLAT_MAX_DEG, trunk_bias,
                                        waist_flat_fit)
-from production.start_pose_fit import reset_calibrator as reset_start_pose
+from production.start_pose_fit import EXPERT_START_BASE, reset_calibrator as reset_start_pose
 from production.hold_floor import CONTACT_REGIONS
 from production.pose_calibration import (
     BONE_AXES, _angle_deg, _azimuth,
@@ -76,6 +76,15 @@ EXERCISES = {
     }, "steps": [
         step("cat_neutral", "鸟狗起始姿势：四点跪姿，双手在肩下、手掌平放，双膝在髋下，背部平直，保持不动。", 8)]},
 }
+
+for variant, label in (("deadbug_legs_only", "死虫只动腿"), ("birddog_arms_only", "鸟狗只动手"),
+                       ("birddog_legs_only", "鸟狗只动腿"), ("spine_relax", "放松脊柱")):
+    base = EXERCISES[EXPERT_START_BASE[variant]]
+    pose = base["default_start_pose"]
+    spec = base["start_poses"][pose]
+    if variant == "spine_relax":
+        spec = step("supine_check", "仰卧屈膝，双脚踩地，手臂平放体侧，保持不动。")
+    EXERCISES[variant] = {"label": label, "default_start_pose": pose, "start_poses": {pose: spec}, "steps": []}
 
 # Target directions are expressed in the waist frame projected to the floor.
 # "fit" corrects heading + inclination; "check" never changes a correction.

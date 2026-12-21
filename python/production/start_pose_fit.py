@@ -266,6 +266,15 @@ def fit_calibrator(calibrator, samples, action: str, start_pose: str):
 RESET_MESSAGE = "start pose fit ({action}/{start_pose}): 无条件重置为起始姿势（{frames}帧平均）"
 
 
+# Only share the static sensor reference. Inference must keep the full action name.
+EXPERT_START_BASE = {
+    "deadbug_legs_only": "deadbug",
+    "birddog_arms_only": "birddog",
+    "birddog_legs_only": "birddog",
+    "spine_relax": "hipthrust",  # supine, knees bent, feet down, arms by sides
+}
+
+
 def reset_calibrator(calibrator, samples, action: str, start_pose: str):
     """Unconditional start-pose reset: declare the mean of `samples` to BE the start pose.
 
@@ -274,7 +283,7 @@ def reset_calibrator(calibrator, samples, action: str, start_pose: str):
     on each corrected sensor is the template rotated by that sensor's motion since the reset, so a
     user who did not move keeps producing the start pose whatever they actually did at the reset.
     Returns (True, message); (False, message) only when there is no template or no samples."""
-    key = (action, start_pose)
+    key = (EXPERT_START_BASE.get(action, action), start_pose)
     if key not in TEMPLATES or key not in WAIST_TEMPLATES:
         return False, f"start pose fit ({action}/{start_pose}): 没有起始姿势模板，无法无条件重置"
     labels = calibrator.labels

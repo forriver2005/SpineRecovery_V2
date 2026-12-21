@@ -197,6 +197,12 @@ namespace SpineRecovery.App
                 HideAppShell();
                 return;
             }
+            if (bootstrap.Training.ShowingRelaxPreview)
+            {
+                ClearAuxiliaryNavigation();
+                ShowRelaxPreview();
+                return;
+            }
             ShowAppShell();
             AppRoute route = bootstrap.State.Session == null ? AppRoute.Login :
                 auxiliaryPageOpen ? auxiliaryReturnRoute : AppRoute.Home;
@@ -329,7 +335,7 @@ namespace SpineRecovery.App
         {
             RectTransform root = QuestionnaireUi.CreateScreen(parent, "TrainingMenuPanel", ShowDevices, out GameObject panel);
             QuestionnaireUi.Header(root, "设备连接", HandlePreTrainingBack);
-            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, 112f, 620f);
+            RectTransform content = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, 112f, 716f);
             deviceOptions = content.gameObject.AddComponent<CanvasGroup>();
             RectTransform display = QuestionnaireUi.Card(content, 20f, 16f, 350f, 78f);
             Image tile = QuestionnaireUi.Box(display, "DisplayIcon", QuestionnaireUi.SecondaryButton, 14f, 12f, 13f, 52f, 52f);
@@ -363,8 +369,23 @@ namespace SpineRecovery.App
 
             QuestionnaireUi.Label(content, "请戴好眼镜和五个传感器，等待全部在线。\n点击“开始训练”后，跟随语音完成躺姿校准。", 14,
                 QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 430f, 342f, 56f);
-            QuestionnaireUi.PillButton(content, "动作示范库", 20f, 500f, 350f, 46f, false, OpenActionLibrary);
-            CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20f, 558f, 350f, 46f, false, null));
+            QuestionnaireUi.Label(content, "姿态模型", 17, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
+                FontStyle.Bold, 24f, 490f, 330f, 30f);
+            var expert = QuestionnaireUi.PillButton(content, "33组 1M · 基础贴地", 20f, 526f, 198f, 46f, false, null);
+            var original = QuestionnaireUi.PillButton(content, "原版模型", 228f, 526f, 142f, 46f, false, null);
+            void ShowSelection()
+            {
+                bool selected = FiveImuVmcSession.SelectedModel == FiveImuVmcSession.ExpertModel;
+                QuestionnaireUi.SetChoice(expert, selected, QuestionnaireUi.Primary, QuestionnaireUi.SecondaryButton,
+                    Color.white, QuestionnaireUi.Accent);
+                QuestionnaireUi.SetChoice(original, !selected, QuestionnaireUi.Primary, QuestionnaireUi.SecondaryButton,
+                    Color.white, QuestionnaireUi.Accent);
+            }
+            expert.onClick.AddListener(() => { FiveImuVmcSession.ChooseModel(true); ShowSelection(); });
+            original.onClick.AddListener(() => { FiveImuVmcSession.ChooseModel(false); ShowSelection(); });
+            ShowSelection();
+            QuestionnaireUi.PillButton(content, "动作示范库", 20f, 590f, 350f, 46f, false, OpenActionLibrary);
+            CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20f, 648f, 350f, 46f, false, null));
 
             RectTransform footer = QuestionnaireUi.Footer(root, 112f);
             trainingMenuMessage = QuestionnaireUi.Label(footer, "", 13, QuestionnaireUi.DangerText,

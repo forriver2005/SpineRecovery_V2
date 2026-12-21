@@ -14,12 +14,17 @@ os.environ["MOTION_RECOVER_HAND_AS_FOREARM"] = "1"
 sys.path[:0] = [str(root), str(root / "live_2p7m_python_20261205/runtime/python")]
 import model_pose_runtime
 from production import run
+from production.model_backends import EXPERT33_MODEL, V7SMALL_2P7M_MODEL
 from production.exercise_calibration import EXERCISES
 from production.input_recording import TimedTrackerUpdate
 from production.solarxr_client import BodyPart, TrackerSample, TrackerStatus
 
 ACTIONS = ("birddog", "lyingcat", "deadbug", "hipthrust", "crunch", "sidebridge_left", "sidebridge_right",
            "sidebridge_right")  # Manual recalibration without changing action.
+EXPERT = "--expert33" in sys.argv
+if EXPERT:
+    ACTIONS += ("sidebridge_right", "sidebridge_right")  # Same action, back to legacy, then raw again.
+    ACTIONS += ("deadbug_legs_only", "birddog_arms_only", "birddog_legs_only", "spine_relax", "birddog")
 
 
 class SyntheticTrackers:
@@ -43,7 +48,7 @@ class SyntheticTrackers:
         if client.done:
             raise StopAsyncIteration
         self.tick += 2
-        assert self.tick < 6000, "Calibration timed out"
+        assert self.tick < 600 * len(ACTIONS), "Calibration timed out"
         return TimedTrackerUpdate(self.trackers, self.start + self.tick / 60)
 
     def drain_pending(self):
@@ -66,8 +71,11 @@ class UnityClient:
         self.completed_frames = 0
         self.action = ACTIONS[self.index]
         self.pose = EXERCISES[self.action]["default_start_pose"]
-        self.controls.put_nowait(dict(command="actionSelect", action=self.action))
-        self.controls.put_nowait(dict(command="exerciseCalibrationStart", action=self.action, startPose=self.pose))
+        self.raw = EXPERT and self.index != 8
+        self.model = EXPERT33_MODEL if self.raw else V7SMALL_2P7M_MODEL
+        self.controls.put_nowait(dict(command="actionSelect", action=self.action, model=self.model))
+        self.controls.put_nowait(dict(command="exerciseCalibrationStart", action=self.action,
+                                      model=self.model, startPose=self.pose))
 
     async def send(self, payload):
         frame = json.loads(payload)
@@ -77,6 +85,15 @@ class UnityClient:
             return
         status = frame["exerciseCalibration"]
         state = frame["actionState"]
+        assert frame["model"] == state["model"] == self.model
+        if self.raw:
+            assert not frame["postprocessingEnabled"] and frame["joints"] == frame["rawJoints"]
+            assert frame["rootTranslation"] == [0., 0., 0.]
+            assert frame["protocolId"] == {"deadbug":"P01", "birddog":"P04", "lyingcat":"P07",
+                                           "sidebridge_left":"P08", "sidebridge_right":"P09",
+                                           "crunch":"P10", "hipthrust":"P11", "deadbug_legs_only":"P03",
+                                           "birddog_arms_only":"P05", "birddog_legs_only":"P06",
+                                           "spine_relax":"P16"}[self.action]
         sync = json.loads(frame["calibrationSyncJson"])
         assert state["action"] == sync["action"] == status["action"] == self.action
         assert sync["calibrationSessionId"] == state["calibrationSessionId"]
@@ -91,13 +108,13 @@ class UnityClient:
         if outcome == "complete":
             assert self.phases == {"preparing", "running", "complete"}
             assert state["startPose"] == sync["startPose"] == self.pose
-            assert frame["postprocessingEnabled"] and "重置" in status["results"][-1]
+            assert frame["postprocessingEnabled"] == (not self.raw) and "重置" in status["results"][-1]
             assert not np.allclose(np.reshape(frame["joints"], (24, 4)), [0, 0, 0, 1])
             self.completed_frames += 1
             # Keep inferring past the model's reference window after both resets.
             if self.completed_frames == 32:
                 assert len(sync["modelReferences"]) == 5
-                print("PASS", self.action, state["calibrationSessionId"], flush=True)
+                print("PASS", self.model, self.action, state["calibrationSessionId"], flush=True)
                 self.select_next()
 
 

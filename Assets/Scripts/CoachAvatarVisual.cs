@@ -40,6 +40,15 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
         private readonly SkinnedMeshRenderer[] skins;
         private readonly Mesh mesh = new Mesh();
         private readonly List<Vector3> vertices = new List<Vector3>();
+        private readonly bool includeHidden;
+
+        // Some games hide the patient mesh while continuing to score its pose.
+        internal GroundSampler(SkinnedMeshRenderer patient)
+        {
+            skins = new[] { patient };
+            includeHidden = true;
+            mesh.MarkDynamic();
+        }
 
         internal GroundSampler(Animator animator)
         {
@@ -52,7 +61,7 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
             float lowest = float.PositiveInfinity;
             foreach (var skin in skins)
             {
-                if (!skin || !skin.enabled || skin.forceRenderingOff) continue;
+                if (!skin || (!includeHidden && (!skin.enabled || skin.forceRenderingOff))) continue;
                 skin.BakeMesh(mesh, true);
                 var matrix = skin.transform.localToWorldMatrix;
                 Vector3 normal = matrix.transpose.MultiplyVector(up);
@@ -74,7 +83,11 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
             return lowest;
         }
 
-        public void Dispose() => Object.Destroy(mesh);
+        public void Dispose()
+        {
+            if (Application.isPlaying) Object.Destroy(mesh);
+            else Object.DestroyImmediate(mesh);
+        }
     }
 
     internal void CapturePreparation(CoachMotionFrame frame)

@@ -18,7 +18,8 @@ if TYPE_CHECKING:
 
 
 V7SMALL_2P7M_MODEL = "v7_imuformer2p7m_joint7_20261128"
-SUPPORTED_MODELS = (V7SMALL_2P7M_MODEL,)
+EXPERT33_MODEL = "expert33_1m"
+SUPPORTED_MODELS = (V7SMALL_2P7M_MODEL, EXPERT33_MODEL)
 V7SMALL_MODELS = frozenset(SUPPORTED_MODELS)
 DEFAULT_MODEL = V7SMALL_2P7M_MODEL
 V7SMALL_ACTIONS = (
@@ -32,9 +33,11 @@ V7SMALL_ACTIONS = (
 )
 
 WAIST_MODEL_FILES = {
+    EXPERT33_MODEL: ("production.expert33", "expert33_1m/checkpoint.pt"),
     V7SMALL_2P7M_MODEL: ("small_imudino_2p7m", "v7_imuformer2p7m_joint7_20261128/checkpoint.pt"),
 }
 WAIST_MODEL_LABELS = {
+    EXPERT33_MODEL: "33 sessions · 1M experts (raw)",
     V7SMALL_2P7M_MODEL: "Small IMUDINO 2.7M",
 }
 WAIST_CHECKPOINT_ROOT = paths.waist_checkpoint
@@ -416,7 +419,8 @@ def _load_adapter(adapter_module: str, checkpoint: Path):
     code_root = str(paths.workspace_root / "local_models" / "model_code")
     if code_root not in sys.path:
         sys.path.insert(0, code_root)
-    module = importlib.import_module(f"{adapter_module}.stream_entry")
+    module = importlib.import_module(adapter_module if adapter_module.startswith("production.")
+                                     else f"{adapter_module}.stream_entry")
     return module.StreamAdapter(checkpoint)
 
 

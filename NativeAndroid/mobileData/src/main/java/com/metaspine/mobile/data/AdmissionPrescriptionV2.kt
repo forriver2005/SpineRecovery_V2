@@ -3,8 +3,9 @@ package com.metaspine.mobile.data
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Each supported prescription has a shipped coach and game scene. */
+/** Bundled routes. The model preview uses the app shell for both V2 result slots. */
 internal enum class BuiltInExercise(val key: String, val legacyNumber: String, val coach: String, val game: String, vararg val names: String) {
+    SPINE_RELAX("spine_relax", "spine_relax", "AppShell", "AppShell", "放松脊柱"),
     DEAD_BUG("dead_bug", "7", "DeadBugPractice", "DeadBug_RingSkinC_Recorded", "死虫", "死虫式"),
     BIRD_DOG("bird_dog", "8", "BirdDogPractice", "BirdDog_RingSkinC_Recorded", "鸟狗", "鸟狗式"),
     HIP_THRUST("hip_thrust", "4", "HipThrustPractice", "BridgeWave_StandardFollow", "臀桥"),
@@ -103,11 +104,12 @@ data class AdmissionPrescriptionV2(
                 parsed.all { it.itemId > 0 && it.sets in 1..20 && it.reps in 1..100 && it.holdSeconds in 0..600 &&
                     (it.level == null || it.level in listOf("simple", "standard", "hard")) &&
                     (it.restSeconds == null || it.restSeconds in 0..600) &&
-                    (it.movementVariant == null || it.action == "dead_bug" &&
+                    (it.movementVariant == null || it.action in listOf("dead_bug", "bird_dog") &&
                         it.movementVariant in listOf("arms_only", "legs_only", "combined")) &&
                     (it.gameVariant == null || it.gameVariant in listOf("normal", "star") && it.action in listOf("dead_bug", "bird_dog") && it.holdSeconds > 0) } &&
                 parsed.distinctBy { it.itemId }.size == parsed.size &&
-                parsed.all { (it.asset == null) == (parsed.first().asset == null) }) { "处方条目或剂量异常" }
+                parsed.none { it.action == "spine_relax" && it.asset != null } &&
+                parsed.filterNot { it.action == "spine_relax" }.map { it.asset != null }.distinct().size <= 1) { "处方条目或剂量异常" }
             return AdmissionPrescriptionV2(json.getLong("orderId"), version, json.getString("resourceManifestSha256"), parsed)
         }
 

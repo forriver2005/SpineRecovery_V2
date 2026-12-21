@@ -21,7 +21,7 @@ class BuiltInPrescriptionTest {
     }
 
     @Test fun onlyCompleteBuiltInRoutesAreSelectable() {
-        assertEquals(setOf("dead_bug", "bird_dog", "hip_thrust", "side_bridge", "side_bridge_right",
+        assertEquals(setOf("spine_relax", "dead_bug", "bird_dog", "hip_thrust", "side_bridge", "side_bridge_right",
             "cat_camel", "curl_up", "hip_thrust_taiko", "hip_thrust_hold30", "side_bridge_hold30", "side_bridge_right_hold30",
             "dead_bug_star_hold", "bird_dog_star_hold", "dead_bug_hold30", "bird_dog_hold30", "curl_up_hold30", "cat_camel_hold30", "hip_thrust_curve"),
             BuiltInExercise.entries.map { it.key }.toSet())

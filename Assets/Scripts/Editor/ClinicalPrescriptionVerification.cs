@@ -15,6 +15,12 @@ public static class ClinicalPrescriptionVerification
     {
         MainIntegrationVerification.Run();
         PostActionFeedbackVerification.Run();
+        RunSequences();
+    }
+
+    public static void RunSequences()
+    {
+        if (!Application.isBatchMode) throw new InvalidOperationException("Run in a batch-mode editor.");
         string path = JsonFileStore.PathFor("unified-training-session.json");
         byte[] original = File.Exists(path) ? File.ReadAllBytes(path) : null;
         var host = new GameObject("Clinical prescription verification");
@@ -27,6 +33,7 @@ public static class ClinicalPrescriptionVerification
             typeof(AppBootstrap).GetField("<Instance>k__BackingField", Private).SetValue(null, app);
             var live = host.AddComponent<SpineFlowTrainingSession>();
             typeof(SpineFlowTrainingSession).GetField("instance", Private).SetValue(null, live);
+            VerifyVariantsAndPreview(service);
             foreach (bool hold in new[] { false, true })
             foreach (int sets in new[] { 1, 2, 20 })
             {
@@ -93,6 +100,161 @@ public static class ClinicalPrescriptionVerification
             UnityEngine.Object.DestroyImmediate(host);
             if (original == null) { if (File.Exists(path)) File.Delete(path); }
             else File.WriteAllBytes(path, original);
+        }
+    }
+
+    private static void VerifyModelRoutes(TrainingSessionService service, GameObject view)
+    {
+        var sessionType = typeof(GameWorkoutScene).Assembly.GetType("FiveImuVmcSession", true);
+        var sceneAction = sessionType.GetMethod("ActionForScene", Private);
+        var resolve = sessionType.GetMethod("ResolveAction", Private);
+        var protocol = sessionType.GetMethod("ProtocolFor", Private);
+        var offset = typeof(TrainingSessionService).GetField("actionOffset", Private);
+        string[] expected = { "P16", "P16", "P05", "P05", "P06", "P06", "P03", "P03" };
+        string Code(string action) => (string)protocol.Invoke(null, new object[] { action });
+        const string expert = "expert33_1m";
+        string original = (string)sessionType.GetField("OriginalModel", Private).GetRawConstantValue();
+        string selected = (string)sessionType.GetProperty("SelectedModel", Private).GetValue(null);
+        Check((string)sceneAction.Invoke(null, new object[] { "AppShell" }) == "spine_relax", "Preview selects P16");
+        try
+        {
+            for (int i = 2; i < expected.Length; i++)
+            {
+                offset.SetValue(service, i);
+                var step = service.CurrentPlan.actions[i];
+                string Resolve(string model) => (string)resolve.Invoke(null,
+                    new object[] { step.sceneName, step.movementVariant, model });
+                string current = (string)sceneAction.Invoke(null, new object[] { step.sceneName });
+                Check(current == Resolve(selected) && Code(Resolve(expert)) == expected[i] &&
+                    Code(Resolve(original)) == (i < 6 ? "P04" : "P01"),
+                    service.CurrentPlan.gender + " " + step.sceneName + " " + step.movementVariant + " -> " + expected[i]);
+                Check(sceneAction.Invoke(null, new object[] { "AppShell" }) == null, "No P16 outside preview");
+            }
+        }
+        finally { offset.SetValue(service, 0); }
+
+        var receiver = view.GetComponentInChildren<EVMC4U.ExternalReceiver>();
+        Check(receiver != null && receiver.Model != null, "P16 has a bound avatar");
+        var session = view.AddComponent(sessionType);
+        void Assign(string field, object value) => sessionType.GetField(field, Private).SetValue(session, value);
+        Assign("trainingScene", view.scene);
+        Check((bool)Call(session, "TryBindReceiver"), "P16 receiver has a valid skin");
+        Assign("action", "spine_relax");
+        Assign("startPose", "supine");
+        Assign("activeModel", expert);
+        Assign("calibrationSessionId", 7);
+        Call(session, "BeginPoseApplication");
+        try
+        {
+            var animator = receiver.Model.GetComponent<Animator>();
+            var head = animator.GetBoneTransform(HumanBodyBones.Head);
+            var frameType = sessionType.GetNestedType("Frame", Private);
+            var frame = JsonUtility.FromJson("{\"model\":\"expert33_1m\",\"protocolId\":\"P11\",\"frame\":1," +
+                "\"actionState\":{\"action\":\"spine_relax\",\"startPose\":\"supine\",\"calibrationSessionId\":7}," +
+                "\"rootTranslation\":[0,0,0]}", frameType);
+            var joints = new float[96];
+            for (int j = 3; j < joints.Length; j += 4) joints[j] = 1f;
+            frameType.GetField("joints").SetValue(frame, joints);
+            Call(session, "Accept", frame);
+            Check(sessionType.GetField("pending", Private).GetValue(session) == null, "Reject stale P11 in P16");
+            frameType.GetField("protocolId").SetValue(frame, "P16");
+            var preview = receiver.GetComponent("RelaxPosePreview");
+            var camera = view.GetComponentInChildren<Camera>();
+            string sample = Environment.GetEnvironmentVariable("SPINE_TEST_RELAX_FRAMES");
+            using var input = string.IsNullOrEmpty(sample) ? null : new BinaryReader(File.OpenRead(sample));
+            int count = input == null ? 2 : (int)(input.BaseStream.Length / 384);
+            Vector3 start = Vector3.zero;
+            float excursion = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                if (input != null)
+                    for (int j = 0; j < joints.Length; j++) joints[j] = input.ReadSingle();
+                else
+                {
+                    var q = Quaternion.Euler(90f + i * 25f, 0f, 0f);
+                    joints[0] = q.x; joints[3] = q.w;
+                }
+                frameType.GetField("frame").SetValue(frame, i + 1);
+                Call(session, "Accept", frame);
+                Call(session, "LateUpdate");
+                if (i == 0)
+                {
+                    start = head.position;
+                    Call(preview, "FrameSupinePose");
+                }
+                excursion = Mathf.Max(excursion, Vector3.Distance(start, head.position));
+                var point = camera.WorldToViewportPoint(head.position);
+                if (point.z <= 0 || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1)
+                    throw new InvalidOperationException("Preview head outside camera at frame " + i);
+            }
+            Check((int)sessionType.GetProperty("AppliedPoseVersion", Private).GetValue(session) == count &&
+                excursion > .001f, $"P16 {service.CurrentPlan.gender} applied {count} frames, head displacement {excursion:F4}");
+        }
+        finally { Call(session, "StopReceiving", false); }
+    }
+
+    private static void VerifyVariantsAndPreview(TrainingSessionService service)
+    {
+        foreach (var gender in new[] { "female", "male" })
+        {
+            var prefab = Resources.Load<GameObject>("ReplayAvatars/" + gender);
+            Check(prefab != null && prefab.GetComponentInChildren<SkinnedMeshRenderer>(true) != null,
+                "Relax preview avatar is bundled for " + gender);
+            var steps = new[] { "spine_relax", "bird_dog", "bird_dog", "dead_bug" }
+                .SelectMany((key, index) => new[] { true, false }.Select(coach => {
+                    var step = key == "spine_relax" ? new TrainingAction {
+                        actionId = coach ? "spine_relax_coach" : "spine_relax_game",
+                        arTaskType = coach ? "coach_training" : "game_training", sceneName = "AppShell",
+                        reps = coach ? 4 : 3, actionName = "放松脊柱"
+                    } : Action(key, coach);
+                    step.holdSeconds = 0;
+                    step.prescriptionPosition = index;
+                    step.prescriptionItemId = 90 + index;
+                    step.movementVariant = index == 0 ? null : index == 1 ? "arms_only" : "legs_only";
+                    return step;
+                })).ToArray();
+            var plan = new TrainingPlan { accountId = "clinical-test", patientId = "clinical-test",
+                sessionId = "preview-" + gender, gender = gender, prescriptionContractVersion = 2,
+                prescriptionOrderId = 22, actions = steps };
+            steps[1].sceneName = "BirdDogPractice";
+            Check(!TrainingSessionService.PreparePrescriptionPlan(plan), "Preview cannot start a training scene");
+            steps[1].sceneName = "AppShell";
+            steps[3].movementVariant = "legs_only";
+            Check(!TrainingSessionService.PreparePrescriptionPlan(plan), "Reject inconsistent coach and game variants");
+            steps[3].movementVariant = "arms_only";
+            Check(TrainingSessionService.PreparePrescriptionPlan(plan), "Preview and variants form a valid sequence");
+            Set(service, "CurrentPlan", plan);
+            Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Preview can start a prescription");
+            var view = new GameObject("Relax preview test");
+            try
+            {
+                typeof(AppShellUi).GetMethod("BuildRelaxPreview", Private).Invoke(null, new object[] { view.transform, service });
+                var camera = view.GetComponentInChildren<Camera>();
+                var meshes = view.GetComponentsInChildren<SkinnedMeshRenderer>();
+                Check(camera != null && camera.orthographicSize > 0 && meshes.Length != 0 &&
+                    meshes.Any(mesh => GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(camera), mesh.bounds)),
+                    "Relax preview camera frames the avatar for " + gender);
+                Check(view.GetComponentInChildren<UnityEngine.UI.Button>() != null, "Preview has a continue button");
+                VerifyModelRoutes(service, view);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(view); }
+            Call(service, "SkipRemainingModes");
+            Check((string)Call(service, "AdvanceStep") == (gender == "male" ? "maleBirdDogPractice" : "BirdDogPractice"),
+                "Preview advances directly to the base bird dog coach");
+            var result = JsonUtility.FromJson<ScoreExport>(SpineFlowTrainingSession.CaptureUnifiedResult());
+            Check(result.actionResults.Length == 2 && result.actionResults.All(row =>
+                row.prescriptionModeSkipped && row.completedRepetitions == 0 && !row.scoreAvailable),
+                "Model preview reports neither repetitions nor scores");
+            service.ClearCurrentPlan();
+            plan.actions = steps.Take(2).ToArray();
+            Check(TrainingSessionService.PreparePrescriptionPlan(plan), "Standalone preview validates");
+            Set(service, "CurrentPlan", plan);
+            Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Standalone preview starts");
+            Call(service, "SkipRemainingModes");
+            var previewRecord = service.CurrentResult;
+            Call(service, "PrepareExit", true);
+            Check(previewRecord.ReachedEnd && !previewRecord.FinishedTraining &&
+                !service.HasPendingFeedback && service.CurrentPlan == null, "Standalone preview exits without questionnaire");
         }
     }
 
@@ -190,7 +352,7 @@ public static class ClinicalPrescriptionVerification
     }
 
     [Serializable] private sealed class ScoreExport { public ScoreRow[] actionResults; public GameRow[] gameResults; }
-    [Serializable] private sealed class ScoreRow { public string trainingMode; public int overallScore; public bool scoreAvailable; }
+    [Serializable] private sealed class ScoreRow { public string trainingMode; public bool prescriptionModeSkipped; public int completedRepetitions; public int overallScore; public bool scoreAvailable; }
     [Serializable] private sealed class GameRow { public string playedGameId; public int score; public int plannedRepetitions; public float trackingCoverage; }
 
     private static void VerifyFrozenPrescriptionScore(string key)

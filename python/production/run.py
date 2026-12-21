@@ -29,7 +29,7 @@ from production.calibration import bone_orientation, identity_heading
 from production.model_backends import (
     apply_input_offsets,
     DEFAULT_MODEL, WAIST_CHECKPOINT_ROOT, WAIST_MODEL_FILES, WAIST_MODEL_LABELS,
-    V7SMALL_2P7M_MODEL, V7SMALL_MODELS,
+    V7SMALL_2P7M_MODEL, V7SMALL_MODELS, EXPERT33_MODEL,
     make_waist_session, resolve_waist_model, model_lag_frames, support_translation_for_action,
 )
 from runtime_contract import FPS as MODEL_FPS, OUTPUT_INDEX, WINDOW
@@ -639,7 +639,7 @@ async def main_async(args: argparse.Namespace) -> None:
     leg_chain = LegChain(resolved.labels, args.deadbug_legs)
     from production.exercise_calibration import (EXERCISES, PREPARE_SECONDS, START_HOLD_SECONDS,
                                                  ExerciseCalibration)
-    from production.start_pose_fit import reset_calibrator as reset_start_pose
+    from production.start_pose_fit import EXPERT_START_BASE, reset_calibrator as reset_start_pose
     from production.exercise_countdown import PendingExerciseCalibration
     exercise_calibration = ExerciseCalibration(calibrator, simple_start_only=True)
     from production.reach_heading import ReachHeading
@@ -720,12 +720,21 @@ async def main_async(args: argparse.Namespace) -> None:
                 "actionState": action_state(), "modelSessionFresh": session_fresh,
                 "lifecycle": list(lifecycle_log), **extra}
 
-    async def reset_action_state(reason, new_action):
+    async def reset_action_state(reason, new_action, requested_model=None):
         """Clear every action-level state and start `new_action` (None = no action) from a fresh model."""
         nonlocal runtime_action, active_start_pose, pending_start_pose_fit, arm_prior_enabled
         nonlocal exercise_arm_prior_backup, session, selected_model, selected_lag, warmup_frames
         nonlocal since_inference, last_reset, session_fresh
         previous_action, previous_pose = runtime_action, active_start_pose
+        target = requested_model or selected_model
+        if new_action in EXPERT_START_BASE and target != EXPERT33_MODEL:
+            raise ValueError(f"{new_action} requires {EXPERT33_MODEL}")
+        if target not in WAIST_MODEL_FILES:
+            raise ValueError(f"unsupported model {target!r}")
+        # Validate and load before discarding the previous calibrated session.
+        loaded = await asyncio.to_thread(resolve_waist_model, target, waist_root)
+        next_session = make_waist_session(target, resolved, heading, waist_root, loaded)
+        action_conditioned = _configure_session_action(next_session, new_action)
         had_constraint = leg_chain.start_pose.action is not None
         changed = new_action != previous_action
         if changed:
@@ -742,11 +751,8 @@ async def main_async(args: argparse.Namespace) -> None:
         calibrator.clear_history()
         if changed:
             calibrator.bridge_waist = calibrator.bridge_trunk = None    # hip-thrust lie-flat is action-level
-        target = selected_model
         previous_model = selected_model
-        loaded = await asyncio.to_thread(resolve_waist_model, target, waist_root)
-        session = await asyncio.to_thread(make_waist_session, target, resolved, heading, waist_root, loaded)
-        action_conditioned = _configure_session_action(session, new_action)
+        session = next_session
         selected_model, selected_lag = target, model_lag_frames(target)
         recent_observations.clear()
         # WHY: the first post-reset input belongs to the new action immediately.  The 2.7M
@@ -785,6 +791,8 @@ async def main_async(args: argparse.Namespace) -> None:
         nonlocal session, selected_model, selected_lag, session_fresh
         if not requested_model or requested_model == selected_model:
             return False
+        if runtime_action in EXPERT_START_BASE and requested_model != EXPERT33_MODEL:
+            raise ValueError("select a base exercise before switching to the original model")
         if requested_model not in WAIST_MODEL_FILES:
             raise ValueError(f"unsupported model {requested_model}")
         if resolved.name != "wrists_shanks_waist":
@@ -858,11 +866,12 @@ async def main_async(args: argparse.Namespace) -> None:
             action = control.get("action") or None
             if action is not None and action not in EXERCISES:
                 raise ValueError(f"unknown action {action!r}")
-            if action != runtime_action:
+            requested = control.get("model") or selected_model
+            if action != runtime_action or requested != selected_model:
                 if pending_exercise_start is not None:
                     pending_exercise_start.cancel()
                 pending_exercise_start = None
-                await reset_action_state("actionSelect", action)
+                await reset_action_state("actionSelect", action, requested)
                 control_message = f"动作已切换为 {action}，请先完成该动作的起始姿势校准"
             else:
                 lifecycle("actionSelect", unchanged=True)
@@ -896,11 +905,15 @@ async def main_async(args: argparse.Namespace) -> None:
             # same action.  Action-level state is cleared by actionSelect / the next calibration start.
             close_recording("stopRecording")
         elif name == "exerciseCalibrationStart":
+            if control.get("model", selected_model) != selected_model:
+                raise RuntimeError("模型切换未完成，无法开始校准")
             if tracker_stream.replaying:
                 raise RuntimeError("请先返回实时输入再校准")
             action = control.get("action")
             if action not in EXERCISES:
                 raise ValueError(f"unknown exercise {action!r}")
+            if action in EXPERT_START_BASE and selected_model != EXPERT33_MODEL:
+                raise ValueError(f"{action} requires {EXPERT33_MODEL}")
             requested_pose = control.get("startPose") or EXERCISES[action]["default_start_pose"]
             pose_spec = EXERCISES[action]["start_poses"].get(requested_pose)
             if pose_spec is None:
@@ -1283,7 +1296,7 @@ async def main_async(args: argparse.Namespace) -> None:
                 exercise_calibration.elapsed = int(PREPARE_SECONDS * MODEL_FPS)
                 prep_passed, prep_message = reset_start_pose(
                     calibrator, preparation_samples, action, exercise_calibration.start_pose)
-                if prep_passed:
+                if prep_passed and selected_model != EXPERT33_MODEL:
                     # The session is already fresh. Apply the provisional reference before
                     # feeding any hold samples. Only publish a startPose after the final reset.
                     leg_chain.activate_start_pose(action, exercise_calibration.start_pose)
@@ -1414,7 +1427,8 @@ async def main_async(args: argparse.Namespace) -> None:
             rebase_action, rebase_pose = rebase
             calibrator.refresh_corrected_history()
             context = recent_observations[-DEFAULT_CONTEXT_FRAMES:]
-            if rebase_action == "hipthrust" and calibrator.bridge_waist is not None:
+            if (selected_model != EXPERT33_MODEL and rebase_action == "hipthrust"
+                    and calibrator.bridge_waist is not None):
                 bias, spread = await asyncio.to_thread(
                     estimate_trunk_bias, rebuild_session(None), context, selected_model, resolved.labels, calibrator)
                 if bias is not None and spread <= TRUNK_BIAS_MAX_SPREAD_DEG:
@@ -1427,17 +1441,23 @@ async def main_async(args: argparse.Namespace) -> None:
             # preserve features computed with the old basis, so the post-fit session starts
             # empty and the next frame becomes the first standard-pose context sample.
             active_start_pose = None
-            session = await asyncio.to_thread(rebuild_session, None)
-            if hasattr(session, "arm_start_pose_zero"):
-                session.arm_start_pose_zero()
+            if selected_model == EXPERT33_MODEL:
+                # The stable second of the hold supplies the 30-sample reference.
+                # Feed only the adjusted SolarXR samples, never a pose-fit offset.
+                session = await asyncio.to_thread(rebuild_context_session, context)
+            else:
+                session = await asyncio.to_thread(rebuild_session, None)
+                if hasattr(session, "arm_start_pose_zero"):
+                    session.arm_start_pose_zero()
             recent_observations.clear()
             context = []
             leg_chain.reset(f"start pose -> {rebase_action}/{rebase_pose}")
-            leg_chain.activate_start_pose(rebase_action, rebase_pose,
-                                          hold_outputs=(exercise_calibration.outputs
-                                                        if exercise_calibration.outcome == "complete" else None),
-                                          hold_roots=(exercise_calibration.output_roots
-                                                      if exercise_calibration.outcome == "complete" else None))
+            if selected_model != EXPERT33_MODEL:
+                leg_chain.activate_start_pose(rebase_action, rebase_pose,
+                                              hold_outputs=(exercise_calibration.outputs
+                                                            if exercise_calibration.outcome == "complete" else None),
+                                              hold_roots=(exercise_calibration.output_roots
+                                                          if exercise_calibration.outcome == "complete" else None))
             active_start_pose = rebase_pose if rebase_action == runtime_action else None
             # WHY: After a reset every sensor is a pure delta from it; the automatic reach-heading
             # correction would silently re-rotate the forearms.
@@ -1513,7 +1533,8 @@ async def main_async(args: argparse.Namespace) -> None:
         # The calibration hold observes the live action-conditioned prediction stream.
         output = await asyncio.to_thread(session.infer)
         root_translation = None
-        if hasattr(session, "support_translation"):
+        expert_raw = selected_model == EXPERT33_MODEL
+        if not expert_raw and hasattr(session, "support_translation"):
             # The support tracker uses the network pose, matching Lili's Viser
             # integration; rules still operate solely on rotations below.
             smpl_translation = session.support_translation(output.detach())
@@ -1522,11 +1543,14 @@ async def main_async(args: argparse.Namespace) -> None:
         raw_output_for_hold = output.detach().numpy()
         # WHY: A failed start-pose fit must not block Unity or apply action rules
         # whose sensor calibration was rejected. The network stays action-conditioned.
-        output_action = None if exercise_calibration.outcome == "failed" else runtime_action
-        output, arm_prior_weights, deadbug_legs = postprocess_output(
-            output, calibrator, selected_lag, resolved.labels, arm_prior_enabled, chain_model(), leg_chain,
-            dt=args.infer_every / 60.0,
-            action_id=None if args.v7_raw else output_action)
+        output_action = None if expert_raw or exercise_calibration.outcome == "failed" else runtime_action
+        if expert_raw:
+            arm_prior_weights, deadbug_legs = [0.0, 0.0], {"enabled": False}
+        else:
+            output, arm_prior_weights, deadbug_legs = postprocess_output(
+                output, calibrator, selected_lag, resolved.labels, arm_prior_enabled, chain_model(), leg_chain,
+                dt=args.infer_every / 60.0,
+                action_id=None if args.v7_raw else output_action)
         if output_action == "lyingcat" and hasattr(session, "support_translation"):
             # WHY: the contact solver changes the local pose after the model
             # translation was computed. Recompute it from the constrained pose,
@@ -1546,9 +1570,10 @@ async def main_async(args: argparse.Namespace) -> None:
                 root_translation, deadbug_legs.get("deadbugFloor", {}))
         # WHY: Calibrate from the actual rendered root during the accepted
         # still hold. Bird dog alone keeps its raw pose for hand correction.
-        exercise_calibration.observe_output(
-            raw_output_for_hold if output_action == "birddog" else output.detach().numpy(),
-            selected_model, root_translation)
+        if not expert_raw:
+            exercise_calibration.observe_output(
+                raw_output_for_hold if output_action == "birddog" else output.detach().numpy(),
+                selected_model, root_translation)
         if output_action in CONTACT_REGIONS and output_action != "deadbug" and not args.v7_raw:
             # WHY: Align the accepted hold to world zero without changing the
             # action-specific horizontal contact policy.
@@ -1608,6 +1633,7 @@ async def main_async(args: argparse.Namespace) -> None:
             "controlMessage": control_message,
             "exerciseCalibration": exercise_status,
             "postprocessingEnabled": bool(output_action is not None and not args.v7_raw),
+            "protocolId": session.adapter.action if expert_raw else None,
             # What the offline replay (production/live_replay.py) needs to reproduce this output.
             "actionId": runtime_action,
             "codeStale": code_stale,

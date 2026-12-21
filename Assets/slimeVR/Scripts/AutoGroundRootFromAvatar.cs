@@ -7,6 +7,7 @@ public sealed class AutoGroundRootFromAvatar : MonoBehaviour
     [SerializeField] private Transform avatarRoot;
     [SerializeField] private Animator avatarAnimator;
     [SerializeField] private float floorY = 0f;
+    internal float FloorHeight => floorY;
     [SerializeField] private float groundOffset = 0.01f;
     [SerializeField] private float smoothing = 18f;
     [SerializeField] private float maxCorrectionPerSecond = 3f;

@@ -79,6 +79,7 @@ namespace SpineRecovery.App
         public bool RestAfterCurrentPrescriptionStep => HasNextStepInItem &&
             CurrentStep.arTaskType == "game_training" && !NextStepIsCoach;
         public string CurrentPrescriptionDifficulty => IsV2Prescription ? CurrentStep.level : null;
+        internal string CurrentMovementVariant => IsV2Prescription ? CurrentStep.movementVariant : null;
         public int CurrentPrescriptionItemNumber => IsV2Prescription ? CurrentItemIndex + 1 : 0;
         public bool HasNextPrescriptionItem => IsV2Prescription && CurrentItemIndex + 1 < FeedbackActionCount;
         public bool HasNextStepInItem => IsV2Prescription && actionOffset + 1 < CurrentPlan.actions.Length &&
@@ -248,8 +249,7 @@ namespace SpineRecovery.App
             SaveCheckpoint(SpineFlowTrainingSession.CaptureUnifiedResult());
             BeginLiveProgress();
             TrainingStarted?.Invoke(plan);
-            ScreenOrientationService.SetLandscape();
-            SceneManager.LoadScene(plan.targetScene);
+            LoadPrescriptionScene(plan.targetScene);
             return true;
         }
 
@@ -264,6 +264,25 @@ namespace SpineRecovery.App
             return true;
         }
 
+        private static void LoadPrescriptionScene(string scene)
+        {
+            if (scene == "AppShell") ScreenOrientationService.SetPortrait();
+            else ScreenOrientationService.SetLandscape();
+            SceneManager.LoadScene(scene, LoadSceneMode.Single);
+        }
+
+        internal bool ShowingRelaxPreview => IsV2Prescription && !openingSurvey && !HasPendingFeedback &&
+            SpineFlowTrainingSession.HasMobileSession && CurrentStep.actionId == "spine_relax_coach";
+
+        internal void ContinueRelaxPreview()
+        {
+            if (!ShowingRelaxPreview) return;
+            // Viewing a model is neither a measured repetition nor a reason to ask for skip feedback.
+            SkipRemainingModes();
+            if (HasNextPrescriptionItem) LoadPrescriptionScene(AdvanceStep());
+            else FinishAndReturn();
+        }
+
         public void ContinuePrescription()
         {
             if (AppBootstrap.Instance?.GetComponent<AppShellUi>()?.IsActionCalibrationPending == true) return;
@@ -271,8 +290,7 @@ namespace SpineRecovery.App
             if (next == null && !CompletePrescriptionItem(out next)) return;
             if (next != null)
             {
-                ScreenOrientationService.SetLandscape();
-                SceneManager.LoadScene(next, LoadSceneMode.Single);
+                LoadPrescriptionScene(next);
                 return;
             }
             ScreenOrientationService.SetPortrait();
@@ -341,18 +359,23 @@ namespace SpineRecovery.App
         private void PrepareSkipFeedback()
         {
             if (!IsV2Prescription || openingSurvey) return;
-            do
-            {
-                SpineFlowTrainingSession.SkipCurrentPrescriptionStep();
-                if (!HasNextStepInItem) break;
-                AdvanceStep();
-            } while (true);
+            SkipRemainingModes();
             CurrentResult.skipFeedbackPending = true;
             CurrentResult.feedbackPending = true;
             openingSurvey = true;
             PublishCurrentLiveProgress();
             Persist();
             SaveToUser();
+        }
+
+        private void SkipRemainingModes()
+        {
+            do
+            {
+                SpineFlowTrainingSession.SkipCurrentPrescriptionStep();
+                if (!HasNextStepInItem) break;
+                AdvanceStep();
+            } while (true);
         }
 
         private static void StopActiveTraining()
@@ -444,8 +467,7 @@ namespace SpineRecovery.App
             if (IsSkipFeedback) return false;
             string nextScene = RecordFeedback(feeling, difficulty);
             if (string.IsNullOrEmpty(nextScene)) return false;
-            ScreenOrientationService.SetLandscape();
-            SceneManager.LoadScene(nextScene, LoadSceneMode.Single);
+            LoadPrescriptionScene(nextScene);
             return true;
         }
 
@@ -499,8 +521,7 @@ namespace SpineRecovery.App
         {
             string next = RecordSkipFeedback(reason);
             if (string.IsNullOrEmpty(next)) return false;
-            ScreenOrientationService.SetLandscape();
-            SceneManager.LoadScene(next, LoadSceneMode.Single);
+            LoadPrescriptionScene(next);
             return true;
         }
 

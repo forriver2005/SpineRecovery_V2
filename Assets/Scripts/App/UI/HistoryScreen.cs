@@ -85,14 +85,16 @@ namespace SpineRecovery.App
                     () => { expandedSession = expanded ? null : row.sessionId; float scroll = content.anchoredPosition.y; Refresh(); content.anchoredPosition = new Vector2(0, scroll); });
                 MobileUi.Text(hit.transform, MobileUi.Date(row.completedAt), 14, 9, 220, 26, 15, true);
                 MobileUi.Asset(hit.transform, "Chevron", 282, 16, 16, 16);
+                var plan = MobileUi.ReadJson<TrainingPlan>(row.planJson);
+                bool previewOnly = plan?.prescriptionContractVersion == 2 && plan.actions?.Length > 0 &&
+                    plan.actions.All(step => step?.actionId == "spine_relax_coach" || step?.actionId == "spine_relax_game");
                 bool finished = row.FinishedTraining;
-                string state = row.endReason == "LEGACY_IMPORT" ? "导入记录" : finished ? "已完成" :
+                string state = previewOnly ? "模型预览" : row.endReason == "LEGACY_IMPORT" ? "导入记录" : finished ? "已完成" :
                     row.ReachedEnd ? "全部跳过" : string.IsNullOrEmpty(row.endReason) ? "进行中" : "中途停止";
                 MobileUi.Text(hit.transform, state + (row.feedbackPending ? " · 待反馈" : ""), 14, 36, 280, 22, 12, true,
                     finished ? new Color(.04f, .51f, .45f) : QuestionnaireUi.BadgeText);
-                var plan = MobileUi.ReadJson<TrainingPlan>(row.planJson);
                 var score = ReadResult(row.resultJson);
-                bool hasScore = score != null && score.overallScore >= 0 && score.overallScore <= 100;
+                bool hasScore = !previewOnly && score != null && score.overallScore >= 0 && score.overallScore <= 100;
                 string actionName = plan?.actions?.FirstOrDefault()?.actionName;
                 Metric(hit.transform, 14, "训练动作", string.IsNullOrEmpty(actionName) ? ActionName(row.actionId) : actionName, 116);
                 string duration = "未记录";
@@ -103,7 +105,11 @@ namespace SpineRecovery.App
                 Metric(hit.transform, 222, "动作得分", hasScore ? score.overallScore.ToString() : "—", 74);
                 if (expanded)
                 {
-                    string actions = plan?.actions == null ? ActionName(row.actionId) : string.Join("、", plan.actions.Where(a => a != null).Select(a => string.IsNullOrEmpty(a.actionName) ? ActionName(a.actionId) : a.actionName));
+                    var steps = plan?.actions?.Where(a => a != null);
+                    if (steps != null && plan.prescriptionContractVersion == 2)
+                        steps = steps.GroupBy(a => a.prescriptionItemId).Select(group => group.First());
+                    string actions = steps == null ? ActionName(row.actionId) : string.Join("、", steps.Select(a =>
+                        string.IsNullOrEmpty(a.actionName) ? ActionName(a.actionId) : a.actionName));
                     MobileUi.Text(tile.transform, "本次动作：" + actions, 14, 140, 282, 48, 13);
                     string feedback = row.actionFeedbacks != null && row.actionFeedbacks.Length > 0 ?
                         string.Join("\n", row.actionFeedbacks.OrderBy(a => a.actionIndex).Select(a =>

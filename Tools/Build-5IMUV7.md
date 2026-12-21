@@ -17,7 +17,11 @@ try {
 }
 ```
 
-脚本使用 `Tools/MobileInference/fiveimu-runtime-v7-base.tgz` 中的 ARM64 系统依赖、`Models/live_2p7m_python_20261205` 中的模型与协议依赖，以及 `python/production` 中的实时算法生成 `Assets/StreamingAssets/fiveimu-runtime-v7.tgz`。手机运行包和教练、游戏脚本随同一份 Unity 导出进入 APK。模型入口、增量更新与测试见 [FiveImu/README.md](FiveImu/README.md)。
+用 Python 3.11 或更高版本运行打包脚本。只需检出移动端仓库并拉取 Git LFS 资源，无需 `MetaSpineModel`、训练数据或桌面 PyTorch 环境。APK 同时包含两套模型。首次使用默认选中「33组 1M · 基础贴地」，之后沿用用户在「设备连接」页保存的选择。
+
+- 新算法的推理权重为 `Models/expert33_1m/checkpoint.pt`，推理代码为 `python/production/expert33.py`。
+- `Models/live_2p7m_python_20261205` 提供原版 2.7M 权重、两套模型共用的网络代码、SMPL 数据和协议依赖。保留脚本中的 `--model 2.7m` 即可同时打包两套模型。
+- 脚本将上述文件、`python/production` 中的实时模块和 `Tools/MobileInference/fiveimu-runtime-v7-base.tgz` 中的 ARM64 依赖组装为 `Assets/StreamingAssets/fiveimu-runtime-v7.tgz`，再随 Unity 工程导出到 APK。模型更新与测试见 [FiveImu/README.md](FiveImu/README.md)。
 
 Unity 导出日志位于 `.codex/v7-apk-build/unity.log`。确认有 `[BuildAndroidApk] Build succeeded`，随后 Gradle 应报告 `BUILD SUCCESSFUL`。默认输出为开发调试包，应用标识为 `com.metaspine.mobile`。如需指定 Gradle 缓存目录，请在启动脚本前设置 `GRADLE_USER_HOME`。
 

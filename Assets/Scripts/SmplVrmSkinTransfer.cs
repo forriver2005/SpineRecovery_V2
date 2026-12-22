@@ -148,7 +148,7 @@ internal sealed class SmplVrmSkinTransfer
     }
 
     /// <summary>Apply the browser's 24-joint FK and per-skin-bone matrix transfer.</summary>
-    public void Apply(Quaternion[] local, Vector3 rootTranslation)
+    public void Apply(Quaternion[] local, Vector3 rootTranslation, Transform fixedLengthHips = null)
     {
         if (local == null || local.Length != 24) throw new ArgumentException("Expected 24 SMPL local rotations.", nameof(local));
         // WHY: The importer baked the VRM mesh to roughly 0.3 of its native size.
@@ -169,7 +169,15 @@ internal sealed class SmplVrmSkinTransfer
         foreach (int i in hierarchyOrder)
         {
             Matrix4x4 target = meshToWorld * BoneMatrix(i);
-            skinBones[i].SetPositionAndRotation(target.GetColumn(3), target.rotation);
+            var bone = skinBones[i];
+            // The P07 scorer measures the avatar's chest relative to its pelvis.
+            // Retain the bind offsets below the hips so FK and scoring agree.
+            if (fixedLengthHips != null && bone != fixedLengthHips && bone.IsChildOf(fixedLengthHips))
+            {
+                bone.localPosition = restLocalPositions[i];
+                bone.rotation = target.rotation;
+            }
+            else bone.SetPositionAndRotation(target.GetColumn(3), target.rotation);
         }
     }
 

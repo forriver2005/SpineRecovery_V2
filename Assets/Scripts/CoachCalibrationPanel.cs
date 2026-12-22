@@ -371,7 +371,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                 {
                     if (hold.Count == 15) hold.Dequeue();
                     hold.Enqueue(FiveImuVmcSession.Rotations(frame.joints, new Quaternion[24]));
-                    if (frame.protocolId == "P11")
+                    if (frame.protocolId is "P11" or "P07")
                     {
                         if (waistHold.Count == 15) waistHold.Dequeue();
                         waistHold.Enqueue(BridgeWaistMotion.Tilt(frame));

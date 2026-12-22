@@ -385,7 +385,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         Rotations(frame.joints, localRotations);
         neutralPose ??= (Quaternion[])localRotations.Clone();
         grounding ??= new ExpertGrounding(animator, skinTransfer, frame.protocolId, neutralPose, waistRest);
-        grounding.Apply(localRotations, time - lastExpertPoseTime, BridgeWaistMotion.Tilt(frame));
+        grounding.Apply(localRotations, time - lastExpertPoseTime, BridgeWaistMotion.Tilt(frame), frame.trackerRotations);
         lastExpertPoseTime = time;
         if (captureBirdDog) AnatomicalMotionScoringEngine.CaptureRawPose(animator, birdDogPose);
         AppliedPoseVersion++;

@@ -247,9 +247,64 @@ public static class ExpertGroundingCheck
         }
     }
 
+    public static void CheckBridgeHold()
+    {
+        Quaternion X(float degrees) => Quaternion.AngleAxis(degrees, Vector3.right);
+        Quaternion[] Pose(float lift)
+        {
+            var q = Enumerable.Repeat(Quaternion.identity, 24).ToArray();
+            q[0] = X(-105f - 18f * lift);
+            q[1] = q[2] = X(-30f + 24f * lift);
+            q[4] = q[5] = X(98f - 12f * lift);
+            return q;
+        }
+        var rest = Pose(0f);
+        var top = Pose(1f);
+        var drift = Pose(.6f);
+        foreach (int hz in new[] { 15, 30, 60 })
+        {
+            float dt = 1f / hz;
+            var bridge = new BridgeWaistMotion(rest, 0f);
+            var trackers = new float[20];
+            trackers[11] = trackers[15] = 1f;
+            for (int rep = 0; rep < 2; rep++)
+            {
+                for (int i = 0; i < hz; i++) bridge.Apply(top, dt, 25f, trackers);
+                var peak = (Quaternion[])bridge.Apply(top, dt, 25f, trackers).Clone();
+                for (int i = 0; i < 5 * hz; i++)
+                {
+                    trackers[11] *= -1f;
+                    var held = bridge.Apply(drift, dt, 25f + .6f * Mathf.Sin(i * dt * 3f), trackers);
+                    for (int j = 0; j < 10; j++)
+                        if (Quaternion.Angle(peak[j], held[j]) > .1f) throw new Exception("P11 stationary drift");
+                }
+                // Tiny per-frame changes must sum to a release, including when
+                // only one shin moves and the waist signal is stuck.
+                for (int i = 1; i <= 2 * hz; i++)
+                {
+                    float delta = 8f * i / (2 * hz);
+                    if (rep == 1) { var q = X(delta); trackers[8] = q.x; trackers[11] = q.w; }
+                    bridge.Apply(drift, dt, rep == 0 ? 25f - delta : 25f, trackers);
+                }
+                var lowered = bridge.Apply(drift, dt, rep == 0 ? 17f : 25f, trackers);
+                if (Quaternion.Angle(peak[1], lowered[1]) < 5f) throw new Exception("P11 retained peak");
+                if (!bridge.Apply(rest, dt, 0f, trackers).SequenceEqual(rest)) throw new Exception("P11 failed return");
+            }
+            foreach (var gap in new[] { "waist", "shin", "time" })
+            {
+                for (int i = 0; i < hz; i++) bridge.Apply(top, dt, 25f, trackers);
+                bridge.Apply(drift, gap == "time" ? .5f : dt, gap == "waist" ? null : 25f,
+                    gap == "shin" ? null : trackers);
+                if (Quaternion.Angle(bridge.Apply(drift, dt, 25f, trackers)[1], top[1]) < 4f)
+                    throw new Exception("P11 stale hold after " + gap);
+            }
+        }
+    }
+
     public static void Run()
     {
         using var log=new StreamWriter(Path.Combine(Output,"check.txt"));
+        CheckBridgeHold();
         CheckSideFilter(true);
         CheckSideFilter(false);
         CheckSideDisplay();

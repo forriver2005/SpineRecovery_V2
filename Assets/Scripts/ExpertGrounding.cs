@@ -10,11 +10,16 @@ internal sealed class BridgeWaistMotion
     readonly Quaternion inverseTrunk;
     readonly float waistRest, hipRest;
     float filtered;
+    // P11 can lose extension once the lifting phase leaves the model's 64-sample
+    // window. Keep a short average of the actual supported pose, never a target height.
+    readonly float[] holdPitch = new float[10]; // pelvis through upper spine, including both legs
+    Vector3 leftGravity, rightGravity;
+    float holdWaist, stableSeconds, holdWeight;
     internal float? Excursion { get; private set; }
 
     internal static float? Tilt(FiveImuVmcSession.Frame frame)
     {
-        if (frame.protocolId != "P11" || frame.layout != "wrists_shanks_waist" ||
+        if ((frame.protocolId != "P11" && frame.protocolId != "P07") || frame.layout != "wrists_shanks_waist" ||
             frame.trackerRotations?.Length != 20) return null;
         var q = frame.trackerRotations;
         var waist = new Quaternion(q[16], q[17], q[18], q[19]);
@@ -49,7 +54,71 @@ internal sealed class BridgeWaistMotion
     static float Pitch(Quaternion q) => Mathf.DeltaAngle(0f, 2f * Mathf.Atan2(q.x, q.w) * Mathf.Rad2Deg);
     static float Hip(Quaternion[] q) => .5f * (Pitch(q[1]) + Pitch(q[2]));
 
-    internal Quaternion[] Apply(Quaternion[] pose, float dt, float? tilt)
+    static bool TryGravity(float[] trackers, int offset, out Vector3 gravity)
+    {
+        gravity = default;
+        if (trackers?.Length != 20) return false;
+        var q = new Quaternion(trackers[offset], trackers[offset+1], trackers[offset+2], trackers[offset+3]);
+        float norm = Quaternion.Dot(q, q);
+        if (!(norm > .8f && norm < 1.2f)) return false;
+        gravity = Quaternion.Inverse(q.normalized) * Vector3.up;
+        return true;
+    }
+
+    void Stabilize(float dt, float waist, float trunk, float extension, float[] trackers)
+    {
+        const float settle = .28f, stillDegrees = 1.25f;
+        if (!(dt > 0f && dt <= .2f) || waist < 10f || trunk < 4f || extension < 6f ||
+            (stableSeconds < settle && (waist < 12f || trunk < 7f || extension < 10f)) ||
+            !TryGravity(trackers, 8, out var left) || !TryGravity(trackers, 12, out var right))
+        {
+            stableSeconds = holdWeight = 0f;
+            return;
+        }
+
+        // Compare with a fixed sensor reference, not the previous sample. Even
+        // very slow lowering must eventually leave the noise band.
+        float motion = Mathf.Max(Mathf.Abs(waist - holdWaist),
+            Mathf.Max(Vector3.Angle(left, leftGravity), Vector3.Angle(right, rightGravity)));
+        if (stableSeconds < settle)
+        {
+            if (motion > stillDegrees) stableSeconds = 0f;
+            // The first quiet sample can be on the way up. Use the settled
+            // sensor readings as the reference for releasing this hold.
+            if (stableSeconds == 0f || stableSeconds + dt >= settle)
+            {
+                holdWaist = waist;
+                leftGravity = left;
+                rightGravity = right;
+            }
+            float alpha = 1f - Mathf.Exp(-dt / .075f);
+            for (int i = 0; i < holdPitch.Length; i++)
+            {
+                float pitch = Pitch(result[i]);
+                holdPitch[i] = stableSeconds == 0f ? pitch : Mathf.LerpAngle(holdPitch[i], pitch, alpha);
+            }
+            stableSeconds += dt;
+            holdWeight = 1f;
+            return;
+        }
+
+        // Release progressively on a real change in waist or either shin.
+        // Keep yaw, lateral movement and upper-body articulation live.
+        float weight = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(stillDegrees, 6f, motion));
+        holdWeight = Mathf.MoveTowards(holdWeight, weight, dt / .21f);
+        if (holdWeight <= 0f)
+        {
+            stableSeconds = 0f;
+            return;
+        }
+        for (int i = 0; i < holdPitch.Length; i++)
+        {
+            float delta = Mathf.DeltaAngle(Pitch(result[i]), holdPitch[i]);
+            result[i] *= Quaternion.AngleAxis(holdWeight * Mathf.Clamp(delta, -15f, 15f), Vector3.right);
+        }
+    }
+
+    internal Quaternion[] Apply(Quaternion[] pose, float dt, float? tilt, float[] trackers)
     {
         Excursion = tilt - waistRest;
         float waist = Excursion ?? 0f;
@@ -62,7 +131,7 @@ internal sealed class BridgeWaistMotion
         if (waist <= 3f || waist > 55f || trunk <= 1f || extension <= 2f ||
             knee < 48f || knee > 135f || Mathf.Abs(Pitch(pose[1]) - Pitch(pose[2])) > 30f)
         {
-            filtered = 0;
+            filtered = stableSeconds = holdWeight = 0f;
             return pose;
         }
         float gate = Mathf.InverseLerp(3f, 9f, waist) * Mathf.InverseLerp(1f, 5f, trunk);
@@ -71,8 +140,14 @@ internal sealed class BridgeWaistMotion
         target = Mathf.Min(target, Mathf.Max(0f, 1f - hip));
         float alpha = dt > .2f ? 1f : 1f - Mathf.Exp(-Mathf.Max(0, dt) / .07f);
         filtered = Mathf.Min(target, Mathf.Lerp(filtered, target, alpha));
-        if (filtered <= .001f) return pose;
         Array.Copy(pose, result, result.Length);
+        if (filtered > .001f) Amplify(pose);
+        Stabilize(dt, waist, trunk, extension, trackers);
+        return result;
+    }
+
+    void Amplify(Quaternion[] pose)
+    {
         // Rotate the pelvis and thighs around the hip while preserving upper
         // chest and foot orientations. No translations or bone scaling.
         var pelvis = Quaternion.AngleAxis(-.55f * filtered, Vector3.right);
@@ -86,7 +161,6 @@ internal sealed class BridgeWaistMotion
             var shin = pose[i] * pose[i+3];
             result[i+6] = Quaternion.Inverse(pelvis * thigh * shin) * shin * pose[i+6];
         }
-        return result;
     }
 }
 
@@ -105,6 +179,8 @@ internal sealed class ExpertGrounding : IDisposable
     internal int PoseFrame { get; private set; }
     internal float PoseSeconds { get; private set; }
     private readonly LyingCatRetarget lyingCat;
+    private readonly Transform fixedHips;
+    private readonly LyingCatContacts catContacts;
     // Keep the caller's raw rotations intact throughout avatar transfer.
     private readonly Quaternion[] groundedPose = new Quaternion[24];
 
@@ -120,13 +196,22 @@ internal sealed class ExpertGrounding : IDisposable
         transfer = target;
         display = avatar.GetComponentInParent<ViewFollowGroup>(true)?.transform;
         floor = avatar.GetComponentInParent<AutoGroundRootFromAvatar>(true);
-        if (protocol == "P07") lyingCat = new LyingCatRetarget(neutral, transfer);
-        transfer.Apply(lyingCat?.Retarget(neutral, 0f) ?? neutral, Vector3.zero);
+        if (protocol == "P07")
+        {
+            fixedHips = avatar.GetBoneTransform(B.Hips);
+            lyingCat = new LyingCatRetarget(neutral, transfer, waistRest);
+        }
+        transfer.Apply(lyingCat?.Retarget(neutral, 0f) ?? neutral, Vector3.zero, fixedHips);
         var skin = transfer.Skin;
         var basis = skin.transform.rotation;
         var normal = FitPlane(avatar, skin, protocol, Up);
         correction = Quaternion.Inverse(basis) * Quaternion.FromToRotation(normal, Up) * basis;
         sampler = new CoachAvatarVisual.GroundSampler(skin);
+        if (lyingCat != null && lyingCat.ContactWeight > 0f)
+        {
+            Apply(neutral);
+            catContacts = new LyingCatContacts(avatar, Up);
+        }
         if (protocol == "P11")
         {
             // Use the accepted hold on this avatar, including the floor correction.
@@ -144,24 +229,31 @@ internal sealed class ExpertGrounding : IDisposable
             sideBridge = new SideBridgeRetarget(neutral, protocol == "P08");
     }
 
-    internal void Apply(Quaternion[] pose, float seconds = 1f / 30f, float? waistTilt = null)
+    internal void Apply(Quaternion[] pose, float seconds = 1f / 30f, float? waistTilt = null,
+        float[] trackers = null)
     {
         if (sideBridge != null) pose = sideBridge.Retarget(pose, seconds);
-        if (bridge != null) pose = bridge.Apply(pose, seconds, waistTilt);
-        if (lyingCat != null) pose = lyingCat.Retarget(pose, seconds);
+        if (bridge != null) pose = bridge.Apply(pose, seconds, waistTilt, trackers);
+        if (lyingCat != null) pose = lyingCat.Retarget(pose, seconds, waistTilt);
         PoseFrame++;
         PoseSeconds = seconds;
         Array.Copy(pose, groundedPose, groundedPose.Length);
         groundedPose[0] = correction * pose[0];
-        transfer.Apply(groundedPose, Vector3.zero);
+        catContacts?.Restore();
+        transfer.Apply(groundedPose, Vector3.zero, fixedHips);
         Vector3 up = Up;
+        catContacts?.Align(transfer, up, lyingCat.ContactWeight);
         float height = sampler.Height(Origin, up);
         if (float.IsInfinity(height) || float.IsNaN(height)) return;
         LastShift = -height;
         transfer.ShiftRoot(up * LastShift);
     }
 
-    public void Dispose() => sampler.Dispose();
+    public void Dispose()
+    {
+        catContacts?.Restore();
+        sampler.Dispose();
+    }
 
     // Mean of the last half-second of accepted hold frames, with hemisphere
     // correction for equivalent q and -q. Reuse this pose after a scene change.

@@ -83,7 +83,7 @@ namespace SpineRecovery.App
             rect.anchorMin = rect.anchorMax = new Vector2(.5f, .19f);
             retry.gameObject.SetActive(false);
             preview.Configure(target, camera, light, phase, hint, retry);
-            caption.text = "实时预览 · 33组 1M · 不计次、不评分";
+            caption.text = "实时预览 · 36组 1M · 不计次、不评分";
             if (Application.isPlaying && FindObjectOfType<AudioListener>() == null)
                 camera.gameObject.AddComponent<AudioListener>();
             input.SetActive(true);

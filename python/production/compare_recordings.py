@@ -36,8 +36,8 @@ from production.calibration import bone_orientation, identity_heading
 from production.input_recording import load_input_recording, resolve_recording_path
 from production.layout import ResolvedLayout
 
-# WHY: Routine recording analysis uses the active 2.7M model unless comparison is requested explicitly.
-DEFAULT_MODELS = ("v7_imuformer2p7m_joint7_20261128",)
+# WHY: Routine recording analysis uses the Expert36 model unless comparison is requested explicitly.
+DEFAULT_MODELS = ("expert36_1m",)
 JOINT_GROUPS = {
     "hips": [1, 2], "knees": [4, 5], "spine": [3, 6, 9],
     "upper_arms": [16, 17], "elbows": [18, 19],
@@ -68,61 +68,12 @@ def _angle(a, b):
 
 def _mount_axes(recording, ori):
     """Dominant body-frame rotation axis per sensor relative to the upright pose."""
-    if recording.upright is not None:
-        reference = bone_orientation(recording.upright[0], recording.labels).numpy()
-    else:
-        reference = ori[0]
-    axes = {}
-    for s, label in enumerate(recording.labels):
-        delta = np.swapaxes(reference[s], -1, -2)[None] @ ori[:, s]
-        rotvec = Rotation.from_matrix(delta).as_rotvec()
-        moving = rotvec[np.linalg.norm(rotvec, axis=1) > np.radians(MOTION_THRESHOLD_DEG)]
-        if len(moving) < 10:
-            axes[label] = None
-            continue
-        _, _, vt = np.linalg.svd(moving, full_matrices=False)
-        axes[label] = vt[0]
-    return axes
-
-
-def _waist_relative(recording, ori):
-    waist = recording.labels.index("waist")
-    rel = np.swapaxes(ori[:, waist:waist + 1], -1, -2) @ ori
-    rel[:, waist] = ori[:, waist]
-    return rel
-
-
-def _dtw_path(a, b):
-    """Plain DTW on (T, D) feature sequences; returns matched index pairs."""
-    n, m = len(a), len(b)
-    cost = np.linalg.norm(a[:, None] - b[None], axis=-1)
-    acc = np.full((n + 1, m + 1), np.inf)
-    acc[0, 0] = 0.0
-    for i in range(1, n + 1):
-        row, prev = acc[i], acc[i - 1]
-        for j in range(1, m + 1):
-            row[j] = cost[i - 1, j - 1] + min(prev[j], prev[j - 1], row[j - 1])
-    path, i, j = [], n, m
-    while i > 0 and j > 0:
-        path.append((i - 1, j - 1))
-        step = np.argmin((acc[i - 1, j - 1], acc[i - 1, j], acc[i, j - 1]))
-        i, j = (i - 1, j - 1) if step == 0 else (i - 1, j) if step == 1 else (i, j - 1)
-    return np.asarray(path[::-1])
-
-
-def _run_model(model_id, recording, quats, accels):
-    resolved = ResolvedLayout(recording.layout, recording.labels, dict(recording.label_to_key))
-    heading = identity_heading(recording.labels)
-    session = make_waist_session(model_id, resolved, heading, loaded=resolve_waist_model(model_id))
-    if recording.upright is not None:
-        session.prime(*recording.upright)
+    if not recording.runtime_action:
+        raise ValueError("The recording has no exercise action. Use --models '' to compare inputs only.")
+    session.set_action(recording.runtime_action)
     poses, last = [], None
     for index, (q, a) in enumerate(zip(quats, accels)):
-        feature, ori, acc = session.prepare_feature(q, a)
-        if hasattr(session, "push_observation"):
-            session.push_observation(feature, ori, acc)
-        else:
-            session.push_feature(feature)
+        session.observe_model_input(q, a)
         if index % 2 == 1:
             last = session.infer().detach().numpy()
         poses.append(last if last is not None else np.tile(np.eye(3, dtype=np.float32), (24, 1, 1)))

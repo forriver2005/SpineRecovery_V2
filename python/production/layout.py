@@ -39,7 +39,7 @@ BODY_PART_TO_LABEL: Dict[int, str] = {
     BodyPart.WAIST: "waist",
 }
 # Opt-in for setups that bind the forearm trackers as HAND (the Lili capture rig, whose recordings
-# trained the V7 models): MOTION_RECOVER_HAND_AS_FOREARM=1.  Off by default so the production
+# used for the five-IMU inputs): MOTION_RECOVER_HAND_AS_FOREARM=1.  Off by default so the production
 # binding stays unambiguous.
 if os.environ.get("MOTION_RECOVER_HAND_AS_FOREARM") == "1":
     BODY_PART_TO_LABEL[BodyPart.LEFT_HAND] = "lw"

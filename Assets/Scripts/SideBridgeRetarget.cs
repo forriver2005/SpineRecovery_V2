@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 // Map the calibrated bend of a bent-knee side bridge into the
@@ -11,9 +10,12 @@ internal sealed class SideBridgeRetarget
     const float ActiveGain = .38f;
     const float RestBendDegrees = 2f;
     const float ActiveBendDegrees = 10f;
+    const float SmoothingSeconds = .06f;
+    const float ResetAfterSeconds = .2f;
 
     readonly Quaternion[] rest;
     readonly Quaternion[] output = new Quaternion[24];
+    bool hasPrevious;
     readonly float sign, leftRest, rightRest;
     readonly int collar, upperArm;
 
@@ -31,9 +33,8 @@ internal sealed class SideBridgeRetarget
     static float LateralAngle(Quaternion rotation) =>
         Mathf.Asin(Mathf.Clamp((rotation * Vector3.up).x, -1f, 1f)) * Mathf.Rad2Deg;
 
-    internal Quaternion[] Retarget(Quaternion[] pose)
+    internal Quaternion[] Retarget(Quaternion[] pose, float seconds)
     {
-        Array.Copy(pose, output, pose.Length);
         float left = sign * (LateralAngle(pose[1]) - leftRest);
         float right = sign * (LateralAngle(pose[2]) - rightRest);
         float bend = .5f * (left + right);
@@ -48,17 +49,29 @@ internal sealed class SideBridgeRetarget
             Mathf.InverseLerp(45f, 25f, Quaternion.Angle(rest[upperArm], pose[upperArm])) *
             Mathf.InverseLerp(38f, 20f, Mathf.Abs(bend)) *
             Mathf.InverseLerp(-10f, -3f, bend);
-        if (confidence <= 0f) return output;
+        if (confidence <= 0f)
+        {
+            hasPrevious = false;
+            return pose;
+        }
 
         // Near rest, small tilt errors at each link accumulate at the elbow
         // and ankle. Use the same gain for the whole support chain.
         float movement = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(RestBendDegrees, ActiveBendDegrees, bend));
         float gain = Mathf.Lerp(1f, Mathf.Lerp(RestGain, ActiveGain, movement), confidence);
-        // SMPL 0..9 contains the pelvis, thighs, shanks, feet and spine.
-        for (int i = 0; i <= 9; ++i)
-            output[i] = Quaternion.Slerp(rest[i], pose[i], gain);
-        output[collar] = Quaternion.Slerp(rest[collar], pose[collar], gain);
-        output[upperArm] = Quaternion.Slerp(rest[upperArm], pose[upperArm], gain);
+        // Smooth the final rotations together: both the predicted angles and
+        // their bend-dependent gain can change on the same sensor sample.
+        // Release immediately on invalid support or after a stream break.
+        float alpha = hasPrevious && seconds > 0f && seconds < ResetAfterSeconds
+            ? 1f - confidence * Mathf.Exp(-seconds / SmoothingSeconds) : 1f;
+        for (int i = 0; i < output.Length; ++i)
+        {
+            // SMPL 0..9 plus the support shoulder. Leave the free arm alone.
+            if (i > 9 && i != collar && i != upperArm) { output[i] = pose[i]; continue; }
+            var target = Quaternion.Slerp(rest[i], pose[i], gain);
+            output[i] = alpha >= 1f ? target : Quaternion.Slerp(output[i], target, alpha);
+        }
+        hasPrevious = true;
         return output;
     }
 }

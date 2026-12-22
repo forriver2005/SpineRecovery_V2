@@ -111,6 +111,8 @@ namespace BridgeWave
             sessionFlowTest = skipCalibrationForFlowTest;
             input.CancelCalibration();
             ResetSession();
+            input.ResetWaveHeight();
+            game.height = 0f;
             SpineFlowTrainingSession.BeginGameTraining(startMenu.SelectedDifficultyKey);
             countdown = DeadBugCountdownController.DefaultCountdownSeconds;
             State = RunState.Countdown;
@@ -167,7 +169,10 @@ namespace BridgeWave
                     Completed?.Invoke();
                 }
             }
-            game.height = input.Height;
+            // The countdown is unscored. Warm the input without animating a
+            // stale pose from the last run. The first playing frame is live.
+            game.height = State == RunState.Countdown ||
+                (State == RunState.Paused && beforePause == RunState.Countdown) ? 0f : input.Height;
             game.judging = State == RunState.Playing && !IsFlowTest;
             game.inTrack = game.judging && Session.Inside && input.Valid;
             RefreshHud();

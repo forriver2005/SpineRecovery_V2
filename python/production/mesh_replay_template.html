@@ -27,10 +27,10 @@ input { width: 100%; }
 </style>
 </head>
 <body>
-<header><h1 id="title"></h1><span class="muted">Left: raw V7 local pose (the model has no world translation). Right: postprocessed pose with matching world root. Drag to rotate; scroll to zoom.</span></header>
+<header><h1 id="title"></h1><span class="muted">Left: raw local pose. Right: recorded pose with matching world root. Drag to rotate; scroll to zoom.</span></header>
 <main>
   <section class="stage">
-    <div class="labels"><span id="rawLabel">Raw V7 model</span><span>Postprocessed + world root</span></div>
+    <div class="labels"><span id="rawLabel">Raw model</span><span>Recorded + world root</span></div>
     <canvas id="c"></canvas>
   </section>
   <aside>

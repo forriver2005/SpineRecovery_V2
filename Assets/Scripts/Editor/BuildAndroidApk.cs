@@ -46,7 +46,7 @@ namespace SpineRecovery.Editor
     {
         public static void PerformBuild()
         {
-            const string modelAsset = "Assets/StreamingAssets/fiveimu-runtime-v7.tgz";
+            const string modelAsset = "Assets/StreamingAssets/fiveimu-runtime.tgz";
             if (!File.Exists(modelAsset))
                 throw new FileNotFoundException("Run git lfs pull to download the five-IMU runtime.", modelAsset);
             using (var archive = File.OpenRead(modelAsset))

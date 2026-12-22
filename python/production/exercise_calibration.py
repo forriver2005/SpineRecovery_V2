@@ -10,10 +10,10 @@ from collections import deque
 
 import numpy as np
 from scipy.spatial.transform import Rotation
-from production.bridge_contact import (TRUNK_BIAS_MAX_SPREAD_DEG, WAIST_FLAT_MAX_DEG, trunk_bias,
+from production.bridge_calibration import (TRUNK_BIAS_MAX_SPREAD_DEG, WAIST_FLAT_MAX_DEG, trunk_bias,
                                        waist_flat_fit)
 from production.start_pose_fit import EXPERT_START_BASE, reset_calibrator as reset_start_pose
-from production.hold_floor import CONTACT_REGIONS
+
 from production.pose_calibration import (
     BONE_AXES, _angle_deg, _azimuth,
     _elevation, _rotation_between, _wrap, _yaw,
@@ -148,7 +148,7 @@ class ExerciseCalibration:
         # WHY: Preparation can include movement into position, so it cannot
         # define the fixed floor or the start-pose model reference.
         if (self.active and self.elapsed >= PREPARE_SECONDS * 60
-                and (self.action in CONTACT_REGIONS or self.action == "birddog")):
+                and self.action in {"hipthrust", "deadbug", "lyingcat", "crunch", "sidebridge_left", "sidebridge_right", "birddog"}):
             self.outputs.append(np.asarray(local, dtype=np.float64).copy())
             self.output_roots.append(np.zeros(3, dtype=np.float64) if root_translation is None
                                      else np.asarray(root_translation, dtype=np.float64).reshape(3).copy())

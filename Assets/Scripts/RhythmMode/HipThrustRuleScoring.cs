@@ -137,7 +137,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
                 valid=valid&&HipThrustHoldGeometry.HasSupineSupport(pose,geometry.holdTarget);
                 if(valid)
                 {
-                    geometry.CorrectSetOffset(pose);
+                    geometry.CalibrateGameHeight(calibration.UserAnimator, pose);
                     Progress=geometry.CalculateProgress(pose); Quality=geometry.CalculatePoseQuality(pose,geometry.holdTarget,true);
                     if(geometry.TryMeasurePose(transport.CoachAnimator,out var expected))
                     {

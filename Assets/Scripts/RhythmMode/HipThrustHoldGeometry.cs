@@ -180,8 +180,34 @@ public sealed class HipThrustHoldGeometry
         Lift(Chest(animator).position - animator.GetBoneTransform(HumanBodyBones.Hips).position, animator);
     float DynamicProgress(float lift) => Mathf.InverseLerp(liftStart, holdStart, lift);
 
-    // The curve needs only the lift, without capturing a full scoring pose every frame.
-    internal float ReadProgress(Animator patient) => DynamicProgress(CorrectLift(MeasureLift(patient)));
+    // Align the accepted low pose with zero without moving the recorded peak.
+    // If the low reference is too close to the peak, avoid amplifying noise.
+    static float CalibratedLift(float measured, float low, float high, float personalLow)
+    {
+        float span = high - low;
+        if (span <= .001f) return measured;
+        float excursion = Mathf.Max(high - personalLow, .6f * span);
+        return low + (measured - personalLow) * span / excursion;
+    }
+
+    internal float ReadProgress(Animator patient)
+    {
+        float lift = CorrectLift(MeasureLift(patient));
+        var rest = FiveImuVmcSession.BridgeReference(patient);
+        return DynamicProgress(rest == null ? lift : CalibratedLift(lift, liftStart, holdStart, rest.torsoLift));
+    }
+
+    internal void CalibrateGameHeight(Animator patient, TargetPose pose)
+    {
+        CorrectSetOffset(pose);
+        var rest = FiveImuVmcSession.BridgeReference(patient);
+        if (rest == null) return;
+        if (holdStart > liftStart)
+            pose.torsoLift = CalibratedLift(pose.torsoLift, liftStart, holdStart, rest.torsoLift);
+        else if (pose.hasBridgeLift && restTarget.hasBridgeLift && holdTarget.hasBridgeLift)
+            pose.bridgeLiftRatio = CalibratedLift(pose.bridgeLiftRatio, restTarget.bridgeLiftRatio,
+                holdTarget.bridgeLiftRatio, rest.bridgeLiftRatio);
+    }
 
     public float CalculateProgress(TargetPose pose)
     {

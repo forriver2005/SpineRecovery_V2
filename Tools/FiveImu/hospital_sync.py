@@ -54,15 +54,15 @@ def configure_recording(run, enabled):
 
 
 def instrument_run(source):
-    """Add one observational field to the original V7 broadcast; no algorithm edits."""
+    """Add one observational field to the Expert36 broadcast; no algorithm edits."""
     marker = '            "exerciseCalibration": exercise_status,'
     addition = '\n            "calibrationSyncJson": calibration_json(calibration_snapshot(), session, action_state(), exercise_status, pose_index),'
     if '"calibrationSyncJson"' in source:
         return source
     if source.count(marker) != 1:
-        raise ValueError("Unexpected V7 broadcast source")
+        raise ValueError("Unexpected Expert36 broadcast source")
     # Keep future imports at the top by placing the import beside the existing run imports.
     import_marker = 'from production.solarxr_client import TrackerSample, request_reset, stream_trackers'
     if source.count(import_marker) != 1:
-        raise ValueError("Unexpected V7 import source")
+        raise ValueError("Unexpected Expert36 import source")
     return source.replace(import_marker, 'from hospital_sync import calibration_json\n' + import_marker).replace(marker, marker + addition)

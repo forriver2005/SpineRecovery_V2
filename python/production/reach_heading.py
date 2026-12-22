@@ -6,7 +6,7 @@ From the vertical start-pose forearm, world-yaw drift and the hand's twist are t
 the start-pose fit (start_pose_fit.py) cannot separate them; the first held reach can.  Whenever a
 forearm is held level and still for HOLD_FRAMES in the action's trunk posture, its world heading is
 turned so that it points to the trunk's head direction.  The turn is spread over the following
-frames (rate-limited) to avoid a visible jump.  Shared by run.py and production/live_replay.py.
+frames (rate-limited) to avoid a visible jump.
 """
 from __future__ import annotations
 

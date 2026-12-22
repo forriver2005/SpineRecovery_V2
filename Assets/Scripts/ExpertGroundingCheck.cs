@@ -57,17 +57,37 @@ public static class ExpertGroundingCheck
         log.WriteLine($"{mode} {p} {user.transform.position:F3} parents {string.Join("/",user.GetComponentsInParent<Transform>().Select(x=>x.name))}");
         bool dynamicSide = mode == "game" && (p == "P08" || p == "P09");
         var hand = user.GetBoneTransform(dynamicSide && p == "P08" ? B.RightHand : B.LeftHand);
+        var feet = p == "P11" ? new[] {user.GetBoneTransform(B.LeftFoot), user.GetBoneTransform(B.RightFoot)} : null;
+        var footOffsets = new Vector3[2];
         var anchor = dynamicSide ? user.GetBoneTransform(B.Chest) : hips;
+        var contacts = p == "P07" ? new[] {hand, user.GetBoneTransform(B.RightHand),
+            user.GetBoneTransform(B.LeftLowerLeg), user.GetBoneTransform(B.RightLowerLeg)} : null;
         using var sample=new CoachAvatarVisual.GroundSampler(t.Skin);
         var watch=new System.Diagnostics.Stopwatch();
         for(int take=1; take<=2; take++)
         {
             string clip=p+"X"+take;
             var poses=Frames(clip);
-            using var g=new ExpertGrounding(user,t,p,ExpertGrounding.Reference(poses.Take(15),poses[15]));
+            var neutral=ExpertGrounding.Reference(poses.Take(15),poses[15]);
+            using var g=new ExpertGrounding(user,t,p,neutral);
             var up=g.Up;
             var origin=g.Origin;
             var span=Vector3.Distance(hips.position,head.position);
+            Vector3[] startContacts = null;
+            float contactDrift=0f, lowCurve=0f, highCurve=0f, neutralCurve=0f;
+            float Curve()
+            {
+                var trunk=user.GetBoneTransform(B.Chest).position-hips.position;
+                var lumbar=user.GetBoneTransform(B.Spine).position-hips.position;
+                return Vector3.Dot(Vector3.ProjectOnPlane(lumbar,trunk),up)/span;
+            }
+            if (contacts != null)
+            {
+                CheckCatFilter(neutral, poses, t);
+                g.Apply(neutral);
+                startContacts=contacts.Select(c=>c.position).ToArray();
+                neutralCurve=Curve();
+            }
             float Height() => sample.Height(origin,up);
             float maxLocalError=0;
             var raw=new List<float>();
@@ -86,6 +106,8 @@ public static class ExpertGroundingCheck
                 raw.Add(Height()/span);
                 if(progress!=null) baseline.Add(progress());
                 var offset = hand.position - anchor.position;
+                if (feet != null)
+                    for (int i=0;i<feet.Length;i++) footOffsets[i] = feet[i].position - hips.position;
                 var anchorRotation = anchor.rotation;
                 var basis=t.Skin.transform.rotation;
                 Array.Copy(pose, original, pose.Length);
@@ -98,10 +120,24 @@ public static class ExpertGroundingCheck
                 if(float.IsNaN(y)||Mathf.Abs(y)>.0001f) throw new Exception($"Ground error {clip} {y}");
                 // Dynamic side bridges change the support arm and trunk.
                 // Check the free hand relative to the chest in that case.
-                var rotation = p == "P11" || dynamicSide ? anchor.rotation * Quaternion.Inverse(anchorRotation)
+                var rotation = dynamicSide ? anchor.rotation * Quaternion.Inverse(anchorRotation)
                     : basis * g.Correction * Quaternion.Inverse(basis);
-                maxLocalError=Mathf.Max(maxLocalError,Vector3.Distance(hand.position-anchor.position,
+                if (contacts != null)
+                {
+                    // P07 IK changes shoulder-to-hand vectors to keep four contacts stationary.
+                    for(int i=0;i<contacts.Length;i++)
+                        contactDrift=Mathf.Max(contactDrift,Vector3.Distance(contacts[i].position,startContacts[i])/span);
+                    float curve=Curve()-neutralCurve;
+                    lowCurve=Mathf.Min(lowCurve,curve);
+                    highCurve=Mathf.Max(highCurve,curve);
+                }
+                else maxLocalError=Mathf.Max(maxLocalError,Vector3.Distance(hand.position-anchor.position,
                     rotation*offset)/span);
+                // P11 must preserve the model's leg geometry under the single floor rotation.
+                if (feet != null)
+                    for (int i=0;i<feet.Length;i++)
+                        maxLocalError=Mathf.Max(maxLocalError,Vector3.Distance(feet[i].position-hips.position,
+                            rotation*footOffsets[i])/span);
                 if(after.Count>0) step.Add(Mathf.Abs(hip-last));
                 last=hip;
                 int k=hipHeights.Count;
@@ -115,6 +151,12 @@ public static class ExpertGroundingCheck
             log.WriteLine($"{mode} {clip} n={poses.Length} tilt={Quaternion.Angle(Quaternion.identity,g.Correction):F2} span={span:F3} floor={raw.Min():F3}..{raw.Max():F3} residual={after.Max(y=>Mathf.Abs(y)):F6} hip={hipHeights.Min():F3}..{hipHeights.Max():F3} step95={P95(step):F4} maxStep={step.Max():F4} delta={maxLocalError:F6} ms={watch.Elapsed.TotalMilliseconds/poses.Length:F3} raw={Range(baseline)} corrected={Range(scores)}");
             log.Flush();
             log.WriteLine($"motion {mode} {clip} p95SecondDifference={P95(acceleration):F5}");
+            if (contacts != null)
+            {
+                log.WriteLine($"cat {mode} {clip} contactDrift={contactDrift:F4} curve={lowCurve:F4}..{highCurve:F4}");
+                if (!(contactDrift < .025f && lowCurve < -.015f && highCurve > .015f))
+                    throw new Exception("Cat support drift or missing bend direction: "+clip);
+            }
             if (scores.Count > 0 && scores.Max()-scores.Min() < .5f)
                 throw new Exception("Bridge game range remains restricted: "+clip);
             if (dynamicSide)
@@ -142,9 +184,75 @@ public static class ExpertGroundingCheck
         }
     }
 
+    static void CheckCatFilter(Quaternion[] rest, Quaternion[][] poses, SmplVrmSkinTransfer transfer)
+    {
+        var cat=new LyingCatRetarget(rest,transfer);
+        var sample=poses[poses.Length/5];
+        var flipped=sample.Select(q=>new Quaternion(-q.x,-q.y,-q.z,-q.w)).ToArray();
+        var regular=(Quaternion[])cat.Retarget(sample,.3f).Clone();
+        var other=cat.Retarget(flipped,.3f);
+        for(int i=0;i<24;i++)
+            if(!(Quaternion.Angle(regular[i],other[i])<.1f))throw new Exception("Cat quaternion sign");
+        var lifted=(Quaternion[])rest.Clone();
+        lifted[18]*=Quaternion.AngleAxis(70f,Vector3.forward);
+        if (!ReferenceEquals(cat.Retarget(lifted,.033f),lifted)) throw new Exception("Cat support release");
+        var baseline=(Quaternion[])cat.Retarget(rest,.033f).Clone();
+        cat.Retarget(sample,.033f);
+        var afterGap=cat.Retarget(rest,.25f);
+        for(int i=0;i<24;i++)
+            if(!(Quaternion.Angle(baseline[i],afterGap[i])<.1f))throw new Exception("Cat stale pose");
+    }
+
+    static void CheckSideFilter(bool left)
+    {
+        var rest = Enumerable.Repeat(Quaternion.identity, 24).ToArray();
+        var lift = (Quaternion[])rest.Clone();
+        lift[1] = lift[2] = Quaternion.AngleAxis(left ? -12f : 12f, Vector3.forward);
+        int freeArm = left ? 17 : 16;
+        lift[freeArm] = Quaternion.AngleAxis(30f, Vector3.right);
+        var filter = new SideBridgeRetarget(rest, left);
+        const float dt = 1f / 30f;
+        var target = (Quaternion[])filter.Retarget(lift, dt).Clone();
+        filter.Retarget(rest, 1f);
+        var step = filter.Retarget(lift, dt);
+        float angle = Quaternion.Angle(rest[1], step[1]);
+        if (angle <= 0 || angle >= Quaternion.Angle(rest[1], target[1]) || step[freeArm] != lift[freeArm])
+            throw new Exception("Side bridge filter must smooth only the support chain");
+        var twoSteps = filter.Retarget(lift, dt)[1];
+        filter.Retarget(rest, 1f);
+        if (Quaternion.Angle(twoSteps, filter.Retarget(lift, 2*dt)[1]) > .05f)
+            throw new Exception("Side bridge smoothing depends on sample rate");
+        var turned = (Quaternion[])lift.Clone();
+        turned[0] = Quaternion.AngleAxis(60f, Vector3.right);
+        if (!filter.Retarget(turned, dt).SequenceEqual(turned) ||
+            !filter.Retarget(rest, dt).SequenceEqual(rest) ||
+            !filter.Retarget(lift, 1f).SequenceEqual(target))
+            throw new Exception("Side bridge kept stale rotations after turn or stream break");
+    }
+
+    static void CheckSideDisplay()
+    {
+        foreach (int fps in new[] {30, 60, 90})
+        {
+            float height = .65f;
+            for (int i=0; i<fps/6; ++i)
+            {
+                float next = BridgeWave.SideBridgeWaveView.FollowHeight(height, .22f, 1f/fps);
+                if (next < .22f || next > height || height-next > 4f/fps+.00001f)
+                    throw new Exception("Side bridge height overshoot or jump");
+                height = next;
+            }
+            if (height != .22f || BridgeWave.SideBridgeWaveView.FollowHeight(height, .9f, .5f) != .9f)
+                throw new Exception("Side bridge ball failed to settle or recover after interruption");
+        }
+    }
+
     public static void Run()
     {
         using var log=new StreamWriter(Path.Combine(Output,"check.txt"));
+        CheckSideFilter(true);
+        CheckSideFilter(false);
+        CheckSideDisplay();
         foreach(var p in new[]{"P11","P08","P09"}){
             string game=p=="P11"?"BridgeWave_StandardFollow":p=="P08"?"SideBridge_RingBridge_Dynamic":"SideBridgeRight_RingBridge_Dynamic";
             EditorSceneManager.OpenScene("Assets/Scenes/"+game+".unity");

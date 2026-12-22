@@ -112,9 +112,6 @@ public static class ClinicalPrescriptionVerification
         var offset = typeof(TrainingSessionService).GetField("actionOffset", Private);
         string[] expected = { "P16", "P16", "P05", "P05", "P06", "P06", "P03", "P03" };
         string Code(string action) => (string)protocol.Invoke(null, new object[] { action });
-        const string expert = "expert33_1m";
-        string original = (string)sessionType.GetField("OriginalModel", Private).GetRawConstantValue();
-        string selected = (string)sessionType.GetProperty("SelectedModel", Private).GetValue(null);
         Check((string)sceneAction.Invoke(null, new object[] { "AppShell" }) == "spine_relax", "Preview selects P16");
         try
         {
@@ -122,11 +119,10 @@ public static class ClinicalPrescriptionVerification
             {
                 offset.SetValue(service, i);
                 var step = service.CurrentPlan.actions[i];
-                string Resolve(string model) => (string)resolve.Invoke(null,
-                    new object[] { step.sceneName, step.movementVariant, model });
+                string resolved = (string)resolve.Invoke(null,
+                    new object[] { step.sceneName, step.movementVariant });
                 string current = (string)sceneAction.Invoke(null, new object[] { step.sceneName });
-                Check(current == Resolve(selected) && Code(Resolve(expert)) == expected[i] &&
-                    Code(Resolve(original)) == (i < 6 ? "P04" : "P01"),
+                Check(current == resolved && Code(current) == expected[i],
                     service.CurrentPlan.gender + " " + step.sceneName + " " + step.movementVariant + " -> " + expected[i]);
                 Check(sceneAction.Invoke(null, new object[] { "AppShell" }) == null, "No P16 outside preview");
             }
@@ -141,7 +137,6 @@ public static class ClinicalPrescriptionVerification
         Check((bool)Call(session, "TryBindReceiver"), "P16 receiver has a valid skin");
         Assign("action", "spine_relax");
         Assign("startPose", "supine");
-        Assign("activeModel", expert);
         Assign("calibrationSessionId", 7);
         Call(session, "BeginPoseApplication");
         try
@@ -149,7 +144,7 @@ public static class ClinicalPrescriptionVerification
             var animator = receiver.Model.GetComponent<Animator>();
             var head = animator.GetBoneTransform(HumanBodyBones.Head);
             var frameType = sessionType.GetNestedType("Frame", Private);
-            var frame = JsonUtility.FromJson("{\"model\":\"expert33_1m\",\"protocolId\":\"P11\",\"frame\":1," +
+            var frame = JsonUtility.FromJson("{\"model\":\"expert36_1m\",\"protocolId\":\"P11\",\"frame\":1," +
                 "\"actionState\":{\"action\":\"spine_relax\",\"startPose\":\"supine\",\"calibrationSessionId\":7}," +
                 "\"rootTranslation\":[0,0,0]}", frameType);
             var joints = new float[96];

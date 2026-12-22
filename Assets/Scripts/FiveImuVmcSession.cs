@@ -15,17 +15,7 @@ using uOSC;
 internal sealed class FiveImuVmcSession : MonoBehaviour
 {
     internal const int Port = 39541;
-    internal const string ExpertModel = "expert33_1m";
-    internal const string OriginalModel = "v7_imuformer2p7m_joint7_20261128";
-    private const string ModelPreference = "FiveImuInferenceModel";
-    internal static string SelectedModel =>
-        PlayerPrefs.GetString(ModelPreference, ExpertModel) == OriginalModel ? OriginalModel : ExpertModel;
-
-    internal static void ChooseModel(bool expert)
-    {
-        PlayerPrefs.SetString(ModelPreference, expert ? ExpertModel : OriginalModel);
-        PlayerPrefs.Save();
-    }
+    internal const string ExpertModel = "expert36_1m";
     private const float FreshSeconds = 0.5f;
     private const int JointCount = 24;
     private static FiveImuVmcSession instance;
@@ -44,7 +34,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     [Serializable] internal class Frame
     {
         public int frame;
-        public float[] joints, rawJoints, rootTranslation, trackerRotations;
+        public float[] joints, rootTranslation, trackerRotations;
         public string controlMessage, layout, model, protocolId;
         public bool postprocessingEnabled;
         public string calibrationSyncJson;
@@ -75,12 +65,18 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     private Animator animator;
     private SmplVrmSkinTransfer skinTransfer;
     private ExpertGrounding grounding;
+    private float lastExpertPoseTime;
     private Quaternion[] neutralPose;
+    private float? waistRest;
+
+    internal static ExpertGrounding BridgeSource(Animator patient) =>
+        DrivesAnimator(patient) ? instance.grounding : null;
+    internal static HipThrustHoldGeometry.TargetPose BridgeReference(Animator patient) =>
+        BridgeSource(patient)?.BridgeRest;
     internal bool HasGrounding => grounding != null;
     private bool applyingPose, animatorWasEnabled;
     private CancellationTokenSource lifetime;
     private ClientWebSocket modelSocket;
-    private string activeModel;
     private Scene trainingScene;
     private string action, startPose, sessionId;
     private int calibrationSessionId;
@@ -112,10 +108,10 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         var training = AppBootstrap.Instance?.Training;
         if (scene == "AppShell")
             return training?.ShowingRelaxPreview == true ? "spine_relax" : null;
-        return ResolveAction(scene, training?.CurrentMovementVariant, SelectedModel);
+        return ResolveAction(scene, training?.CurrentMovementVariant);
     }
 
-    internal static string ResolveAction(string scene, string variant, string model)
+    internal static string ResolveAction(string scene, string variant)
     {
         var entry = TrainingActionCatalog.ForGame(scene) ?? TrainingActionCatalog.ForCoach(scene);
         if (entry != null)
@@ -125,9 +121,9 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         }
         return scene switch
         {
-            "DeadBugPractice" when model == ExpertModel && variant == "legs_only" => "deadbug_legs_only",
-            "BirdDogPractice" when model == ExpertModel && variant == "arms_only" => "birddog_arms_only",
-            "BirdDogPractice" when model == ExpertModel && variant == "legs_only" => "birddog_legs_only",
+            "DeadBugPractice" when variant == "legs_only" => "deadbug_legs_only",
+            "BirdDogPractice" when variant == "arms_only" => "birddog_arms_only",
+            "BirdDogPractice" when variant == "legs_only" => "birddog_legs_only",
             "DeadBugPractice" => "deadbug",
             "BirdDogPractice" => "birddog",
             "HipThrustPractice" => "hipthrust",
@@ -272,13 +268,13 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     }
 
     internal void StartReceiving(Uri address, ClientWebSocket connection, Frame firstFrame,
-        IEnumerable<Quaternion[]> hold)
+        IEnumerable<Quaternion[]> hold, float? neutralWaist = null)
     {
         StopReceiving();
         BeginPoseApplication();
         action = firstFrame.actionState.action;
-        activeModel = firstFrame.model;
-        if (activeModel == ExpertModel && firstFrame.joints?.Length == JointCount * 4 && ValidRotations(firstFrame.joints))
+        waistRest = neutralWaist;
+        if (firstFrame.joints?.Length == JointCount * 4 && ValidRotations(firstFrame.joints))
             neutralPose = ExpertGrounding.Reference(hold, Rotations(firstFrame.joints, new Quaternion[JointCount]));
         startPose = firstFrame.actionState.startPose;
         calibrationSessionId = firstFrame.actionState.calibrationSessionId;
@@ -348,8 +344,8 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     private void Accept(Frame frame)
     {
-        if (frame?.actionState?.action != action || frame.model != activeModel ||
-            (activeModel == ExpertModel && (frame.postprocessingEnabled || frame.protocolId != ProtocolFor(action))) ||
+        if (frame?.actionState?.action != action || frame.model != ExpertModel ||
+            frame.postprocessingEnabled || frame.protocolId != ProtocolFor(action) ||
             frame.actionState.startPose != startPose ||
             frame.actionState.calibrationSessionId != calibrationSessionId ||
             frame.frame <= newestFrame || frame.joints?.Length != JointCount * 4 ||
@@ -384,27 +380,14 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         pending = null;
         float time = Time.realtimeSinceStartup;
         if (time - pendingAt > FreshSeconds) return;
-        var translation = new Vector3(frame.rootTranslation[0], frame.rootTranslation[1], frame.rootTranslation[2]);
         birdDogPose.Clear();
         bool captureBirdDog = BaseAction(action) == "birddog" && TrainingActionCatalog.ForCoach(trainingScene.name) != null;
-        if (activeModel == ExpertModel)
-        {
-            Rotations(frame.joints, localRotations);
-            neutralPose ??= (Quaternion[])localRotations.Clone();
-            grounding ??= new ExpertGrounding(animator, skinTransfer, frame.protocolId, neutralPose);
-            grounding.Apply(localRotations);
-            if (captureBirdDog) AnatomicalMotionScoringEngine.CaptureRawPose(animator, birdDogPose);
-        }
-        else
-        {
-            if (captureBirdDog && frame.rawJoints?.Length == JointCount * 4 && ValidRotations(frame.rawJoints))
-            {
-                // Legacy contact correction may move the support limbs.
-                skinTransfer.Apply(Rotations(frame.rawJoints, localRotations), translation);
-                AnatomicalMotionScoringEngine.CaptureRawPose(animator, birdDogPose);
-            }
-            skinTransfer.Apply(Rotations(frame.joints, localRotations), translation);
-        }
+        Rotations(frame.joints, localRotations);
+        neutralPose ??= (Quaternion[])localRotations.Clone();
+        grounding ??= new ExpertGrounding(animator, skinTransfer, frame.protocolId, neutralPose, waistRest);
+        grounding.Apply(localRotations, time - lastExpertPoseTime, BridgeWaistMotion.Tilt(frame));
+        lastExpertPoseTime = time;
+        if (captureBirdDog) AnatomicalMotionScoringEngine.CaptureRawPose(animator, birdDogPose);
         AppliedPoseVersion++;
         deadBugTrackers = BaseAction(action) == "deadbug" && frame.layout == "wrists_shanks_waist"
             ? frame.trackerRotations : null;
@@ -457,6 +440,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         ReleasePoseTarget();
         action = null;
         neutralPose = null;
+        waistRest = null;
         startPose = null;
         if (previousLifetime == null) return;
         if (endRecording && previousSocket?.State == WebSocketState.Open)

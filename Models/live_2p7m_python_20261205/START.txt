@@ -1,8 +1,0 @@
-Android V7 2.7M, five IMUs, local SlimeVR 21110 -> Unity WebSocket 21202.
-The project packages python/production with this model via Tools/FiveImu/package_v7_runtime.py.
-See Tools/FiveImu/README.md for build and verification instructions.
-From the extracted archive root, run python model_pose_runtime.py --control-port 21202.
-Unity sends actionSelect then exerciseCalibrationStart. Four seconds of preparation end
-with a provisional reset on the last 30 samples. The following four-second hold sets the
-final five-sensor reference and action contacts. Only use a complete, matching session.
-Input recording is disabled unless the launcher is given --record-inputs.

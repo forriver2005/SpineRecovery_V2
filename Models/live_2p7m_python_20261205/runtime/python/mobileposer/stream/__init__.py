@@ -1,1 +1,0 @@
-"""Streaming baseline model components."""

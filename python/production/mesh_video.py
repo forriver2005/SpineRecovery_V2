@@ -1,10 +1,9 @@
 """Render a Unity JSONL recording's SMPL surface replay to an MP4 (two fixed views, shaded mesh).
 
 Same skinning asset and quaternions as production.mesh_replay (Unity-basis mesh, recorded
-unityLocalQuaternions or a re-run through the current chain), rasterised with a painter's algorithm.
+unityLocalQuaternions), rasterised with a painter's algorithm.
 
     python -m production.mesh_video unity_20261116_022753
-    python -m production.mesh_video unity_20261113_232942 --deadbug-fix --model v7_imuformer2p7m_joint7_20261128
 """
 from __future__ import annotations
 
@@ -127,13 +126,10 @@ def _frame(index):
     return out
 
 
-def load_quaternions(recording: Path, deadbug_fix: bool, baseline: bool, model_id: str | None):
-    from production.mesh_replay import deadbug_fixed_quaternions, recorded_unity_quaternions
+def load_quaternions(recording: Path):
+    from production.mesh_replay import recorded_unity_quaternions
     rows = [json.loads(line) for line in recording.read_text(encoding="utf-8").splitlines() if line.strip()]
     frames = sum(int(r.get("ticks", 1)) for r in rows if r.get("type") == "tick")
-    if deadbug_fix or baseline:
-        q, _ = deadbug_fixed_quaternions(recording, rows, frames, "off" if baseline else "auto", model_id)
-        return q, model_id or rows[0].get("model", "")
     return recorded_unity_quaternions(rows, frames), rows[0].get("model", "")
 
 
@@ -194,16 +190,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("recording")
     ap.add_argument("--out", type=Path)
-    ap.add_argument("--deadbug-fix", action="store_true")
-    ap.add_argument("--baseline", action="store_true")
-    ap.add_argument("--model", default=None)
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--workers", type=int, default=1,
                     help="number of frame-render workers (use 1 on restricted Windows environments)")
     ap.add_argument("--pelvis-fixed", action="store_true", help="no floor contact: keep the pelvis at the origin")
     a = ap.parse_args()
     src = resolve_recording_path(a.recording)
-    quats, model_id = load_quaternions(src, a.deadbug_fix, a.baseline, a.model)
+    quats, model_id = load_quaternions(src)
     dst = a.out or src.with_name(src.stem + "_smpl.mp4")
     print(write_video(src, dst, quats, f"{src.stem}  {model_id}", a.fps, workers=max(1, a.workers),
                       # In supine dead-bug playback, the lowest vertex is often a foot.

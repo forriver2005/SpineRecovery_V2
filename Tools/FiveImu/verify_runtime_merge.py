@@ -1,50 +1,41 @@
-"""Check live sources against the checkout and model/ARM64 dependencies against an earlier APK asset."""
-import hashlib
+"""Check that the bundled ARM dependencies, code and single checkpoint match this checkout."""
+from hashlib import sha256
 import sys
 import tarfile
 
-from package_v7_runtime import CHECKPOINT, EXPERT_CHECKPOINT, EXPERT_SOURCE, mobile_sources
+from package_runtime import EXPERT_CHECKPOINT, ROOT, mobile_sources
 
 
-def digest(data):
-    return hashlib.sha256(data).digest()
-
-
-def files(archive):
+def files(path):
     result = {}
-    with tarfile.open(archive, "r|gz") as source:
-        for member in source:
-            if not member.isfile():
+    with tarfile.open(path, "r|gz") as archive:
+        for item in archive:
+            name = item.name.removeprefix("./")
+            if item.isdir():
                 continue
-            name = member.name.removeprefix("./")
-            assert name not in result, f"Duplicate archive entry: {name}"
-            content = source.extractfile(member)
-            if name.endswith(".py") and "/runtime/python/production/" not in name:
-                # Git may check out the model adapter and generated bindings with CRLF.
-                result[name] = digest(content.read().replace(b"\r\n", b"\n"))
+            if name in result:
+                raise ValueError(f"Duplicate archive path: {name}")
+            digest = sha256()
+            if item.isfile():
+                with archive.extractfile(item) as stream:
+                    while chunk := stream.read(1024 * 1024):
+                        digest.update(chunk)
             else:
-                result[name] = hashlib.file_digest(content, "sha256").digest()
+                digest.update(item.linkname.encode())
+            result[name] = digest.hexdigest()
     return result
 
 
-def verify(original, merged):
-    root, = [name.split("/")[0] for name in merged if name.endswith("/" + CHECKPOINT)]
-    expected = {name: digest(data.replace(b"\r\n", b"\n") if "/" not in name else data)
-                for name, data in mobile_sources(root)}
-    expected[root + "/" + EXPERT_CHECKPOINT] = digest(EXPERT_SOURCE.read_bytes())
-    for name, sha in expected.items():
-        assert merged.get(name) == sha, f"Missing or stale mobile source: {name}"
-    for suffix in ("model-runtime-args.txt", root + "/" + CHECKPOINT,
-                   root + "/runtime/python/mobileposer/smpl/basicmodel_m.pkl", "python/bin/python3.11"):
-        assert suffix in merged, suffix
-    for name in original.keys() | merged.keys():
-        if name in expected or name in (root + "/START.txt", root + "/手机端接入说明.txt"):
-            continue
-        if "/runtime/python/production/" in name:
-            assert name not in merged, f"Obsolete runtime file: {name}"
-            continue
-        assert original.get(name) == merged.get(name), f"Unexpected dependency change: {name}"
-    print(f"PASS: {len(expected)} live sources match. ARM64 dependencies, flags and weights preserved.")
+def verify(base, runtime):
+    if not all(name.split("/")[0] in {"lib", "usr", "site", "python"} for name in base):
+        raise ValueError("Only ARM dependencies may be stored in the base")
+    expected = {name: sha256(data).hexdigest() for name, data in mobile_sources()}
+    checkpoints = [n for n in runtime if n.endswith((".pt", ".onnx", ".pth.tar"))]
+    if checkpoints != [f"{ROOT}/{EXPERT_CHECKPOINT}"]:
+        raise ValueError(f"Unexpected model files: {checkpoints}")
+    if "python/bin/python3.11" not in base or runtime != {**base, **expected}:
+        raise ValueError("Bundled runtime differs from ARM base or project files")
+    print(f"Verified {len(base)} ARM dependencies and {len(expected)} runtime files including {checkpoints[0]}")
 
 
 if __name__ == "__main__":

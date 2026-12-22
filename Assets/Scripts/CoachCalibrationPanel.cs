@@ -320,7 +320,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             lifetime.CancelAfter(TimeSpan.FromSeconds(90));
             int previousSessionId = previous.actionState.calibrationSessionId;
             // The legacy checkpoint has no relaxation protocol. Keep the saved preference intact.
-            string selectedModel = action == "spine_relax" ? FiveImuVmcSession.ExpertModel : FiveImuVmcSession.SelectedModel;
+            const string selectedModel = FiveImuVmcSession.ExpertModel;
             string modelField = ",\"model\":\"" + selectedModel + "\"";
             await Send("{\"command\":\"actionSelect\",\"action\":\"" + action + "\"" + modelField + "}", token);
             if (interruption != null) return;
@@ -330,6 +330,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
             await startCommand;
 
             var hold = new System.Collections.Generic.Queue<Quaternion[]>(15);
+            var waistHold = new System.Collections.Generic.Queue<float?>(15);
             while (true)
             {
                 var frame = await FiveImuVmcSession.ReceiveFrame(socket, buffer, stream, token);
@@ -348,8 +349,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                     (frameSessionId == previousSessionId && !state.preparing))
                     continue;
 
-                if (frame.model != selectedModel ||
-                    (selectedModel == FiveImuVmcSession.ExpertModel && frame.postprocessingEnabled))
+                if (frame.model != selectedModel || frame.postprocessingEnabled)
                     throw new IOException("姿态模型或后处理状态不匹配，请重新准备。");
                 FiveImuCalibrationSync.Observe(frame);
 
@@ -365,12 +365,17 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                     }
                 }
                 if (state.preparing) continue;
-                if (state.active && selectedModel == FiveImuVmcSession.ExpertModel &&
+                if (state.active &&
                     frame.protocolId == FiveImuVmcSession.ProtocolFor(action) &&
                     frame.joints?.Length == 96 && FiveImuVmcSession.ValidRotations(frame.joints))
                 {
                     if (hold.Count == 15) hold.Dequeue();
                     hold.Enqueue(FiveImuVmcSession.Rotations(frame.joints, new Quaternion[24]));
+                    if (frame.protocolId == "P11")
+                    {
+                        if (waistHold.Count == 15) waistHold.Dequeue();
+                        waistHold.Enqueue(BridgeWaistMotion.Tilt(frame));
+                    }
                 }
                 if (state.outcome == "failed" || state.outcome == "cancelled")
                 {
@@ -385,10 +390,10 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                 if (state.active || state.outcome != "complete" || frame.actionState.startPose != pose)
                     continue;
 
-                if (selectedModel == FiveImuVmcSession.ExpertModel && frame.protocolId != FiveImuVmcSession.ProtocolFor(action))
+                if (frame.protocolId != FiveImuVmcSession.ProtocolFor(action))
                     throw new IOException("模型动作编号与处方不匹配，请重新准备。");
                 Debug.Log($"[Five IMU] calibrated {action} model={selectedModel} protocol={frame.protocolId}");
-                poseSource.StartReceiving(address, socket, frame, hold);
+                poseSource.StartReceiving(address, socket, frame, hold, BridgeWaistMotion.Reference(waistHold));
                 poseHandedOff = true;
                 socket = null;
                 while (!poseSource.HasAppliedPose)

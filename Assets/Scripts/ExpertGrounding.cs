@@ -2,8 +2,95 @@ using System;
 using UnityEngine;
 using B = UnityEngine.HumanBodyBones;
 
-// Calibrate the floor once, then ground the actual skin after FK. P11 also
-// corrects the leg chain and solves the moving three-point support plane.
+// P11 only. SolarXR's calibrated waist Y axis points along the trunk.
+// Its elevation is independent of heading and of the quaternion sign.
+internal sealed class BridgeWaistMotion
+{
+    readonly Quaternion[] result = new Quaternion[24];
+    readonly Quaternion inverseTrunk;
+    readonly float waistRest, hipRest;
+    float filtered;
+    internal float? Excursion { get; private set; }
+
+    internal static float? Tilt(FiveImuVmcSession.Frame frame)
+    {
+        if (frame.protocolId != "P11" || frame.layout != "wrists_shanks_waist" ||
+            frame.trackerRotations?.Length != 20) return null;
+        var q = frame.trackerRotations;
+        var waist = new Quaternion(q[16], q[17], q[18], q[19]);
+        float norm = Quaternion.Dot(waist, waist);
+        if (!(norm > .8f && norm < 1.2f)) return null;
+        return -Mathf.Asin(Mathf.Clamp((waist.normalized * Vector3.up).y, -1f, 1f)) * Mathf.Rad2Deg;
+    }
+
+    internal static float? Reference(System.Collections.Generic.IEnumerable<float?> hold)
+    {
+        int count = 0;
+        float min = 90f, max = -90f, sum = 0;
+        foreach (var sample in hold)
+        {
+            if (!sample.HasValue) continue;
+            min = Mathf.Min(min, sample.Value);
+            max = Mathf.Max(max, sample.Value);
+            sum += sample.Value;
+            count++;
+        }
+        if (count < 6 || max - min > 6f || Mathf.Abs(sum / count) > 35f) return null;
+        return sum / count;
+    }
+
+    internal BridgeWaistMotion(Quaternion[] neutral, float waist)
+    {
+        inverseTrunk = Quaternion.Inverse(neutral[0] * neutral[3]);
+        hipRest = Hip(neutral);
+        waistRest = waist;
+    }
+
+    static float Pitch(Quaternion q) => Mathf.DeltaAngle(0f, 2f * Mathf.Atan2(q.x, q.w) * Mathf.Rad2Deg);
+    static float Hip(Quaternion[] q) => .5f * (Pitch(q[1]) + Pitch(q[2]));
+
+    internal Quaternion[] Apply(Quaternion[] pose, float dt, float? tilt)
+    {
+        Excursion = tilt - waistRest;
+        float waist = Excursion ?? 0f;
+        float trunk = -Pitch(inverseTrunk * (pose[0] * pose[3]));
+        float hip = Hip(pose);
+        float extension = hip - hipRest;
+        float knee = .5f * (Pitch(pose[4]) + Pitch(pose[5]));
+        // Require both the sensor and prediction to rise. Never carry a peak
+        // through a return, missing sample, strap jump or straight-leg pose.
+        if (waist <= 3f || waist > 55f || trunk <= 1f || extension <= 2f ||
+            knee < 48f || knee > 135f || Mathf.Abs(Pitch(pose[1]) - Pitch(pose[2])) > 30f)
+        {
+            filtered = 0;
+            return pose;
+        }
+        float gate = Mathf.InverseLerp(3f, 9f, waist) * Mathf.InverseLerp(1f, 5f, trunk);
+        float deficit = Mathf.Max(0, waist - trunk - 1f);
+        float target = gate * Mathf.Min(7f, Mathf.Min(.70f * deficit, .33f * (extension - 2f)));
+        target = Mathf.Min(target, Mathf.Max(0f, 1f - hip));
+        float alpha = dt > .2f ? 1f : 1f - Mathf.Exp(-Mathf.Max(0, dt) / .07f);
+        filtered = Mathf.Min(target, Mathf.Lerp(filtered, target, alpha));
+        if (filtered <= .001f) return pose;
+        Array.Copy(pose, result, result.Length);
+        // Rotate the pelvis and thighs around the hip while preserving upper
+        // chest and foot orientations. No translations or bone scaling.
+        var pelvis = Quaternion.AngleAxis(-.55f * filtered, Vector3.right);
+        var thigh = Quaternion.AngleAxis(filtered, Vector3.right);
+        result[0] = pose[0] * pelvis;
+        var spine = pose[3] * pose[6];
+        result[9] = Quaternion.Inverse(pelvis * spine) * spine * pose[9];
+        for (int i = 1; i <= 2; i++)
+        {
+            result[i] = thigh * pose[i];
+            var shin = pose[i] * pose[i+3];
+            result[i+6] = Quaternion.Inverse(pelvis * thigh * shin) * shin * pose[i+6];
+        }
+        return result;
+    }
+}
+
+// Calibrate the floor once, then ground the actual skin after FK.
 internal sealed class ExpertGrounding : IDisposable
 {
     private readonly SmplVrmSkinTransfer transfer;
@@ -11,8 +98,15 @@ internal sealed class ExpertGrounding : IDisposable
     private readonly AutoGroundRootFromAvatar floor;
     private readonly CoachAvatarVisual.GroundSampler sampler;
     private readonly Quaternion correction;
-    private readonly BridgeContact bridge;
     private readonly SideBridgeRetarget sideBridge;
+    private readonly BridgeWaistMotion bridge;
+    internal HipThrustHoldGeometry.TargetPose BridgeRest { get; }
+    internal float? WaistExcursion => bridge?.Excursion;
+    internal int PoseFrame { get; private set; }
+    internal float PoseSeconds { get; private set; }
+    private readonly LyingCatRetarget lyingCat;
+    // Keep the caller's raw rotations intact throughout avatar transfer.
+    private readonly Quaternion[] groundedPose = new Quaternion[24];
 
     internal Vector3 Up => display != null ? display.up : Vector3.up;
     internal Vector3 Origin => display != null ? display.position :
@@ -20,18 +114,29 @@ internal sealed class ExpertGrounding : IDisposable
     internal Quaternion Correction => correction;
     internal float LastShift { get; private set; }
 
-    internal ExpertGrounding(Animator avatar, SmplVrmSkinTransfer target, string protocol, Quaternion[] neutral)
+    internal ExpertGrounding(Animator avatar, SmplVrmSkinTransfer target, string protocol, Quaternion[] neutral,
+        float? waistRest = null)
     {
         transfer = target;
         display = avatar.GetComponentInParent<ViewFollowGroup>(true)?.transform;
         floor = avatar.GetComponentInParent<AutoGroundRootFromAvatar>(true);
-        transfer.Apply(neutral, Vector3.zero);
+        if (protocol == "P07") lyingCat = new LyingCatRetarget(neutral, transfer);
+        transfer.Apply(lyingCat?.Retarget(neutral, 0f) ?? neutral, Vector3.zero);
         var skin = transfer.Skin;
         var basis = skin.transform.rotation;
         var normal = FitPlane(avatar, skin, protocol, Up);
         correction = Quaternion.Inverse(basis) * Quaternion.FromToRotation(normal, Up) * basis;
         sampler = new CoachAvatarVisual.GroundSampler(skin);
-        if (protocol == "P11") bridge = new BridgeContact(transfer, neutral);
+        if (protocol == "P11")
+        {
+            // Use the accepted hold on this avatar, including the floor correction.
+            // A scene transition may happen after the user has already started lifting.
+            Apply(neutral);
+            if (new HipThrustHoldGeometry().TryMeasurePose(avatar, out var rest) &&
+                rest.hasBridgeLift && Mathf.Abs(rest.bodyFrontUp) >= .65f && rest.torsoVertical <= .55f)
+                BridgeRest = rest;
+            if (waistRest.HasValue) bridge = new BridgeWaistMotion(neutral, waistRest.Value);
+        }
         // Only the two dynamic side bridge games use this smaller motion range.
         string scene = avatar.gameObject.scene.name;
         if ((protocol == "P08" && scene == CoachModeNavigation.SideBridgeGameScene) ||
@@ -39,17 +144,16 @@ internal sealed class ExpertGrounding : IDisposable
             sideBridge = new SideBridgeRetarget(neutral, protocol == "P08");
     }
 
-    internal void Apply(Quaternion[] pose)
+    internal void Apply(Quaternion[] pose, float seconds = 1f / 30f, float? waistTilt = null)
     {
-        if (bridge != null) bridge.Apply(pose, correction, Up);
-        else
-        {
-            if (sideBridge != null) pose = sideBridge.Retarget(pose);
-            var pelvis = pose[0];
-            pose[0] = correction * pelvis;
-            try { transfer.Apply(pose, Vector3.zero); }
-            finally { pose[0] = pelvis; }
-        }
+        if (sideBridge != null) pose = sideBridge.Retarget(pose, seconds);
+        if (bridge != null) pose = bridge.Apply(pose, seconds, waistTilt);
+        if (lyingCat != null) pose = lyingCat.Retarget(pose, seconds);
+        PoseFrame++;
+        PoseSeconds = seconds;
+        Array.Copy(pose, groundedPose, groundedPose.Length);
+        groundedPose[0] = correction * pose[0];
+        transfer.Apply(groundedPose, Vector3.zero);
         Vector3 up = Up;
         float height = sampler.Height(Origin, up);
         if (float.IsInfinity(height) || float.IsNaN(height)) return;
@@ -57,7 +161,7 @@ internal sealed class ExpertGrounding : IDisposable
         transfer.ShiftRoot(up * LastShift);
     }
 
-    public void Dispose() { bridge?.Dispose(); sampler.Dispose(); }
+    public void Dispose() => sampler.Dispose();
 
     // Mean of the last half-second of accepted hold frames, with hemisphere
     // correction for equivalent q and -q. Reuse this pose after a scene change.
@@ -91,7 +195,6 @@ internal sealed class ExpertGrounding : IDisposable
         Vector3 axis, across;
         Vector3 support = default, hipFromElbow = default;
         float bodySpan = 0f;
-        var torso = (Bone(B.Chest) - hips).normalized;
         string[][] patches;
         if (protocol is "P04" or "P05" or "P06" or "P07")
         {
@@ -166,15 +269,8 @@ internal sealed class ExpertGrounding : IDisposable
             float sum = 0;
             foreach (float y in gaps) sum += (y - min) * (y - min);
             float loss = sum / gaps.Length + .015f * (n - seed).sqrMagnitude;
-            // A curved back or a tucked forearm makes a tangent alone ambiguous.
-            // Use the *rest* geometry of the bundled demonstrations as a prior.
-            // No movement frames, score thresholds or peak amplitudes enter the fit.
-            if (protocol == "P11")
-            {
-                float error = Vector3.Dot(torso, n) + Mathf.Sin(12f * Mathf.Deg2Rad);
-                loss += 8f * error * error;
-            }
-            else if (bodySpan > .001f)
+            // The side-rest support line alone can leave the floor ambiguous.
+            if (bodySpan > .001f)
             {
                 var line = Vector3.ProjectOnPlane(support, n);
                 if (line.sqrMagnitude < .0001f) return float.PositiveInfinity;

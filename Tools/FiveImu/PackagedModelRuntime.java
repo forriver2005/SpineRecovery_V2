@@ -17,7 +17,7 @@ import java.util.zip.ZipFile;
 /** Owns the bundled inference process for the lifetime of the Android app. */
 public final class PackagedModelRuntime {
     private static final String TAG = "FiveImuModel";
-    private static final String ASSET = "fiveimu-runtime-v7.tgz";
+    private static final String ASSET = "fiveimu-runtime.tgz";
     private static final int PORT = 21202;
     private static volatile Process child;
     private static volatile String state = "尚未启动";
@@ -40,7 +40,7 @@ public final class PackagedModelRuntime {
     }
 
     private static void launch(Context app) {
-        File root = new File(app.getNoBackupFilesDir(), "fiveimu-runtime-v7");
+        File root = new File(app.getNoBackupFilesDir(), "fiveimu-runtime");
         File log = new File(app.getFilesDir(), "fiveimu-model.log");
         try {
             if (!root.isDirectory() && !root.mkdirs()) throw new IOException("Cannot create " + root);

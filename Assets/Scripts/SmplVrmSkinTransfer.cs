@@ -197,7 +197,7 @@ internal sealed class SmplVrmSkinTransfer
     }
 
     /// <summary>Read a reflected SMPL rest joint from the browser contract.</summary>
-    private Vector3 RestJoint(int index) => new Vector3(contract.joints[3 * index],
+    internal Vector3 RestJoint(int index) => new Vector3(contract.joints[3 * index],
         contract.joints[3 * index + 1], contract.joints[3 * index + 2]);
 
     /// <summary>Restore the imported VRM bind pose when prediction stops.</summary>

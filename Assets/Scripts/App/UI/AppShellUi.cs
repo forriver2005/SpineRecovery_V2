@@ -371,19 +371,8 @@ namespace SpineRecovery.App
                 QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 430f, 342f, 56f);
             QuestionnaireUi.Label(content, "姿态模型", 17, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 24f, 490f, 330f, 30f);
-            var expert = QuestionnaireUi.PillButton(content, "33组 1M · 基础贴地", 20f, 526f, 198f, 46f, false, null);
-            var original = QuestionnaireUi.PillButton(content, "原版模型", 228f, 526f, 142f, 46f, false, null);
-            void ShowSelection()
-            {
-                bool selected = FiveImuVmcSession.SelectedModel == FiveImuVmcSession.ExpertModel;
-                QuestionnaireUi.SetChoice(expert, selected, QuestionnaireUi.Primary, QuestionnaireUi.SecondaryButton,
-                    Color.white, QuestionnaireUi.Accent);
-                QuestionnaireUi.SetChoice(original, !selected, QuestionnaireUi.Primary, QuestionnaireUi.SecondaryButton,
-                    Color.white, QuestionnaireUi.Accent);
-            }
-            expert.onClick.AddListener(() => { FiveImuVmcSession.ChooseModel(true); ShowSelection(); });
-            original.onClick.AddListener(() => { FiveImuVmcSession.ChooseModel(false); ShowSelection(); });
-            ShowSelection();
+            QuestionnaireUi.Label(content, "36组 1M · 专项增强", 16, QuestionnaireUi.Accent,
+                TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 526f, 330f, 46f);
             QuestionnaireUi.PillButton(content, "动作示范库", 20f, 590f, 350f, 46f, false, OpenActionLibrary);
             CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20f, 648f, 350f, 46f, false, null));
 

@@ -1,4 +1,4 @@
-model: v7_imuformer2p7m_joint7_20261128
+model: expert36_1m
 infer_every: 2
 calibration_frames: 0
 upright_calibration_frames: 30

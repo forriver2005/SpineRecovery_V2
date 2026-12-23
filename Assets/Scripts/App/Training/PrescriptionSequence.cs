@@ -16,7 +16,7 @@ namespace SpineRecovery.App
 
         internal static string PreviewHint(string key) => key switch
         {
-            "curl_up_flat" => "卷起上背，双手留在原位，再躺回。",
+            "curl_up_flat" => "双臂自然放在体侧，卷起上背，再缓慢躺回。",
             "dead_bug_legs_easy" => "双腿依次抬到桌面式，再依次放下，交替先抬腿。",
             "side_bridge_straight_left" => "左脚外侧撑地，抬髋至肩髋踝成线，再落髋。",
             "side_bridge_straight_right" => "右脚外侧撑地，抬髋至肩髋踝成线，再落髋。",

@@ -181,7 +181,7 @@ internal sealed class SmplVrmSkinTransfer
         }
     }
 
-    private void CalculatePose(Quaternion[] local)
+    internal void CalculatePose(Quaternion[] local)
     {
         // Identical to smplPose(): the parent rotates each SMPL rest-bone offset.
         for (int i = 0; i < 24; i++)
@@ -194,6 +194,12 @@ internal sealed class SmplVrmSkinTransfer
                 globalRotations[parent] * (RestJoint(i) - RestJoint(parent));
         }
     }
+
+    // Same basis and kinematic chain used by the rendered skin. No second mesh bake per frame.
+    internal Vector3 Joint(int index) => jointPositions[index];
+    internal Quaternion Global(int index) => globalRotations[index];
+    internal Vector3 MeshPointToSmpl(Vector3 point) => toSmpl.MultiplyPoint3x4(point);
+    internal int SourceJoint(int skinIndex) => contract.sourceBySkinIndex[skinIndex + contractBoneOffset];
 
     private Matrix4x4 BoneMatrix(int index)
     {

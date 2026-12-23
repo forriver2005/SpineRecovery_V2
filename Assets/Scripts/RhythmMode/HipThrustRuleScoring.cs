@@ -49,6 +49,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
     readonly RecordedThresholdPose target = new RecordedThresholdPose(ActionThresholds.Hip);
     string level;
     bool supported;
+    readonly BridgeWave.WaveHeightFilter sideWave = new BridgeWave.WaveHeightFilter();
     bool externalCoachingMode;
     System.Func<bool> externalHipPredicate;
     System.Func<bool> externalSideBridgePredicate;
@@ -72,6 +73,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
             supportSide = SideBridgePoseGeometry.SupportSide.Right;
         if (sideBridge != null) sideBridge.SetSupportSide(supportSide);
         previousHoldHit=false; Rule.Reset(difficulty); Progress=Quality=MatchedDelay=0; InputFresh=false;coachHistory.Clear();
+        sideWave.Reset();
         level=difficulty;
         target.Reset();
         supported=false;
@@ -130,7 +132,12 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
             {
                 valid=sideBridge.Evaluate(calibration.UserAnimator,out float progress,out float quality,deltaTime);
                 HasMeasurement=valid;
-                Progress=progress;Quality=quality;
+                // Only the two 5-IMU dynamic scenes supply SideWave. Leave
+                // timed holds, coaching, legacy input and the target gate alone.
+                var source = FiveImuVmcSession.BridgeSource(calibration.UserAnimator);
+                Progress = valid && sideBridge.PostureReady && source?.SideWave != null
+                    ? sideWave.Read(source, progress, Time.frameCount, deltaTime) : progress;
+                Quality=quality;
                 TrackingQuality=sideBridge.TrackingQuality;
             }
             else
@@ -166,6 +173,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
         if(sideBridge!=null)
         {
             if(!HasMeasurement||!TargetsReady||!InputFresh||calibration==null||!calibration.IsCalibrated)sideBridge.InvalidateInput();
+            if (!valid || !sideBridge.PostureReady) sideWave.Reset();
             sideBridge.Step(Progress,Quality,deltaTime,valid);
         }
         else
@@ -195,6 +203,7 @@ public sealed class HipThrustRuleScoring : MonoBehaviour
     public void BreakContinuity()
     {
         previousHoldHit=false;
+        sideWave.Reset();
         recordedAction?.BreakContinuity();
         Rule.BreakContinuity();
         if (sideBridge != null) sideBridge.Rule.BreakContinuity();

@@ -18,6 +18,9 @@ internal sealed class SideBridgeRetarget
     bool hasPrevious;
     readonly float sign, leftRest, rightRest;
     readonly int collar, upperArm;
+    // Preserve the calibrated anatomical motion before reducing display gain.
+    internal float BendDegrees { get; private set; }
+    internal bool Left => sign > 0f;
 
     internal SideBridgeRetarget(Quaternion[] neutral, bool left)
     {
@@ -37,7 +40,7 @@ internal sealed class SideBridgeRetarget
     {
         float left = sign * (LateralAngle(pose[1]) - leftRest);
         float right = sign * (LateralAngle(pose[2]) - rightRest);
-        float bend = .5f * (left + right);
+        float bend = BendDegrees = .5f * (left + right);
 
         // Leave the calibrated motion envelope smoothly if the user turns,
         // separates the legs or moves the support arm out of position.

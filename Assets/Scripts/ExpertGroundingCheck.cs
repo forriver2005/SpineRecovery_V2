@@ -232,18 +232,18 @@ public static class ExpertGroundingCheck
 
     static void CheckSideDisplay()
     {
-        foreach (int fps in new[] {30, 60, 90})
+        foreach (int fps in new[]{30, 60, 90})
+        foreach (bool left in new[]{true,false})
         {
-            float height = .65f;
-            for (int i=0; i<fps/6; ++i)
-            {
-                float next = BridgeWave.SideBridgeWaveView.FollowHeight(height, .22f, 1f/fps);
-                if (next < .22f || next > height || height-next > 4f/fps+.00001f)
-                    throw new Exception("Side bridge height overshoot or jump");
-                height = next;
-            }
-            if (height != .22f || BridgeWave.SideBridgeWaveView.FollowHeight(height, .9f, .5f) != .9f)
-                throw new Exception("Side bridge ball failed to settle or recover after interruption");
+            var input = new BridgeWave.WaveHeightFilter();
+            var side = new SideBridgeRetarget(Enumerable.Repeat(Quaternion.identity,24).ToArray(), left);
+            float dt = 1f / fps;
+            input.Sample(0f, 10f, dt, side);
+            if (input.Advance(dt) != 0f) throw new Exception("Belt-only lift");
+            for (int i=0; i<fps; ++i) { input.Sample(1f, 7f, dt, side); input.Advance(dt); }
+            if (input.Advance(dt) < .99f) throw new Exception("Side wave missing peak");
+            for (int i=0; i<fps; ++i) { input.Sample(0f, 0f, dt, side); input.Advance(dt); }
+            if (input.Advance(dt) != 0f) throw new Exception("Side wave missing return");
         }
     }
 
@@ -299,6 +299,293 @@ public static class ExpertGroundingCheck
                     throw new Exception("P11 stale hold after " + gap);
             }
         }
+    }
+
+    // Deliberately let the network regress while both sensors stay still.
+    // Use a real low pose, so a change in rig axes also breaks this check.
+    static void CheckDeadBugHold()
+    {
+        var poses = Frames("P01X1");
+        var rest = ExpertGrounding.Reference(poses.Take(15), poses[15]);
+        var avatar = Load("DeadBugPractice", false);
+        var rig = SmplVrmSkinTransfer.Create(avatar);
+        var sensors = new float[20];
+        for (int j = 3; j < 20; j += 4) sensors[j] = 1f;
+        using var ground = new ExpertGrounding(avatar, rig, "P01", rest, null, (float[])sensors.Clone());
+        Vector3 Reach(int start, int end) => (rig.Joint(end) - rig.Joint(start)).normalized;
+        float Height(Quaternion[] pose)
+        {
+            rig.CalculatePose(pose);
+            return Vector3.Dot(ground.Correction * (Reach(17, 21) + Reach(1, 7)), ground.LocalUp);
+        }
+        var low = poses.OrderBy(Height).First();
+        var drift = low.Zip(rest, (a,b) => Quaternion.Slerp(a,b,.5f)).ToArray();
+        void Sensor(int offset, float angle)
+        {
+            var q = Quaternion.AngleAxis(angle, Vector3.right);
+            for (int j=0; j<4; ++j) sensors[offset+j] = q[j];
+        }
+        foreach (int rate in new[] { 15, 30, 60 })
+        foreach (int moving in new[] { 4, 8 })
+        {
+            float dt = 1f / rate;
+            Sensor(4, 88f);
+            Sensor(8, 10f);
+            ground.Apply(low, .5f, null, sensors);
+            var hand = Reach(17,21);
+            var leg = Reach(1,7);
+            for (int i=0; i<rate; ++i) ground.Apply(low, dt, null, sensors);
+            for (int i=0; i<4*rate; ++i)
+            {
+                for (int j=4; j<8; ++j) sensors[j] *= -1f;
+                ground.Apply(drift, dt, null, sensors);
+                if (Vector3.Angle(hand, Reach(17,21)) > .1f || Vector3.Angle(leg, Reach(1,7)) > .1f)
+                    throw new Exception("P01 stationary diagonal drift");
+            }
+            for (int i=1; i<=rate; ++i)
+            {
+                Sensor(moving, (moving == 4 ? 88f : 10f) - 9f*i/rate);
+                ground.Apply(drift, dt, null, sensors);
+            }
+            if (Vector3.Angle(hand, Reach(17,21)) < 10f || Vector3.Angle(leg, Reach(1,7)) < 10f)
+                throw new Exception("P01 slow return blocked");
+            for (int i=0; i<rate; ++i) ground.Apply(low, dt, null, sensors);
+            ground.Apply(drift, .3f, null, sensors);
+            if (Vector3.Angle(hand, Reach(17,21)) < 10f) throw new Exception("P01 stale hold");
+        }
+    }
+
+    static void CheckBirdDogReach()
+    {
+        var poses = Frames("P04X1");
+        var rest = ExpertGrounding.Reference(poses.Take(15), poses[15]);
+        var avatar = Load("BirdDogPractice", true);
+        var rig = SmplVrmSkinTransfer.Create(avatar);
+        var sensors = new float[20];
+        for (int j = 3; j < 20; j += 4) sensors[j] = 1f;
+        using var ground = new ExpertGrounding(avatar, rig, "P04", rest, null, (float[])sensors.Clone());
+        float Height(int start, int end) =>
+            Vector3.Dot((rig.Joint(end) - rig.Joint(start)).normalized, ground.LocalUp);
+        // Select an under-reaching frame from the left-hand diagonal.
+        var sample = poses.First(p =>
+        {
+            ground.Apply(p, .3f);
+            return Height(16,20) > -.65f && Height(16,20) < -.3f &&
+                Height(2,8) > -.32f && Height(2,8) < -.05f;
+        });
+        var before = Enumerable.Range(0,24).Select(rig.Joint).ToArray();
+        float arm = Height(16,20), leg = Height(2,8);
+        void Set(int sensor, float degrees)
+        {
+            var q = Quaternion.AngleAxis(degrees, Vector3.right);
+            for (int j=0; j<4; j++) sensors[4*sensor+j] = q[j];
+        }
+        void Replay()
+        {
+            for (int i=0; i<30; i++) ground.Apply(sample, 1f/30f, null, sensors);
+        }
+        void Unchanged(params int[] joints)
+        {
+            foreach (int j in joints)
+                if (Vector3.Distance(before[j], rig.Joint(j)) > .0001f)
+                    throw new Exception("P04 unexpected displacement at joint " + j);
+        }
+        Set(1, 70f);
+        Set(2, 25f);
+        Replay();
+        Unchanged(20,21,7,8);
+        Set(0, 70f);
+        Set(3, 25f);
+        Replay();
+        Unchanged(20,21,7,8);
+        Set(1, 0f);
+        Set(2, 0f);
+        Replay();
+        Unchanged(17,19,21,1,4,7);
+        if (Height(16,20) < arm + .05f || Height(2,8) < leg + .02f)
+            throw new Exception("P04 missing diagonal assistance");
+        ground.Apply(sample, .3f, null, sensors);
+        Unchanged(20,21,7,8);
+    }
+
+    public static void RunSpecialists()
+    {
+        CheckSideDisplay();
+        CheckDeadBugHold();
+        CheckBirdDogReach();
+        CheckBridgeHold();
+        CheckSideFilter(true);
+        CheckSideFilter(false);
+        var poses = Frames("P07X1");
+        var rest = ExpertGrounding.Reference(poses.Take(15), poses[15]);
+        var rig = SmplVrmSkinTransfer.Create(Load("CatCamelPractice", false));
+        CheckCatFilter(rest, poses, rig);
+        var cat = new LyingCatRetarget(rest, rig);
+        foreach (int direction in new[] { -1, 1 })
+        {
+            var sample = (Quaternion[])rest.Clone();
+            sample[9] *= Quaternion.AngleAxis(direction * 10f, Vector3.right);
+            var lumbar = cat.Retarget(sample, .3f)[3];
+            float pitch = Mathf.DeltaAngle(0f, 2f * Mathf.Atan2(lumbar.x, lumbar.w) * Mathf.Rad2Deg);
+            float expected = direction > 0 ? 15f + .84f * 7.8f * 2.45f : 15f - 1.03f * 34f * (float)Math.Tanh(7.8f / 9f);
+            if (!(Mathf.Abs(pitch - expected) < .1f)) throw new Exception("Unexpected cat bend " + pitch);
+        }
+        // A tilted belt must never turn a weak arch into extension.
+        var rounded = (Quaternion[])rest.Clone();
+        rounded[9] *= Quaternion.AngleAxis(4f, Vector3.right);
+        var conflict = new LyingCatRetarget(rest, rig, 0f).Retarget(rounded, .3f, 18f)[3];
+        var baseline = cat.Retarget(rounded, .3f)[3];
+        if (Quaternion.Angle(conflict, baseline) > .1f) throw new Exception("P07 inverted arch");
+        rig.RestoreRoot();
+        RunPreviews();
+        Debug.Log("SPECIALIST_CHECKS_PASS");
+    }
+
+    // Measure rendered surfaces, since wrist/hip offsets differ between avatars.
+    static float HandGap(SmplVrmSkinTransfer rig, string protocol)
+    {
+        var mesh = new Mesh();
+        Vector3[] vertices;
+        try { rig.Skin.BakeMesh(mesh, true); vertices = mesh.vertices; }
+        finally { Obj.DestroyImmediate(mesh); }
+        var weights = rig.Skin.sharedMesh.boneWeights;
+        int free = protocol == "P18" ? 1 : 0;
+        var hand = new List<Vector3>();
+        var leg = new List<Vector3>();
+        for (int i = 0; i < vertices.Length; ++i)
+        {
+            int joint = rig.SourceJoint(weights[i].boneIndex0);
+            if (joint == 22+free) hand.Add(rig.MeshPointToSmpl(vertices[i]));
+            else if (joint == 0 || joint == 1+free) leg.Add(rig.MeshPointToSmpl(vertices[i]));
+        }
+        float gap = float.PositiveInfinity;
+        foreach (var a in hand)
+            foreach (var b in leg) gap = Mathf.Min(gap, (a-b).sqrMagnitude);
+        return Mathf.Sqrt(gap);
+    }
+
+    // Input pairs: 24 local xyzw rotations per frame, plus dt and five tracker
+    // xyzw rotations. Exercise the same preview prefabs used by AppShell.
+    public static void RunPreviews()
+    {
+        foreach (string protocol in "P12 P17 P18 P19 P20 P21 P22".Split(' '))
+        foreach (bool male in new[]{false, true})
+        foreach (int take in new[]{1, 2})
+        {
+            string clip = protocol + "X" + take;
+            var poses = Frames(clip);
+            using var input = new BinaryReader(File.OpenRead(Path.Combine(Input, clip + "imu.bin")));
+            if (poses.Length < 16 || input.BaseStream.Length != 84L * poses.Length)
+                throw new InvalidDataException(clip);
+            var avatar = Load("AppShell", male);
+            var rig = SmplVrmSkinTransfer.Create(avatar);
+            var rest = ExpertGrounding.Reference(poses.Take(15), poses[15]);
+            var reference = new float[20];
+            input.ReadSingle();
+            for (int j=0; j<20; j++) reference[j] = input.ReadSingle();
+            input.BaseStream.Position = 0;
+            using var g = new ExpertGrounding(avatar, rig, protocol, rest, null, reference);
+            using var sampler = new CoachAvatarVisual.GroundSampler(rig.Skin);
+            var copy = new Quaternion[24];
+            var sensors = new float[20];
+            var hip = avatar.GetBoneTransform(B.Hips);
+            float span = Vector3.Distance(hip.position, avatar.GetBoneTransform(B.Head).position);
+            var ankle = avatar.GetBoneTransform(protocol == "P21" ? B.RightFoot : B.LeftFoot);
+            float low = float.PositiveInfinity, high = float.NegativeInfinity;
+            void Check(Quaternion[] pose, float dt, float[] trackers)
+            {
+                Array.Copy(pose, copy, 24);
+                g.Apply(pose, dt, null, trackers);
+                float residual = sampler.Height(g.Origin, g.Up);
+                if (!copy.SequenceEqual(pose) || !(Mathf.Abs(residual) < .001f * span))
+                    throw new Exception("Invalid preview pose or ground contact " + clip);
+            }
+            Check(rest, .5f, null);
+            Check(rest, 0f, sensors);
+            var chest = avatar.GetBoneTransform(B.Chest);
+            float chestStart = Vector3.Dot(chest.position - hip.position, g.Up) / span;
+            float chestRise = 0f;
+            int good = 0, frame = 0;
+            var peakSensors = new float[20];
+            foreach (var pose in poses)
+            {
+                float dt = input.ReadSingle();
+                for (int j=0; j<20; j++) sensors[j] = input.ReadSingle();
+                Check(pose, dt, sensors);
+                float lift = Vector3.Dot(ankle.position - hip.position, g.Up) / span;
+                low = Mathf.Min(low, lift);
+                high = Mathf.Max(high, lift);
+                if (protocol is "P20" or "P21")
+                {
+                    int side = protocol == "P20" ? 0 : 1;
+                    var leg = rig.Joint(7) + rig.Joint(8) - rig.Joint(1) - rig.Joint(2);
+                    var sideways = Vector3.Cross(leg, g.LocalUp).normalized;
+                    var ankles = rig.Joint(8-side) - rig.Joint(7+side);
+                    var toes = rig.Joint(11-side) - rig.Joint(10+side);
+                    if (Vector3.Dot(ankles, g.LocalUp) > .06f &&
+                        Mathf.Abs(Vector3.Dot(ankles, sideways)) < .025f &&
+                        Mathf.Abs(Vector3.Dot(toes, sideways)) < .025f) good++;
+                }
+                if (frame++ % 15 == 0 && (protocol is "P18" or "P19"))
+                {
+                    float gap = HandGap(rig, protocol);
+                    const float limit = .03f;
+                    if (!(gap < limit)) throw new Exception($"Hand clearance {clip} {frame}: {gap}/{limit}");
+                }
+                if (protocol == "P12")
+                {
+                    // The shoulder, elbow and wrist must retain the predicted
+                    // local rotations even while the spine is being assisted.
+                    for (int i=0; i<2; ++i)
+                    for (int j=16+i; j<=20+i; j+=2)
+                    {
+                        int parent = j < 18 ? j-3 : j-2;
+                        var actual = Quaternion.Inverse(rig.Global(parent)) * rig.Global(j);
+                        if (!(Quaternion.Angle(actual, pose[j].normalized) < .12f))
+                            throw new Exception("P12 constrained arm joint " + j);
+                    }
+                }
+                if (protocol is "P12" or "P22")
+                {
+                    float rise = Vector3.Dot(chest.position - hip.position, g.Up) / span - chestStart;
+                    if (rise > chestRise) { chestRise = rise; Array.Copy(sensors, peakSensors, 20); }
+                }
+            }
+            if ((protocol is "P20" or "P21") && good < .95f * poses.Length)
+                throw new Exception($"Poor side alignment {clip}: {good}/{poses.Length}");
+            if (protocol == "P12")
+            {
+                if (!(chestRise > .08f)) throw new Exception("P12 missing curl " + clip);
+                // A small persistent prediction error with a tilted belt
+                // should settle again after each full repetition.
+                var drift = (Quaternion[])rest.Clone();
+                var curl = (Quaternion[])rest.Clone();
+                for (int j=3; j<=9; j+=3)
+                {
+                    drift[j] *= Quaternion.AngleAxis(1f, Vector3.right);
+                    curl[j] *= Quaternion.AngleAxis(5f, Vector3.right);
+                }
+                foreach (int rate in new[]{15,30,60})
+                {
+                    for (int i=0; i<rate; ++i) Check(curl,1f/rate,peakSensors);
+                    for (int i=0; i<rate; ++i) Check(drift,1f/rate,peakSensors);
+                    float residual = Vector3.Dot(chest.position - hip.position, g.Up) / span - chestStart;
+                    if (!(Mathf.Abs(residual) < .01f)) throw new Exception($"P12 return {clip} {residual}");
+                }
+            }
+            if (protocol == "P22")
+            {
+                if (!(chestRise > .15f)) throw new Exception("Missing trunk rise " + clip);
+                // Replay the moving wrists over a static torso. No false curl.
+                Check(rest, .5f, peakSensors);
+                if (Mathf.Abs(Vector3.Dot(chest.position - hip.position, g.Up) / span - chestStart) > .001f)
+                    throw new Exception("Wrist-only curl " + clip);
+            }
+            if ((protocol is "P20" or "P21") && !(high-low > .10f))
+                throw new Exception("Missing bilateral lift " + clip);
+            rig.RestoreRoot();
+        }
+        Debug.Log("PREVIEW_GROUNDING_PASS");
     }
 
     public static void Run()

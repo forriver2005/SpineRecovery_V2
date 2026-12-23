@@ -402,7 +402,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                     if (frame.protocolId is "P11" or "P07")
                     {
                         if (waistHold.Count == 15) waistHold.Dequeue();
-                        waistHold.Enqueue(BridgeWaistMotion.Tilt(frame));
+                        waistHold.Enqueue(WaistTilt.Tilt(frame));
                     }
                 }
                 if (state.outcome == "failed" || state.outcome == "cancelled")
@@ -421,7 +421,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                 if (frame.protocolId != FiveImuVmcSession.ProtocolFor(action))
                     throw new IOException("模型动作编号与处方不匹配，请重新准备。");
                 Debug.Log($"[Five IMU] calibrated {action} model={selectedModel} protocol={frame.protocolId}");
-                poseSource.StartReceiving(address, socket, frame, hold, BridgeWaistMotion.Reference(waistHold));
+                poseSource.StartReceiving(address, socket, frame, hold, WaistTilt.Reference(waistHold));
                 poseHandedOff = true;
                 socket = null;
                 while (!poseSource.HasAppliedPose)

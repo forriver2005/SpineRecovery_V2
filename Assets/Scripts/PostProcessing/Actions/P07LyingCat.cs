@@ -1,5 +1,36 @@
 using UnityEngine;
 
+internal sealed class P07LyingCat : ActionPostProcessor
+{
+    readonly Animator avatar;
+    readonly Quaternion[] neutral;
+    readonly LyingCatRetarget motion;
+    LyingCatContacts contacts;
+    internal override Transform FixedHips { get; }
+
+    internal P07LyingCat(Animator avatar, SmplVrmSkinTransfer rig, Quaternion[] neutral, float? waist)
+    {
+        this.avatar = avatar;
+        this.neutral = neutral;
+        FixedHips = avatar.GetBoneTransform(HumanBodyBones.Hips);
+        motion = new LyingCatRetarget(neutral, rig, waist);
+    }
+
+    internal override Quaternion[] CalibrationPose(Quaternion[] pose) => motion.Retarget(pose, 0f);
+    internal override void Calibrate(ExpertGrounding ground, Quaternion[] aligned, float[] sensors)
+    {
+        if (motion.ContactWeight <= 0f) return;
+        ground.Apply(neutral);
+        contacts = new LyingCatContacts(avatar, ground.Up);
+    }
+
+    internal override Quaternion[] LocalPose(Quaternion[] raw, float dt, float? waist, float[] sensors) =>
+        motion.Retarget(raw, dt, waist);
+    internal override void Restore() => contacts?.Restore();
+    internal override void AfterTransfer(SmplVrmSkinTransfer rig, Vector3 up) =>
+        contacts?.Align(rig, up, motion.ContactWeight);
+}
+
 // P07 only. Solve in the SMPL support frame (+Y up, +Z toward the head).
 // Positive signed bend rounds the back. Negative bend extends it.
 internal sealed class LyingCatRetarget
@@ -61,8 +92,8 @@ internal sealed class LyingCatRetarget
     // Interpolate through neutral without switching the sign of the response.
     // Leave travel on both sides of neutral, sharing flexion across the chain.
     static Quaternion Pelvis(float curve, float tilt) => Pitch(75f + tilt - (curve < 0f ? 1.07f : 1.02f) * curve);
-    static Quaternion Lumbar(float curve, float tilt) => Pitch(90f + tilt - (curve < 0f ? .14f : .18f) * curve);
-    static Quaternion Middle(float curve, float tilt) => Pitch(92f + tilt + (curve < 0f ? .10f : .14f) * curve);
+    static Quaternion Lumbar(float curve, float tilt) => Pitch(90f + tilt - (curve < 0f ? .04f : .18f) * curve);
+    static Quaternion Middle(float curve, float tilt) => Pitch(92f + tilt + (curve < 0f ? .26f : .14f) * curve);
     static Quaternion Thorax(float curve, float tilt) => Pitch(85f + tilt + .44f * curve);
 
     Vector3 Shoulder(int side, float curve, float tilt)
@@ -189,19 +220,30 @@ internal sealed class LyingCatRetarget
         float spine = Flexion(inverseSpine * Spine(pose));
         float pelvisDelta = Flexion(Quaternion.Inverse(rest[0]) * pose[0]);
         float drive = .78f * spine - .44f * pelvisDelta;
-        // A waist sensor above the lumbar pivot can rise on both halves of
-        // a cycle. Only use matching excursion, with a bounded contribution.
-        float target = drive * (drive < 0f ? 1.55f : 2.45f);
+        // The neutral rig already has 15 degrees of lumbar flexion. Give
+        // extension enough travel to reverse that curve, with a soft limit
+        // for large excursions. Keep the rounding response unchanged.
+        float target = drive < 0f ? 34f * (float)System.Math.Tanh(drive / 9f) : drive * 2.45f;
         if (waistRest.HasValue && waistTilt.HasValue)
         {
             float waist = waistRest.Value - waistTilt.Value;
+            // Never allow a belt tilt to flip the model's direction. Near
+            // neutral, both halves of a cat cycle can have the same tilt.
             if (waist * drive > 0f)
             {
                 float blend = Mathf.SmoothStep(0f, .3f, Mathf.InverseLerp(1f, 5f, Mathf.Abs(drive)));
-                target += blend * Mathf.Clamp(1.65f * waist - target, -10f, 10f);
+                float extra = Mathf.Clamp(1.65f * waist - target, -10f, 10f);
+                if (drive > 0f)
+                {
+                    // Keep the original arch response as a floor. A clear
+                    // waist signal can reinforce a small positive prediction.
+                    float arch = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.5f, 4f, drive));
+                    target += Mathf.Max(0f, extra) * .75f * arch;
+                }
+                else target += blend * Mathf.Min(0f, extra);
             }
         }
-        target = Mathf.Clamp(target, -23f, 32f);
+        target = Mathf.Clamp(target, -34f, 32f);
         float alpha = !initialized || seconds >= .2f ? 1f : 1f - Mathf.Exp(-Mathf.Max(0f, seconds) / .065f);
         bend = Mathf.Lerp(bend, target, alpha);
         initialized = true;

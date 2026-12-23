@@ -13,18 +13,56 @@ namespace BridgeWave
         float value, velocity, target, previous, missingSeconds;
         bool ready, usingWaist;
 
-        internal void Reset() => ready = false;
+        ExpertGrounding lastSource;
+        int lastPose, lastRenderFrame = -1;
 
-        static float WaistHeight(float angle, float torso)
+        internal void Reset()
         {
-            float height = Mathf.InverseLerp(RestDegrees, TopDegrees, angle);
+            ready = false;
+            lastSource = null;
+            lastRenderFrame = -1;
+        }
+
+        // Both dynamic bridge games sample the belt and model once per pose.
+        // One height is then shared by the input consumer and renderer.
+        internal float Read(ExpertGrounding source, float progress, int frame, float elapsed)
+        {
+            if (source == null) { Reset(); return progress; }
+            if (source != lastSource) Reset();
+            if (source != lastSource || lastPose != source.PoseFrame)
+            {
+                lastSource = source;
+                lastPose = source.PoseFrame;
+                var side = source.SideWave;
+                if (side != null)
+                {
+                    // The recorded projection saturates early. Confirm lift with
+                    // the uncompressed lateral angle relative to calibration.
+                    float torso = Mathf.InverseLerp(2f, 10f, side.BendDegrees);
+                    progress = Mathf.Min(progress, torso);
+                }
+                Sample(progress, source.WaistExcursion, source.PoseSeconds, side);
+            }
+            if (frame == lastRenderFrame) return value;
+            lastRenderFrame = frame;
+            return Advance(elapsed);
+        }
+
+        static float WaistHeight(float angle, float torso, SideBridgeRetarget side)
+        {
+            // The belt rotates much less on the side than on the back.
+            // Fixed ranges avoid learning a new top from a partial repetition.
+            float height = side == null ? Mathf.InverseLerp(RestDegrees, TopDegrees, angle)
+                : Mathf.InverseLerp(.6f, side.Left ? 4f : 6f, angle);
             // A belt tilt alone shouldn't raise the ball while the model is flat.
             // Once the torso has lifted, the waist controls the entire descent.
             float supported = Mathf.InverseLerp(.10f, .70f, torso);
+            // Retain the model cue for side supports with little belt rotation.
+            if (side != null) height = Mathf.Lerp(torso, height, .65f);
             return Mathf.Min(height, supported);
         }
 
-        internal void Sample(float raw, float? waistDegrees, float seconds)
+        internal void Sample(float raw, float? waistDegrees, float seconds, SideBridgeRetarget side = null)
         {
             bool restart = !ready || seconds > .25f;
             float angle = waistDegrees.GetValueOrDefault();
@@ -38,7 +76,7 @@ namespace BridgeWave
             }
 
             raw = Mathf.Clamp01(raw);
-            float next = valid ? WaistHeight(angle, raw)
+            float next = valid ? WaistHeight(angle, raw, side)
                 : raw * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.09f, .16f, raw));
             usingWaist = valid;
             if (restart)
@@ -87,8 +125,6 @@ namespace BridgeWave
         internal bool UsesFiveImu => FiveImuVmcSession.UsesModel(gameObject.scene);
         readonly HipThrustHoldGeometry geometry = new HipThrustHoldGeometry();
         readonly WaveHeightFilter waveFilter = new WaveHeightFilter();
-        ExpertGrounding lastSource;
-        int lastPose, lastRenderFrame = -1;
 
         readonly RecordedThresholdPose target = new RecordedThresholdPose(ActionThresholds.Hip);
         string level;
@@ -111,8 +147,6 @@ namespace BridgeWave
 
         internal void ResetWaveHeight()
         {
-            lastSource = null;
-            lastRenderFrame = -1;
             waveFilter.Reset();
         }
         internal HipThrustHoldGeometry Geometry => geometry;
@@ -210,27 +244,7 @@ namespace BridgeWave
                 {
                     float progress = level == null ? geometry.ReadProgress(patient) : ProjectedHeight();
                     var source = FiveImuVmcSession.BridgeSource(patient);
-                    if (source == null)
-                    {
-                        ResetWaveHeight();
-                        Height = progress;
-                    }
-                    else
-                    {
-                        if (source != lastSource) ResetWaveHeight();
-                        if (source != lastSource || lastPose != source.PoseFrame)
-                        {
-                            lastSource = source;
-                            lastPose = source.PoseFrame;
-                            waveFilter.Sample(progress,
-                                source.WaistExcursion, source.PoseSeconds);
-                        }
-                        if (renderFrame != lastRenderFrame)
-                        {
-                            lastRenderFrame = renderFrame;
-                            Height = waveFilter.Advance(elapsed);
-                        }
-                    }
+                    Height = waveFilter.Read(source, progress, renderFrame, elapsed);
                 }
                 if (TargetReached) Height=QualifiedHeight;
                 Message = !targetsReady ? "标准动作参考缺失" :

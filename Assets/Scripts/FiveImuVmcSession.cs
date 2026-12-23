@@ -68,6 +68,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     private float lastExpertPoseTime;
     private Quaternion[] neutralPose;
     private float? waistRest;
+    private float[] trackerRest;
 
     internal static ExpertGrounding BridgeSource(Animator patient) =>
         DrivesAnimator(patient) ? instance.grounding : null;
@@ -281,6 +282,9 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         BeginPoseApplication();
         action = firstFrame.actionState.action;
         waistRest = neutralWaist;
+        // The first accepted frame is still in the start pose. A later scene bind may be mid-rep.
+        if (firstFrame.layout == "wrists_shanks_waist" && firstFrame.trackerRotations?.Length == 20)
+            trackerRest = (float[])firstFrame.trackerRotations.Clone();
         if (firstFrame.joints?.Length == JointCount * 4 && ValidRotations(firstFrame.joints))
             neutralPose = ExpertGrounding.Reference(hold, Rotations(firstFrame.joints, new Quaternion[JointCount]));
         startPose = firstFrame.actionState.startPose;
@@ -391,8 +395,8 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         bool captureBirdDog = BaseAction(action) == "birddog" && TrainingActionCatalog.ForCoach(trainingScene.name) != null;
         Rotations(frame.joints, localRotations);
         neutralPose ??= (Quaternion[])localRotations.Clone();
-        grounding ??= new ExpertGrounding(animator, skinTransfer, frame.protocolId, neutralPose, waistRest);
-        grounding.Apply(localRotations, time - lastExpertPoseTime, BridgeWaistMotion.Tilt(frame), frame.trackerRotations);
+        grounding ??= new ExpertGrounding(animator, skinTransfer, frame.protocolId, neutralPose, waistRest, trackerRest);
+        grounding.Apply(localRotations, time - lastExpertPoseTime, WaistTilt.Tilt(frame), frame.trackerRotations);
         lastExpertPoseTime = time;
         if (captureBirdDog) AnatomicalMotionScoringEngine.CaptureRawPose(animator, birdDogPose);
         AppliedPoseVersion++;
@@ -448,6 +452,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         action = null;
         neutralPose = null;
         waistRest = null;
+        trackerRest = null;
         startPose = null;
         if (previousLifetime == null) return;
         if (endRecording && previousSocket?.State == WebSocketState.Open)

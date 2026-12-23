@@ -1,5 +1,9 @@
 # SpineRecovery_V2
 
+## 移动端姿态后处理
+
+所有动作共用 [基础贴地流程](Assets/Scripts/PostProcessing/ExpertGrounding.cs)。需要专项修正的动作在 [动作注册表](Assets/Scripts/PostProcessing/ActionPostProcessor.cs) 中按协议编号选择，具体分工和回放测试见 [后处理说明](docs/pose-postprocessing.md)。
+
 ## 独立构建 Android APK
 
 只需检出本仓库并拉取 Git LFS 资源。构建工具及命令见 [APK 打包说明](Tools/Build-5IMU.md)。医院配置和透明院徽保存在 [branding/hospitals](branding/hospitals/)。

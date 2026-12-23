@@ -11,14 +11,6 @@ namespace BridgeWave
         HipThrustHold30Timeline timeline;
         BridgeWaveTrack track;
         bool lastHit;
-        bool trackingExpert;
-
-        // The scorer must report landings immediately. Only the displayed ball
-        // bridges abrupt changes at the low-position and repetition boundaries.
-        internal static float FollowHeight(float previous, float target, float seconds)
-            => seconds > 0f && seconds < .2f
-                ? Mathf.MoveTowards(previous, target, 4f * seconds) : target;
-
         internal static SideBridgeWaveView Install(HipThrustRingBridgeView owner, Material material)
         {
             var parent = owner.artwork.transform;
@@ -64,7 +56,6 @@ namespace BridgeWave
             wave.totalCount = reps.Length;
             wave.ResetFeedback();
             lastHit = false;
-            trackingExpert = false;
         }
 
         internal void Render()
@@ -76,18 +67,14 @@ namespace BridgeWave
                 wave.gameObject.SetActive(false);
                 return;
             }
-            if (transport.IsPaused) { trackingExpert = false; return; }
+            if (transport.IsPaused) return;
             if (source != timeline) Bind(source);
             wave.gameObject.SetActive(true);
             wave.presentationTime = (float)transport.Elapsed;
             var scoring = transport.RuleScoring;
             wave.judging = scoring.InputFresh && scoring.HasMeasurement;
-            float height = wave.judging ? Mathf.Clamp01(scoring.Progress) : 0;
-            bool expert = wave.judging && scoring.sideBridge.PostureReady &&
-                FiveImuVmcSession.ForScene(gameObject.scene)?.HasGrounding == true;
-            wave.height = expert && trackingExpert
-                ? FollowHeight(wave.height, height, Time.unscaledDeltaTime) : height;
-            trackingExpert = expert;
+            // Use the same sampled height as the game. No second display filter.
+            wave.height = wave.judging ? Mathf.Clamp01(scoring.Progress) : 0f;
             var holding = wave.PhaseAt(wave.presentationTime) == BridgeWaveGame.Phase.Hold;
             wave.inTrack = wave.judging && (holding
                 ? scoring.sideBridge.Rule.HoldingCorrectly

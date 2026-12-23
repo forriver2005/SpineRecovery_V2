@@ -15,7 +15,12 @@ public static class ActionThresholds
     sealed class Binding
     {
         public string sourceId, resource, motion, kind;
-        public int start, version = 1;
+        public int start;
+        // Unit axes from the registered SMPL-X bake at startFrame.
+        public Vector3 lateral, trunk;
+        public float scale;
+        public Quaternion Basis => Quaternion.Inverse(Quaternion.FromToRotation(Vector3.right,lateral))
+            * Quaternion.LookRotation(trunk,lateral);
         public string[] parts, mirrors, variants;
         public float snap;
         public Profile loaded;
@@ -24,42 +29,56 @@ public static class ActionThresholds
     static readonly Dictionary<string, Binding> Registry = new Dictionary<string, Binding>
     {
         [Side] = new Binding {
-            sourceId = "3", resource = "CoachMotions/SideBridgeThresholds", kind = "ab", start = 44,
-            motion = "790ddc6798d0c76f5d1f048eb5668fc32bbf0f18601c77a5cda636142e9f4ab3",
+            sourceId = "smplx_p08", resource = "CoachMotions/SideBridgeThresholds", kind = "ab", start = 142,
+            motion = "5c6c8d187727164baf2bddb312251e6eeb2bc6e88f3da8dacc71a2ca94d388d8", scale = 1.13946497f,
+            lateral = new Vector3(-0.282712518f,0.639570323f,-0.714859031f),
+            trunk = new Vector3(0.733122994f,0.603357846f,0.313831142f),
             parts = new[] { "Hips" }, mirrors = Array.Empty<string>(), snap = .0002f,
             variants = new[] { "side_bridge_right", "side_bridge_hold30", "side_bridge_right_hold30" }
         },
         [Hip] = new Binding {
-            sourceId = "5", resource = "CoachMotions/HipThrustThresholds", kind = "ab", start = 0,
-            motion = "10d61c72e748fa841238005c0c2cb03822ea183e856d736669e6b7d2d7f1c42d",
+            sourceId = "smplx_p11", resource = "CoachMotions/HipThrustThresholds", kind = "ab", start = 138,
+            motion = "bf3a441cee986f2fade23b2247e600ef1070c18a1f917a7f118d73d9e8981048", scale = 1.1720283f,
+            lateral = new Vector3(0.738447912f,-0.229623897f,-0.634009107f),
+            trunk = new Vector3(-0.747888884f,-0.403967723f,-0.526756391f),
             parts = new[] { "Hips" }, mirrors = Array.Empty<string>(), snap = .0002f,
             variants = new[] { "hip_thrust_curve", "hip_thrust_hold30" }
         },
         [Crunch] = new Binding {
-            sourceId = "6", resource = "CoachMotions/CrunchThresholds", kind = "ab", start = 966, version = 2,
-            motion = "0430a93d62582f28b52b86971926ea058705201850f11e29460e45f0e005474c",
+            sourceId = "smplx_p10", resource = "CoachMotions/CrunchThresholds", kind = "ab", start = 136,
+            motion = "bb1b05f1be7d8268a185ebb1d12e976892cfa2549074ba5e922d75d12d8e318a", scale = 1.16267467f,
+            lateral = new Vector3(0.73543135f,-0.165743334f,-0.657015888f),
+            trunk = new Vector3(-0.772157468f,-0.340923952f,-0.536231017f),
             parts = new[] { "Chest" }, mirrors = Array.Empty<string>(), snap = .0002f,
             variants = new[] { "curl_up_hold30" }
         },
         [Dead] = new Binding {
-            sourceId = "7", resource = "CoachMotions/DeadBugThresholds", kind = "abb", start = 212,
-            motion = "580957a79fc5bde70b0a480cec63a6b80d25bdb889e5a21b1a166ce3ebf4f82f",
+            sourceId = "smplx_p01", resource = "CoachMotions/DeadBugThresholds", kind = "abb", start = 116,
+            motion = "aa5ddd944ff5345bb6b4a388fa3e679caf097b09b3415561cda77af050fbab50", scale = 1.13455558f,
+            lateral = new Vector3(0.430647202f,-0.321646528f,-0.843259449f),
+            trunk = new Vector3(-0.901753669f,-0.355888304f,-0.245323942f),
             parts = new[] { "RightHand", "LeftUpperLeg" }, mirrors = new[] { "LeftHand", "RightUpperLeg" },
             variants = new[] { "dead_bug_hold30", "dead_bug_star_hold" }, snap = .0002f
         },
         [Bird] = new Binding {
-            sourceId = "1", resource = "CoachMotions/BirdDogThresholds", kind = "abb", start = 0,
-            motion = "4aa028f02255c93b15bcf76270e9e4dc23f8840003006d17dcf9c7d803181683",
+            sourceId = "smplx_p04", resource = "CoachMotions/BirdDogThresholds", kind = "abb", start = 123,
+            motion = "f823eb34302433a21ea58da31547878083211944691944c1f766507076a19263", scale = 1.18061602f,
+            lateral = new Vector3(-0.390552672f,0.406689859f,0.825876485f),
+            trunk = new Vector3(-0.809692792f,0.232825455f,-0.538692761f),
             parts = new[] { "RightHand", "LeftUpperLeg" }, mirrors = new[] { "LeftHand", "RightUpperLeg" },
             variants = new[] { "bird_dog_hold30", "bird_dog_star_hold" }
         },
         [Cat] = new Binding {
-            sourceId = "smplx_p07", resource = CatResource, kind = "ab", start = 128, version = 2,
-            motion = "c948d5da7bf3cabcb7303587cc0c3aeaac42a63e3a130e8054ff1dd12a369ad3",
+            sourceId = "smplx_p07", resource = CatResource, kind = "ab", start = 139,
+            motion = "c948d5da7bf3cabcb7303587cc0c3aeaac42a63e3a130e8054ff1dd12a369ad3", scale = 1.12581778f,
+            lateral = new Vector3(0.668791985f,-0.425854516f,-0.609397417f),
+            trunk = new Vector3(0.717735685f,0.525875277f,0.456410649f),
             parts = new[] { "Chest" }, mirrors = Array.Empty<string>(),
             variants = new[] { "cat_camel_hold30" }, snap = .0002f
         }
     };
+
+    public static Quaternion SourceBasis(string key) => Registry[key].Basis;
 
     public static string BaseKey(string action)
     {
@@ -156,7 +175,7 @@ public static class ActionThresholds
                 !row.TryGetValue(part, out var d)) return false;
             float value = Vector3.Dot(delta, d) / d.sqrMagnitude;
             if (float.IsNaN(value) || float.IsInfinity(value)) return false;
-            // Preserve the cat source rig's round-off allowance only.
+            // Compensate for floating-point round-off near the recorded endpoint.
             progress = Mathf.Abs(value - Target) < snap ? Target : value;
             return true;
         }
@@ -168,14 +187,14 @@ public static class ActionThresholds
         var b = Registry[key];
         var doc = JsonUtility.FromJson<Document>(json);
         if (doc == null || doc.schemaVersion != 2 || doc.actionId != b.sourceId ||
-            doc.actionVersion != b.version || doc.actionClass != b.kind || doc.motionSha256 != b.motion ||
+            doc.actionVersion != 2 || doc.actionClass != b.kind || doc.motionSha256 != b.motion ||
             doc.startFrame != b.start || doc.segmentIndex != 0 || doc.levels == null || doc.levels.Length == 0 ||
             doc.parts?.Length != b.parts.Length || !new HashSet<string>(doc.parts).SetEquals(b.parts))
             throw new InvalidDataException("Incompatible recording or layout: " + key);
 
-        if (key == Cat && (doc.coachType != "smplx.stable.v1" || doc.sourceStart != 0 ||
+        if (doc.coachType != "smplx.stable.v1" || doc.sourceStart != 0 ||
             doc.scaleRule != "pelvis-neck + mean(hip-knee-ankle), start of clip, metres" ||
-            !(Mathf.Abs(doc.bodyScale - 1.1258178f) < .00001f)))
+            !(Mathf.Abs(doc.bodyScale - b.scale) < .00001f))
             throw new InvalidDataException("Incompatible SMPL-X reference or scale");
 
         var rows = new Dictionary<string, Dictionary<string, Vector3>>(StringComparer.Ordinal);

@@ -2,14 +2,73 @@ using System;
 using System.IO;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using Bone = UnityEngine.HumanBodyBones;
 
 
 public static class ThresholdSourceVerification
 {
 #pragma warning disable 0649
-    [Serializable] class Recording { public int startFrame; public Level[] levels; }
-    [Serializable] class Level { public int frame; }
+    [Serializable] class Recording
+    {
+        public string actionId, motionSha256;
+        public float bodyScale;
+        public int startFrame;
+        public Level[] levels;
+    }
+    [Serializable] class Level { public int frame; public Part[] targets; }
+    [Serializable] class Part { public string part; public Vector3 displacement; }
 #pragma warning restore 0649
+
+    public static Func<Vector3,Vector3> WorldOffset(Animator user,string action)
+    {
+        Vector3 P(Bone b) => user.transform.InverseTransformPoint(user.GetBoneTransform(b).position);
+        var axis=P(Bone.RightUpperLeg)-P(Bone.LeftUpperLeg);
+        var neck=user.GetBoneTransform(Bone.Neck)?P(Bone.Neck):.5f*(P(Bone.LeftUpperArm)+P(Bone.RightUpperArm));
+        float Length(Bone a,Bone b)=>Vector3.Distance(P(a),P(b));
+        float scale=Vector3.Distance(P(Bone.Hips),neck)+.5f*(Length(Bone.LeftUpperLeg,Bone.LeftLowerLeg)+
+            Length(Bone.LeftLowerLeg,Bone.LeftFoot)+Length(Bone.RightUpperLeg,Bone.RightLowerLeg)+
+            Length(Bone.RightLowerLeg,Bone.RightFoot));
+        var rotation=Quaternion.LookRotation(P(Bone.Chest)-P(Bone.Hips),axis)*
+            Quaternion.Inverse(ActionThresholds.SourceBasis(action));
+        return d=>user.transform.TransformVector(rotation*d*scale);
+    }
+
+    static void VerifyBake(string key,string asset)
+    {
+        var doc=JsonUtility.FromJson<Recording>(Resources.Load<TextAsset>("CoachMotions/"+asset+"Thresholds").text);
+        var directory=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),doc.actionId,"2");
+        using var sha=System.Security.Cryptography.SHA256.Create();
+        if(BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(Path.Combine(directory,"motion.json"))))
+            .Replace("-","").ToLowerInvariant()!=doc.motionSha256) throw new Exception("Source mismatch "+key);
+        using var reader=new BinaryReader(File.OpenRead(Path.Combine(directory,"coach.bin")));
+        Vector3 Joint(int frame,int joint)
+        {
+            reader.BaseStream.Position=12L*(frame*(1+22+10475)+1+joint);
+            return new Vector3(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle());
+        }
+        float Length(int a,int b)=>Vector3.Distance(Joint(0,a),Joint(0,b));
+        float scale=Length(0,12)+.5f*(Length(1,4)+Length(4,7)+Length(2,5)+Length(5,8));
+        if(Mathf.Abs(scale-doc.bodyScale)>1e-5f)throw new Exception("Scale "+key);
+        int first=doc.startFrame;
+        var axis=(Joint(first,2)-Joint(first,1)).normalized;
+        var basis=Quaternion.Inverse(Quaternion.FromToRotation(Vector3.right,axis));
+        if(Quaternion.Angle(basis*Quaternion.LookRotation(Joint(first,6)-Joint(first,0),axis),
+            ActionThresholds.SourceBasis(key))>.1f)throw new Exception("Axes "+key);
+        Vector3 Feature(int f,string part)
+        {
+            Vector3 J(int n)=>Joint(f,n);
+            return (part switch {
+                "Hips"=>J(0)-J(6), "Chest"=>J(6)-J(0),
+                "RightHand"=>J(21)-J(0), "LeftUpperLeg"=>Vector3.Lerp(J(4),J(7),.7f)-J(0),
+                _=>throw new Exception(part)
+            })/scale;
+        }
+        foreach(var l in doc.levels)
+        foreach(var t in l.targets)
+            if(Vector3.Distance(basis*(Feature(l.frame,t.part)-Feature(first,t.part)),t.displacement)>1e-5f)
+                throw new Exception($"SMPL-X target mismatch {key} frame {l.frame} {t.part}");
+        Debug.Log("SMPL-X SOURCE PASS "+key);
+    }
 
     public static void InspectSide()
     {
@@ -71,11 +130,11 @@ public static class ThresholdSourceVerification
         }
     }
 
-    static void VerifyCrunch(Animator user,Recording doc,Action<int> apply)
+    static void VerifyCrunch(Animator user,Recording doc,Action<int> apply, Action calibrateTop)
     {
         apply(doc.startFrame);
         if (!CrunchPose.TryCapture(user,out var rest)) throw new Exception("Crunch rest");
-        apply(doc.levels[2].frame);
+        calibrateTop();
         if (!CrunchPose.TryCapture(user,out var top)) throw new Exception("Crunch top");
         var game=user.gameObject.AddComponent<CrunchHoldScorer>();
         game.Configure(user,rest,top);
@@ -105,6 +164,7 @@ public static class ThresholdSourceVerification
     {
         var path=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),"7","1","7_v1.motion.json");
         var frames=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(path)).segments[0].frames;
+        // Legacy Humanoid clips supply only a supported starting pose.
         var doc=JsonUtility.FromJson<Recording>(Resources.Load<TextAsset>("CoachMotions/DeadBugThresholds").text);
         foreach(var key in new[]{"dead_bug","dead_bug_hold30","dead_bug_star_hold"})
         {
@@ -128,42 +188,27 @@ public static class ThresholdSourceVerification
             int k=0;
             foreach(var level in new[]{"simple","standard","hard"})
             {
-                frames[doc.startFrame].ApplyTo(ref pose);handler.SetHumanPose(ref pose);
+                frames[212].ApplyTo(ref pose);handler.SetHumanPose(ref pose);
                 scorer.BeginDeadBugMeasurement(level);
                 if(!teaching.Capture(user)||!scorer.DeadBugTargets.Capture(user))throw new Exception("Dead bug A");
-                frames[doc.levels[k++].frame].ApplyTo(ref pose);handler.SetHumanPose(ref pose);
+                var offset=WorldOffset(user,ActionThresholds.Dead);
+                var levelData=doc.levels[k++];
                 foreach(var part in new[]{RhythmBodyTarget.RightHand,RhythmBodyTarget.LeftFoot})
                 {
-                    if (!scorer.DeadBugTargets.Measure(user,level,out var progress,part))
-                        throw new Exception("Dead bug measurement missing");
-                    bool hit=RhythmPoseJudge.MeetsEndpoint(scorer,range,part,level,out float s);
-                    Debug.Log($"DEAD REPLAY {key} {level} {part} {progress:R} {hit}");
-                    // HumanPose re-targeting changes segment lengths. Check the
-                    // replay stays near the authored goal, then independently
-                    // bracket the endpoint on this scene's actual skeleton.
-                    if (Mathf.Abs(progress - 1) > .02f || hit != (progress >= ActionThresholds.Target))
-                        throw new Exception($"Dead bug mismatch {key} {level} {part} {s}");
-                    var tip=user.GetBoneTransform(part==RhythmBodyTarget.RightHand ?
-                        HumanBodyBones.RightHand : HumanBodyBones.LeftFoot);
-                    var end=tip.position;
-                    var anchor=user.GetBoneTransform(HumanBodyBones.Hips);
-                    var knee=user.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
-                    Vector3 Point() => (part==RhythmBodyTarget.RightHand ? tip.position :
-                        Vector3.Lerp(knee.position,tip.position,.7f))-anchor.position;
-                    var b=Point();
-                    frames[doc.startFrame].ApplyTo(ref pose);handler.SetHumanPose(ref pose);
-                    var a=Point();
-                    frames[doc.levels[k-1].frame].ApplyTo(ref pose);handler.SetHumanPose(ref pose);
+                    bool arm=part==RhythmBodyTarget.RightHand;
+                    var tip=user.GetBoneTransform(arm?Bone.RightHand:Bone.LeftLowerLeg);
+                    var start=tip.position;
+                    var goal=Array.Find(levelData.targets,t=>t.part==(arm?"RightHand":"LeftUpperLeg"));
                     foreach (float fraction in new[]{.999f,1.001f})
                     {
-                        tip.position=end+(b-a)*((fraction/progress-1)/(part==RhythmBodyTarget.RightHand?1f:.7f));
+                        tip.position=start+offset(goal.displacement)*fraction;
                         var region=part==RhythmBodyTarget.RightHand?BodyPart.RightArm:BodyPart.LeftLeg;
                         if ((bool)reached.Invoke(criterion,new object[]{user,1,region,false,level}) != (fraction>=1))
                             throw new Exception($"Dead bug coach boundary {key} {level} {part} {fraction}");
                         if (RhythmPoseJudge.MeetsEndpoint(scorer,range,part,level,out _) != (fraction>=1))
                             throw new Exception($"Dead bug boundary {key} {level} {part} {fraction}");
                     }
-                    tip.position=end;
+                    tip.position=start;
                 }
                 Debug.Log($"DEAD GAME PASS {key} {level}");
             }
@@ -208,9 +253,8 @@ public static class ThresholdSourceVerification
             int k=0;
             foreach(var level in new[]{"simple","standard","hard"})
             {
-                Apply(doc.startFrame);
-                var reference=new RecordedThresholdPose(ActionThresholds.Hip);
-                if(!reference.Capture(a))throw new Exception("Hip reference");
+                Apply(0);
+                var offset=WorldOffset(a,ActionThresholds.Hip);
                 var chest=a.GetBoneTransform(HumanBodyBones.Chest);
                 var hips=a.GetBoneTransform(HumanBodyBones.Hips);
                 var rest=hips.position-chest.position;
@@ -220,7 +264,7 @@ public static class ThresholdSourceVerification
                 {
                     rules.Begin(level);
                     typeof(HipThrustRuleScoring).GetField("motion",flags).SetValue(rules,input);
-                    Apply(doc.startFrame);
+                    Apply(0);
                 }
                 else
                 {
@@ -238,13 +282,11 @@ public static class ThresholdSourceVerification
                         new object[]{a,1,BodyPart.Torso,false,level});
                 }
                 if(Hit())throw new Exception("Hip rest hit");
-                Apply(doc.levels[k++].frame);
-                if(!reference.Measure(a,level,out float raw)||raw<=0)throw new Exception("Hip projection");
-                var delta=hips.position-chest.position-rest;
+                var delta=offset(doc.levels[k++].targets[0].displacement);
                 var end=chest.position;
                 foreach(float fraction in new[]{.99f,1.01f})
                 {
-                    chest.position=end-delta*(fraction/raw-1);
+                    chest.position=end-delta*fraction;
                     if(Hit()!=(fraction>=1))throw new Exception($"Hip boundary {scene} {level} {fraction} {rules?.Progress}");
                 }
                 chest.position=end;
@@ -255,6 +297,12 @@ public static class ThresholdSourceVerification
 
     public static void Run()
     {
+        VerifyBake(ActionThresholds.Cat,"LyingCat");
+        VerifyBake(ActionThresholds.Bird,"BirdDog");
+        VerifyBake(ActionThresholds.Dead,"DeadBug");
+        VerifyBake(ActionThresholds.Side,"SideBridge");
+        VerifyBake(ActionThresholds.Crunch,"Crunch");
+        VerifyBake(ActionThresholds.Hip,"HipThrust");
         VerifyHip();
         InspectSide();
         VerifyDeadBug();
@@ -264,35 +312,21 @@ public static class ThresholdSourceVerification
         using var handler = new HumanPoseHandler(user.avatar,user.transform);
         var pose = new HumanPose();
 
-        foreach (var id in new[]{"3","5","6","7"})
+        var path=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),"6","2","6_v2.motion.json");
+        var frames=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(path)).segments[0].frames;
+        var doc=JsonUtility.FromJson<Recording>(Resources.Load<TextAsset>("CoachMotions/CrunchThresholds").text);
+        void Apply(int i)
         {
-            var path=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),id,id=="6"?"2":"1",id+(id=="6"?"_v2":"_v1")+".motion.json");
-            using var sha = System.Security.Cryptography.SHA256.Create();
-            string hash = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(path))).Replace("-","").ToLowerInvariant();
-            string asset = id=="3"?"SideBridge":id=="5"?"HipThrust":id=="6"?"Crunch":"DeadBug";
-            if (!Resources.Load<TextAsset>("CoachMotions/"+asset+"Thresholds").text.Contains(hash))
-                throw new Exception("Mismatched source "+path);
-            var frames=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(path)).segments[0].frames;
-            var doc=JsonUtility.FromJson<Recording>(Resources.Load<TextAsset>("CoachMotions/"+asset+"Thresholds").text);
-            void Apply(int i){frames[i].ApplyTo(ref pose);handler.SetHumanPose(ref pose);}
-            Apply(doc.startFrame);
-            string key = id=="3"?ActionThresholds.Side:id=="5"?ActionThresholds.Hip:
-                id=="6"?ActionThresholds.Crunch:ActionThresholds.Dead;
-            var reader=new RecordedThresholdPose(key);
-            if (id=="6") VerifyCrunch(user,doc,Apply);
-            Apply(doc.startFrame);
-            if (!reader.Capture(user)) throw new Exception("Cannot capture "+key);
-            var levels=new[]{"simple","standard","hard"};
-            for(int k=0;k<levels.Length;k++)
+            frames[966].ApplyTo(ref pose);
+            handler.SetHumanPose(ref pose);
+            if(i!=doc.startFrame)
             {
-                Apply(doc.levels[k].frame);
-                foreach(var part in id=="7"?new[]{RhythmBodyTarget.RightHand,RhythmBodyTarget.LeftFoot}:new[]{RhythmBodyTarget.Waist})
-                {
-                    if (!reader.Measure(user,levels[k],out float p,part) || p<1 || p>1.002f)
-                        throw new Exception($"Source target missed {key} {levels[k]} {part} {p:R}");
-                    Debug.Log($"SOURCE PASS {key} {levels[k]} {part} {p:R}");
-                }
+                var target=Array.Find(doc.levels,l=>l.frame==i).targets[0];
+                user.GetBoneTransform(Bone.Chest).position+=WorldOffset(user,ActionThresholds.Crunch)(target.displacement);
             }
         }
+        // The game calibrates flexion from a full Humanoid pose, independently
+        // of the translation used to test the SMPL-X endpoint.
+        VerifyCrunch(user,doc,Apply,()=>{frames[1018].ApplyTo(ref pose);handler.SetHumanPose(ref pose);});
     }
 }

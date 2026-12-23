@@ -21,47 +21,56 @@ public sealed class RecordedThresholdPose
         right = rightSupport;
     }
 
-    // Unit vectors at the registered source frame. The chest heading remains
-    // well-conditioned even when the two hips are vertically stacked.
-    static (Vector3 lateral, Vector3 trunk) Axes(string key) => key switch
-    {
-        ActionThresholds.Side => (new Vector3(.426401f,.8857998f,-.1831415f),new Vector3(-.8656377f,.4288221f,-.258424f)),
-        ActionThresholds.Hip => (new Vector3(.0232252f,.0479186f,-.9985812f),new Vector3(-.9791051f,-.1565035f,.1298458f)),
-        ActionThresholds.Crunch => (new Vector3(.8307421f,.235066f,-.5045906f),new Vector3(-.0577155f,-.3537171f,-.9335701f)),
-        ActionThresholds.Dead => (new Vector3(.9680548f,.144969f,-.2045826f),new Vector3(-.0707367f,-.3927853f,-.9169058f)),
-        _ => throw new System.ArgumentException(key)
-    };
+    bool LimbAction => action == ActionThresholds.Dead || action == ActionThresholds.Bird;
+    bool ChestAction => action == ActionThresholds.Crunch || action == ActionThresholds.Cat;
 
-    static Quaternion Heading(Vector3 trunk) => Quaternion.LookRotation(Vector3.ProjectOnPlane(trunk,Vector3.up),Vector3.up);
     static Vector3 Local(Animator a, Bone b)
     {
         var t = a.GetBoneTransform(b);
-        return t ? a.transform.InverseTransformPoint(t.position) : new Vector3(float.NaN,0,0);
+        // Work relative to the pelvis in avatar axes. Adding a large root or
+        // pelvis translation before subtracting it can mask millimetre targets.
+        var origin = a.GetBoneTransform(Bone.Hips);
+        var point = Vector3.zero;
+        bool relative = false;
+        while (t && t != a.transform)
+        {
+            if (t == origin) relative = true;
+            point = t.localRotation * Vector3.Scale(t.localScale,point);
+            if (!relative) point += t.localPosition;
+            t = t.parent;
+        }
+        return t && relative ? point : new Vector3(float.NaN,0,0);
     }
     static Vector3 Chest(Animator a) => Local(a, a.GetBoneTransform(Bone.Chest) ? Bone.Chest : Bone.Spine);
     Vector3 Feature(Animator a, int i)
     {
-        var hips = Local(a,Bone.Hips);
-        if (action != ActionThresholds.Dead)
-            return action == ActionThresholds.Crunch ? Chest(a)-hips : hips-Chest(a);
-        if (i < 2) return Local(a,i == 0 ? Bone.LeftHand : Bone.RightHand)-hips;
+        if (!LimbAction) return ChestAction ? Chest(a) : -Chest(a);
+        if (i < 2) return Local(a,i == 0 ? Bone.LeftHand : Bone.RightHand);
         return Vector3.Lerp(Local(a,i == 2 ? Bone.LeftLowerLeg : Bone.RightLowerLeg),
-            Local(a,i == 2 ? Bone.LeftFoot : Bone.RightFoot),.7f)-hips;
+            Local(a,i == 2 ? Bone.LeftFoot : Bone.RightFoot),.7f);
     }
 
     public bool Capture(Animator a)
     {
         Reset();
         if (!a || !a.isHuman) return false;
-        var knee = Local(a,Bone.LeftLowerLeg);
-        scale = (Vector3.Distance(Local(a,Bone.LeftUpperLeg),knee)+Vector3.Distance(knee,Local(a,Bone.LeftFoot)))/.67165f;
-        var trunk = Chest(a)-Local(a,Bone.Hips);
+        if (!a.GetBoneTransform(Bone.Hips)) return false;
+        var left=Local(a,Bone.LeftUpperLeg);
+        var rightHip=Local(a,Bone.RightUpperLeg);
+        var lk=Local(a,Bone.LeftLowerLeg);
+        var rk=Local(a,Bone.RightLowerLeg);
+        // Neck is optional on Humanoid rigs. Approximate its base using the shoulder line.
+        var neck=a.GetBoneTransform(Bone.Neck) ? Local(a,Bone.Neck) :
+            .5f*(Local(a,Bone.LeftUpperArm)+Local(a,Bone.RightUpperArm));
+        scale=neck.magnitude+.5f*(Vector3.Distance(left,lk)+Vector3.Distance(lk,Local(a,Bone.LeftFoot))+
+            Vector3.Distance(rightHip,rk)+Vector3.Distance(rk,Local(a,Bone.RightFoot)));
+        var trunk=Chest(a).normalized;
+        var lateral=(rightHip-left).normalized;
         if (!(scale > 1e-6f && scale < float.PositiveInfinity &&
-              Vector3.ProjectOnPlane(trunk,Vector3.up).sqrMagnitude > 1e-10f)) return false;
-        var source = Axes(action);
-        toBody = Quaternion.Inverse(Heading(trunk));
-        toRecording = Quaternion.Inverse(Quaternion.FromToRotation(Vector3.right,source.lateral))*Heading(source.trunk);
-        for (int i=0; i<(action == ActionThresholds.Dead ? 4 : 1); i++)
+              Vector3.Cross(trunk,lateral).sqrMagnitude > 1e-8f)) return false;
+        toBody=Quaternion.Inverse(Quaternion.LookRotation(trunk,lateral));
+        toRecording=ActionThresholds.SourceBasis(action);
+        for (int i=0; i<(LimbAction ? 4 : 1); i++)
         {
             start[i] = Feature(a,i);
             if (!(start[i].sqrMagnitude < float.PositiveInfinity)) return false;
@@ -74,11 +83,11 @@ public sealed class RecordedThresholdPose
     public bool Measure(Animator a, string level, out float progress, RhythmBodyTarget limb = RhythmBodyTarget.Waist)
     {
         progress = 0;
-        int i = action == ActionThresholds.Dead ? (int)limb : 0;
+        int i = LimbAction ? (int)limb : 0;
         if (!a || a != owner || i < 0 || i >= 4) return false;
         var delta = toBody * ((Feature(a,i)-start[i])/scale);
-        if (right) delta.x = -delta.x;
-        string part = action == ActionThresholds.Dead ? Limbs[i] : action == ActionThresholds.Crunch ? "Chest" : "Hips";
+        if (right) delta.y = -delta.y; // LookRotation uses the lateral direction as local up.
+        string part = LimbAction ? Limbs[i] : ChestAction ? "Chest" : "Hips";
         return profile.Measure(level,part,toRecording*delta,out progress);
     }
 

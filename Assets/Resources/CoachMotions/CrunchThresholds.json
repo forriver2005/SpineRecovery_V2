@@ -1,63 +1,63 @@
 {
     "schemaVersion": 2,
-    "coachType": "",
-    "scaleRule": "",
-    "bodyScale": 0.0,
+    "coachType": "smplx.stable.v1",
+    "scaleRule": "pelvis-neck + mean(hip-knee-ankle), start of clip, metres",
+    "bodyScale": 1.1626746654510499,
     "sourceStart": 0,
-    "actionId": "6",
-    "motionSha256": "0430a93d62582f28b52b86971926ea058705201850f11e29460e45f0e005474c",
+    "actionId": "smplx_p10",
+    "motionSha256": "bb1b05f1be7d8268a185ebb1d12e976892cfa2549074ba5e922d75d12d8e318a",
     "actionClass": "ab",
-    "actionName": "卷腹",
+    "actionName": "卷腹标准",
     "actionVersion": 2,
     "segmentIndex": 0,
-    "startFrame": 966,
+    "startFrame": 136,
     "parts": [
         "Chest"
     ],
     "levels": [
         {
-            "name": "难度 1",
-            "frame": 991,
-            "time": 33.0255126953125,
+            "name": "简单",
+            "frame": 160,
+            "time": 5.33334493637085,
             "targets": [
                 {
                     "part": "Chest",
                     "displacement": {
-                        "x": 0.0015540075255557895,
-                        "y": 0.0072697061114013199,
-                        "z": -0.0010215986985713244
+                        "x": 0.002756143920123577,
+                        "y": 0.0024208854883909227,
+                        "z": 0.002031708136200905
                     }
                 }
             ],
             "mirrorTargets": []
         },
         {
-            "name": "难度 2",
-            "frame": 1009,
-            "time": 33.62908935546875,
+            "name": "标准",
+            "frame": 166,
+            "time": 5.533333778381348,
             "targets": [
                 {
                     "part": "Chest",
                     "displacement": {
-                        "x": 0.01275233831256628,
-                        "y": 0.04439479485154152,
-                        "z": -0.0013025538064539433
+                        "x": 0.0021926090121269228,
+                        "y": -0.00163658510427922,
+                        "z": 0.006275744177401066
                     }
                 }
             ],
             "mirrorTargets": []
         },
         {
-            "name": "难度 3",
-            "frame": 1018,
-            "time": 33.92578125,
+            "name": "困难",
+            "frame": 175,
+            "time": 5.833333969116211,
             "targets": [
                 {
                     "part": "Chest",
                     "displacement": {
-                        "x": 0.014905750751495362,
-                        "y": 0.05203003063797951,
-                        "z": -0.003641663584858179
+                        "x": 0.006514749489724636,
+                        "y": -0.00007353682303801179,
+                        "z": 0.007240116596221924
                     }
                 }
             ],

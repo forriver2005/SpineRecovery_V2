@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Reflection;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -7,7 +6,6 @@ using Bone = UnityEngine.HumanBodyBones;
 using Object = UnityEngine.Object;
 
 // Run with -batchmode -executeMethod BirdDogThresholdVerification.Run -quit.
-// BIRD_RECORDING optionally supplies the original admin recording, outside the build.
 public static class BirdDogThresholdVerification
 {
     const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
@@ -53,18 +51,12 @@ public static class BirdDogThresholdVerification
     static void Offset(Animator user,Target[] pair,float hand,float leg)
     {
         Transform T(Bone b)=>user.GetBoneTransform(b);
-        var across=user.transform.InverseTransformDirection(T(Bone.RightUpperLeg).position-T(Bone.LeftUpperLeg).position);
-        var axis=new Vector3(-.07244383f,-.01908487f,.99718990f);
-        var basis=user.transform.rotation*Quaternion.AngleAxis(Vector3.SignedAngle(
-            Vector3.ProjectOnPlane(axis,Vector3.up),Vector3.ProjectOnPlane(across,Vector3.up),Vector3.up),Vector3.up)
-            *Quaternion.FromToRotation(Vector3.right,axis);
-        float scale=(Vector3.Distance(T(Bone.LeftUpperLeg).position,T(Bone.LeftLowerLeg).position)+
-            Vector3.Distance(T(Bone.LeftLowerLeg).position,T(Bone.LeftFoot).position))/.67165f;
+        var offset=ThresholdSourceVerification.WorldOffset(user,ActionThresholds.Bird);
         foreach(var t in pair)
         {
             bool arm=t.part.EndsWith("Hand");
             var node=arm?T((Bone)Enum.Parse(typeof(Bone),t.part)):T(t.part.StartsWith("Left")?Bone.LeftLowerLeg:Bone.RightLowerLeg);
-            node.position+=basis*t.displacement*scale*(arm?hand:leg);
+            node.localPosition+=node.parent.InverseTransformVector(offset(t.displacement)*(arm?hand:leg));
         }
     }
 
@@ -114,28 +106,6 @@ public static class BirdDogThresholdVerification
                 }
                 Debug.Log($"BIRDSIM {scene} {Keys[k]} mirror={mirror} library arm={armCount} leg={legCount} frames={frames.Length}");
             }
-        }
-        string path=Environment.GetEnvironmentVariable("BIRD_RECORDING");
-        if(string.IsNullOrEmpty(path))return;
-        using var hash=System.Security.Cryptography.SHA256.Create();
-        Check(BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(path))).Replace("-","").ToLowerInvariant()==data.motionSha256,"Source SHA256");
-        var source=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(path)).segments[0].frames;
-        Apply(handler,source[0]);
-        Check(scorer.BirdDogTargets.Capture(user),"Source A");
-        for(int k=0;k<3;k++)
-        {
-            float hand=0,leg=0,maxHand=0,maxLeg=0;
-            for(int f=0;f<=120;f++)
-            {
-                Apply(handler,source[f]);
-                scorer.BirdDogTargets.Measure(user,RhythmBodyTarget.RightHand,Keys[k],out var h);
-                scorer.BirdDogTargets.Measure(user,RhythmBodyTarget.LeftFoot,Keys[k],out var l);
-                if(f==data.levels[k].frame){hand=h;leg=l;}
-                maxHand=Mathf.Max(maxHand,h);maxLeg=Mathf.Max(maxLeg,l);
-            }
-            Debug.Log($"BIRDSIM {scene} source {Keys[k]} selected={hand:F4}/{leg:F4} max={maxHand:F4}/{maxLeg:F4}");
-            Check(maxHand>=1&&maxLeg>=1,"Source motion never reached target");
-            if(scene=="BirdDogPractice")Check(Mathf.Abs(hand-1)<.001f&&Mathf.Abs(leg-1)<.001f,"Source units changed");
         }
     }
 
@@ -224,24 +194,6 @@ public static class BirdDogThresholdVerification
                 if(scenario!="recording")Check(result.CanPublish&&result.Score==(scenario=="above"?100:
                     scenario=="arm"||scenario=="leg"?75:40),"Game "+scenario);
             }
-            string path=Environment.GetEnvironmentVariable("BIRD_RECORDING");
-            if(string.IsNullOrEmpty(path))continue;
-            var frames=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(path)).segments[0].frames;
-            var active=judge.CaptureTarget("birddog_2_up");
-            Apply(u,frames[0]);motion.ReportFrame(0,55);
-            scorer.BeginBirdDogMeasurement(Keys[k]);
-            int simultaneous=0;
-            for(int f=1;f<=120;f++)
-            {
-                Apply(u,frames[f]);
-                motion.ReportFrame(frames[f].time,55);
-                Call(scorer,"ScoreCurrentPose",1f/30);
-                Call(judge,"HandleLimbScoresChanged",scorer.LastLimbScores);
-                if(judge.TryHit(RhythmBodyTarget.RightHand,active,out _) &&
-                   judge.TryHit(RhythmBodyTarget.LeftFoot,active,out _)) simultaneous++;
-            }
-            Debug.Log($"BIRDSIM game source {Keys[k]} simultaneous={simultaneous}/120");
-            Check(simultaneous>0,"No simultaneous HIT on source "+Keys[k]);
         }
     }
 }

@@ -1,63 +1,63 @@
 {
     "schemaVersion": 2,
-    "coachType": "",
-    "scaleRule": "",
-    "bodyScale": 0.0,
+    "coachType": "smplx.stable.v1",
+    "scaleRule": "pelvis-neck + mean(hip-knee-ankle), start of clip, metres",
+    "bodyScale": 1.1720283031463624,
     "sourceStart": 0,
-    "actionId": "5",
-    "motionSha256": "10d61c72e748fa841238005c0c2cb03822ea183e856d736669e6b7d2d7f1c42d",
+    "actionId": "smplx_p11",
+    "motionSha256": "bf3a441cee986f2fade23b2247e600ef1070c18a1f917a7f118d73d9e8981048",
     "actionClass": "ab",
     "actionName": "臀桥",
-    "actionVersion": 1,
+    "actionVersion": 2,
     "segmentIndex": 0,
-    "startFrame": 0,
+    "startFrame": 138,
     "parts": [
         "Hips"
     ],
     "levels": [
         {
-            "name": "难度 1",
-            "frame": 28,
-            "time": 0.9365692138671875,
+            "name": "简单",
+            "frame": 149,
+            "time": 4.966666221618652,
             "targets": [
                 {
                     "part": "Hips",
                     "displacement": {
-                        "x": -0.0039159441366791729,
-                        "y": 0.014612473547458649,
-                        "z": -0.00043456064304336905
+                        "x": -0.0017174010863527656,
+                        "y": 0.0023173722438514234,
+                        "z": -0.002019737148657441
                     }
                 }
             ],
             "mirrorTargets": []
         },
         {
-            "name": "难度 2",
-            "frame": 44,
-            "time": 1.4693756103515626,
+            "name": "标准",
+            "frame": 154,
+            "time": 5.133333206176758,
             "targets": [
                 {
                     "part": "Hips",
                     "displacement": {
-                        "x": -0.008132257498800755,
-                        "y": 0.05406923592090607,
-                        "z": -0.00481736846268177
+                        "x": -0.0025044302456080915,
+                        "y": 0.00876816175878048,
+                        "z": -0.004614853300154209
                     }
                 }
             ],
             "mirrorTargets": []
         },
         {
-            "name": "难度 3",
-            "frame": 66,
-            "time": 2.20196533203125,
+            "name": "困难",
+            "frame": 162,
+            "time": 5.399989128112793,
             "targets": [
                 {
                     "part": "Hips",
                     "displacement": {
-                        "x": -0.010609215125441552,
-                        "y": 0.08781801909208298,
-                        "z": -0.018835632130503656
+                        "x": 0.0031252701301127674,
+                        "y": 0.024895448237657548,
+                        "z": -0.01459895446896553
                     }
                 }
             ],

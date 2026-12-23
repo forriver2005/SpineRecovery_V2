@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Reflection;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -35,8 +34,6 @@ public static class LyingCatThresholdVerification
     public static void Run()
     {
         config=JsonUtility.FromJson<Document>(Resources.Load<TextAsset>(LyingCatThresholds.Resource).text);
-        string library=Environment.GetEnvironmentVariable("MOTION_LIBRARY");
-        if (!string.IsNullOrEmpty(library)) VerifyBake(Path.Combine(library,"smplx_p07","2"));
         Coach("CatCamelPractice");
         Coach("maleCatCamelPractice");
         Repetitions();
@@ -44,49 +41,10 @@ public static class LyingCatThresholdVerification
         Debug.Log("CATSIM PASS");
     }
 
-    static void VerifyBake(string directory)
-    {
-        using var sha=System.Security.Cryptography.SHA256.Create();
-        var motion=File.ReadAllBytes(Path.Combine(directory,"motion.json"));
-        Check(BitConverter.ToString(sha.ComputeHash(motion)).Replace("-","").ToLowerInvariant()
-            == config.motionSha256,"Wrong SMPL-X recording");
-        using var reader=new BinaryReader(File.OpenRead(Path.Combine(directory,"coach.bin")));
-        Vector3 Joint(int frame,int joint)
-        {
-            reader.BaseStream.Position=12L*(frame*(1+22+10475)+1+joint);
-            return new Vector3(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle());
-        }
-        float Length(int a,int b)=>Vector3.Distance(Joint(0,a),Joint(0,b));
-        float scale=Length(0,12)+.5f*(Length(1,4)+Length(4,7)+Length(2,5)+Length(5,8));
-        Check(Mathf.Abs(scale-config.bodyScale)<1e-5f,"SMPL-X scale");
-        int first=config.startFrame;
-        var axis=Joint(first,2)-Joint(first,1);
-        Check(Vector3.Distance(axis.normalized,new Vector3(.66066237f,-.41021928f,-.62868543f))<1e-5f &&
-            Vector3.Distance(Joint(first,6)-Joint(first,0),new Vector3(.14948796f,.11723245f,.09386383f))<1e-5f,
-            "SMPL-X calibration axes");
-        var basis=Quaternion.Inverse(Quaternion.FromToRotation(Vector3.right,axis.normalized));
-        Vector3 Feature(int f)=>(Joint(f,6)-Joint(f,0))/scale;
-        foreach(var l in config.levels)
-            Check(Vector3.Distance(basis*(Feature(l.frame)-Feature(first)),l.targets[0].displacement)<1e-5f,
-                "SMPL-X target frame "+l.frame);
-        Debug.Log("CATSIM SMPL-X source PASS");
-    }
-
     static void Offset(Animator user,int k,float fraction)
     {
-        Vector3 P(Bone b) => user.transform.InverseTransformPoint(user.GetBoneTransform(b).position);
-        var axis=P(Bone.RightUpperLeg)-P(Bone.LeftUpperLeg);
-        var original=new Vector3(.66066237f,-.41021928f,-.62868543f);
-        var trunk=new Vector3(.14948796f,.11723245f,.09386383f);
-        float Length(Bone a,Bone b)=>Vector3.Distance(P(a),P(b));
-        var neck=user.GetBoneTransform(Bone.Neck)?P(Bone.Neck):.5f*(P(Bone.LeftUpperArm)+P(Bone.RightUpperArm));
-        float scale=Vector3.Distance(P(Bone.Hips),neck)+.5f*(Length(Bone.LeftUpperLeg,Bone.LeftLowerLeg)+
-            Length(Bone.LeftLowerLeg,Bone.LeftFoot)+Length(Bone.RightUpperLeg,Bone.RightLowerLeg)+
-            Length(Bone.RightLowerLeg,Bone.RightFoot));
-        var delta=Quaternion.LookRotation(P(Bone.Chest)-P(Bone.Hips),axis)*
-            Quaternion.Inverse(Quaternion.LookRotation(trunk,original))*Quaternion.FromToRotation(Vector3.right,original)*
-            config.levels[k].targets[0].displacement;
-        user.GetBoneTransform(Bone.Chest).position+=user.transform.TransformVector(delta*scale*fraction);
+        var offset=ThresholdSourceVerification.WorldOffset(user,ActionThresholds.Cat);
+        user.GetBoneTransform(Bone.Chest).position+=offset(config.levels[k].targets[0].displacement)*fraction;
     }
 
     static void Coach(string scene)

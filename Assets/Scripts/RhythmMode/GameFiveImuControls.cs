@@ -37,7 +37,8 @@ internal sealed class GameFiveImuControls : MonoBehaviour
         hitRect.anchoredPosition = new Vector2(0f, -15f);
         hitRect.sizeDelta = new Vector2(172f, 42f);
         var face = hit.GetComponent<Image>();
-        face.color = new Color(.82f, .92f, .99f);
+        SpineRecovery.App.QuestionnaireUi.Round(face, 14f);
+        face.color = SpineRecovery.App.QuestionnaireUi.SecondaryButton;
         controls.prepare = hit.GetComponent<Button>();
         controls.prepare.targetGraphic = face;
         controls.prepare.onClick.AddListener(controls.Prepare);

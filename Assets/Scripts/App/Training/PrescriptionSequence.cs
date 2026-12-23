@@ -6,6 +6,43 @@ namespace SpineRecovery.App
     // One prescription item owns its coaches, game sets and final questionnaire.
     public static class PrescriptionSequence
     {
+        internal static string PreviewKey(string actionId)
+        {
+            if (string.IsNullOrEmpty(actionId)) return null;
+            var key = actionId.EndsWith("_coach", StringComparison.Ordinal) ? actionId.Substring(0, actionId.Length - 6)
+                : actionId.EndsWith("_game", StringComparison.Ordinal) ? actionId.Substring(0, actionId.Length - 5) : null;
+            return key == "spine_relax" || PreviewHint(key) != null ? key : null;
+        }
+
+        internal static string PreviewHint(string key) => key switch
+        {
+            "curl_up_flat" => "卷起上背，双手留在原位，再躺回。",
+            "dead_bug_legs_easy" => "双腿依次抬到桌面式，再依次放下，交替先抬腿。",
+            "side_bridge_straight_left" => "左脚外侧撑地，抬髋至肩髋踝成线，再落髋。",
+            "side_bridge_straight_right" => "右脚外侧撑地，抬髋至肩髋踝成线，再落髋。",
+            "side_leg_lift_left" => "骨盆贴垫，双腿并拢同时侧抬，再一起放下。",
+            "side_leg_lift_right" => "骨盆贴垫，双腿并拢同时侧抬，再一起放下。",
+            "curl_up_overhead" => "卷起上背，双臂随上身起落，不向前摆。",
+            _ => null
+        };
+
+        private static bool ValidPreviewSteps(TrainingAction[] steps, string first)
+        {
+            bool Pair(int i, string key) =>
+                steps[i].actionId == key + "_coach" && steps[i].arTaskType == "coach_training" &&
+                steps[i + 1].actionId == key + "_game" && steps[i + 1].arTaskType == "game_training";
+            if ((steps.Length != 2 && steps.Length != 4) || !Pair(0, first)) return false;
+            if (steps.Length == 2) return true; // Includes previously issued one-sided orders.
+            string right = first switch
+            {
+                "side_bridge_straight_left" => "side_bridge_straight_right",
+                "side_leg_lift_left" => "side_leg_lift_right",
+                _ => null
+            };
+            return right != null && Pair(2, right) && steps[1].sets == steps[3].sets &&
+                steps[1].reps == steps[3].reps && steps[1].restSeconds == steps[3].restSeconds;
+        }
+
         public static bool TryGetOrderedSteps(TrainingPlan plan, out TrainingAction[] ordered)
         {
             ordered = null;
@@ -21,11 +58,11 @@ namespace SpineRecovery.App
                 if (groups[position].Key <= 0 || steps.Any(a => a.prescriptionPosition != position ||
                     a.level != steps[0].level)) return false;
                 if (!ActionThresholds.SupportsLevel(steps[0].actionId, steps[0].level)) return false;
-                // V2 results require two mode slots, but P16 has one model-only view.
-                if (steps[0].actionId == "spine_relax_coach")
+                // One unscored view per side occupies a coach/game pair in the receipt.
+                string preview = PreviewKey(steps[0].actionId);
+                if (preview != null && steps[0].actionId == preview + "_coach")
                 {
-                    if (steps.Length != 2 || steps[1].actionId != "spine_relax_game" ||
-                        steps[0].arTaskType != "coach_training" || steps[1].arTaskType != "game_training" ||
+                    if (!ValidPreviewSteps(steps, preview) ||
                         steps.Any(step => step.sceneName != "AppShell" || !string.IsNullOrEmpty(step.movementVariant) ||
                             step.sets < 1 || step.sets > 20 || step.reps < 1 || step.reps > 100 ||
                             step.holdSeconds != 0 || step.restSeconds < 0 || step.restSeconds > 600)) return false;

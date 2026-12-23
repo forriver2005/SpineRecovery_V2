@@ -102,6 +102,34 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         action = modelAction;
         switch (FiveImuVmcSession.BaseAction(action))
         {
+            case "curl_up_flat":
+                pose = "supine";
+                preparationHint = "仰卧屈膝，双脚踩地，双臂平放体侧，掌心向下。";
+                break;
+            case "dead_bug_legs_easy":
+                pose = "supine";
+                preparationHint = "仰卧屈膝，双脚踩地，双臂平放体侧。";
+                break;
+            case "side_bridge_straight_left":
+                pose = "side_rest";
+                preparationHint = "左侧卧，左肘支撑，右手扶髋，髋贴垫，双腿伸直叠放。";
+                break;
+            case "side_bridge_straight_right":
+                pose = "side_rest";
+                preparationHint = "右侧卧，右肘支撑，左手扶髋，髋贴垫，双腿伸直叠放。";
+                break;
+            case "side_leg_lift_left":
+                pose = "side_rest";
+                preparationHint = "左侧卧，左肘支撑，右手扶髋，髋贴垫，双腿伸直叠放。";
+                break;
+            case "side_leg_lift_right":
+                pose = "side_rest";
+                preparationHint = "右侧卧，右肘支撑，左手扶髋，髋贴垫，双腿伸直叠放。";
+                break;
+            case "curl_up_overhead":
+                pose = "supine";
+                preparationHint = "仰卧屈膝，双脚踩地，双臂贴近耳侧伸向头顶。";
+                break;
             case "spine_relax":
                 pose = "supine";
                 preparationHint = "仰卧屈膝，双脚踩地，手臂平放体侧。";

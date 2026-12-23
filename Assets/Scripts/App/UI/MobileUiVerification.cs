@@ -23,6 +23,45 @@ namespace SpineRecovery.App
         private static AppState state;
         private static MemoryUsers users;
 
+        public static void RunTrainingStyles()
+        {
+            if (!Application.isBatchMode) throw new InvalidOperationException("Run in an isolated batch editor.");
+            output = Path.GetFullPath(Environment.GetEnvironmentVariable("SPINE_PREVIEW_OUTPUT") ?? "../tmp/ui-style");
+            Directory.CreateDirectory(output);
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var host = new GameObject("Loading fixture");
+            camera = new GameObject("RenderCamera").AddComponent<Camera>();
+            camera.orthographic = true;
+            camera.transform.position = new Vector3(0, 0, -20);
+            try
+            {
+                var loading = host.AddComponent<SceneLoadingOverlay>();
+                Call(loading, "BuildUi");
+                Call(loading, "UpdateProgress", .6f);
+                canvas = host.GetComponent<Canvas>();
+                canvas.GetComponent<CanvasScaler>().enabled = false;
+                canvas.renderMode = RenderMode.WorldSpace;
+                canvas.worldCamera = camera;
+                var fill = Get<Image>(loading, "progressFill");
+                Check(fill.hasBorder && Mathf.Approximately(fill.rectTransform.anchorMax.x, .6f),
+                    "Rounded loading indicator tracks progress");
+                // Expand keeps the short side at 1080 units on both phone orientations.
+                Render(host, "loading", 1920, 1080, training: true);
+                Render(host, "loading-portrait", 1080, 1920, training: true);
+                var card = TutorialUI.Box(host.transform, "Pause", Vector2.zero, new Vector2(660, 320), TutorialUI.Panel);
+                var resume = TutorialUI.Button(card, Resources.Load<TMPro.TMP_FontAsset>("CoachFlow/SourceHanSansSC-Heavy SDF"),
+                    "继续训练", Vector2.zero, new Vector2(400, 90), () => { });
+                Check(card.GetComponent<Image>().hasBorder && resume.image.hasBorder && resume.image.raycastTarget,
+                    "Pause controls keep rounded faces and an active hit target");
+                Debug.Log("TRAINING_STYLES_PASS");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+                UnityEngine.Object.DestroyImmediate(camera.gameObject);
+            }
+        }
+
         public static void RunAdmin() => RunChecks(true);
         public static void RunRoutine() => RunChecks(false, true);
         public static void Run() => RunChecks(false);
@@ -287,7 +326,7 @@ namespace SpineRecovery.App
             return (GameObject)Call(shell, "CreateFormPanel", canvas.transform, title, subtitle, build);
         }
 
-        private static void Render(GameObject panel, string name, int width = 390, int height = 844, bool bottom = false)
+        private static void Render(GameObject panel, string name, int width = 390, int height = 844, bool bottom = false, bool training = false)
         {
             panel.SetActive(true);
             // Batch editor rendering does not invoke play-mode OnEnable callbacks.
@@ -302,7 +341,8 @@ namespace SpineRecovery.App
                     hospital.rectTransform.anchoredPosition.x > school.rectTransform.sizeDelta.x)),
                     "Optional hospital crest follows Beihang on " + name);
             }
-            var texture = new RenderTexture(width * 2, height * 2, 24);
+            int scale = training ? 1 : 2;
+            var texture = new RenderTexture(width * scale, height * scale, 24);
             camera.targetTexture = texture;
             camera.aspect = (float)width / height;
             camera.orthographicSize = height / 2f;
@@ -330,6 +370,12 @@ namespace SpineRecovery.App
             File.WriteAllBytes(Path.Combine(output, name + ".png"), png.EncodeToPNG());
             RenderTexture.active = previous; camera.targetTexture = null;
             UnityEngine.Object.DestroyImmediate(png); UnityEngine.Object.DestroyImmediate(texture);
+            if (training)
+            {
+                var card = panel.transform.Find("Panel/LoadingCard").GetComponent<RectTransform>();
+                Check(card.rect.width <= width && card.rect.height <= height, "Card stays inside " + name);
+                return;
+            }
             Check(panel.GetComponentInChildren<QuestionnaireDesignRoot>() != null, "Responsive design root: " + name);
             var design = panel.GetComponentInChildren<QuestionnaireDesignRoot>().GetComponent<RectTransform>();
             Check(Mathf.Abs(design.rect.width - 390) < 1 && Mathf.Abs(design.rect.height - height * 390f / width) < 1,

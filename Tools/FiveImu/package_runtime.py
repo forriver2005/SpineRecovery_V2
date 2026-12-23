@@ -1,7 +1,8 @@
-"""Assemble the Android Expert36 runtime from the ARM64 base, model and live Python sources."""
+"""Assemble the Android Expert runtime from the ARM64 base, model and live Python sources."""
 import argparse
 import gzip
 import hashlib
+import json
 from io import BytesIO
 from pathlib import Path
 import tarfile
@@ -10,22 +11,34 @@ from hospital_sync import instrument_run
 
 TOOLS = Path(__file__).resolve().parent
 PRODUCTION = TOOLS.parents[1] / "python/production"
-ROOT = "expert36"
-EXPERT_CHECKPOINT = "Models/expert36_1m/checkpoint.pt"
+ROOT = "expert"
+EXPERT_CHECKPOINT = "Models/expert_1m/checkpoint.pt"
 PROJECT = TOOLS.parents[1]
 EXPERT_SOURCE = PROJECT / EXPERT_CHECKPOINT
 MODULES = """
     __init__ accel_frame bridge_calibration calibration exercise_calibration exercise_countdown
-    expert36 frame_chain imudino_backbone input_recording layout layouts model_backends paths
+    expert frame_chain imudino_backbone input_recording layout layouts model_backends paths
     pose_calibration pose_context reach_heading recording rotmat run solarxr_client start_pose_fit
     stream_out torch_blocks web_visualizer
 """.split()
 
 
+def verify_release():
+    release = json.loads(EXPERT_SOURCE.with_name("release.json").read_text(encoding="utf-8"))
+    if release["model"] != EXPERT_SOURCE.parent.name or release["version"] != "v2":
+        raise ValueError("Unexpected model release")
+    for name in ("checkpoint.pt", "expert.py", "imudino_backbone.py", "torch_blocks.py"):
+        data = (EXPERT_SOURCE.read_bytes() if name == "checkpoint.pt" else
+                (PRODUCTION / name).read_text(encoding="utf-8").encode("utf-8"))
+        if hashlib.sha256(data).hexdigest() != release["files"][name]:
+            raise ValueError(f"Release mismatch: {name}")
+
+
 def mobile_sources():
+    verify_release()
     yield "model_pose_runtime.py", (TOOLS / "model_runtime.py").read_bytes()
     yield "hospital_sync.py", (TOOLS / "hospital_sync.py").read_bytes()
-    yield "model-runtime-args.txt", b"--handoff expert36 --host 127.0.0.1 --feed-interval-ms 16 --infer-every 2\n"
+    yield "model-runtime-args.txt", b"--handoff expert --host 127.0.0.1 --feed-interval-ms 16 --infer-every 2\n"
     for module in MODULES:
         data = (PRODUCTION / f"{module}.py").read_text(encoding="utf-8")
         if module == "run":
@@ -55,7 +68,7 @@ def add_bytes(target, name, data):
 
 def package(base, output):
     if not EXPERT_SOURCE.is_file() or EXPERT_SOURCE.stat().st_size < 38_000_000:
-        raise FileNotFoundError(f"Missing expert36 weights: {EXPERT_SOURCE}")
+        raise FileNotFoundError(f"Missing expert weights: {EXPERT_SOURCE}")
     temporary = output.with_suffix(".tmp")
     try:
         with tarfile.open(base, "r|gz") as source, temporary.open("wb") as stream, \

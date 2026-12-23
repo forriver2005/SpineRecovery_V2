@@ -1,4 +1,4 @@
-"""Model catalog and inference sessions for the Expert36 runtime."""
+"""Model catalog and inference sessions for the Expert runtime."""
 
 from __future__ import annotations
 
@@ -16,11 +16,11 @@ if TYPE_CHECKING:
     from production.layout import ResolvedLayout
 
 
-EXPERT36_MODEL = "expert36_1m"
-DEFAULT_MODEL = EXPERT36_MODEL
-SUPPORTED_MODELS = (EXPERT36_MODEL,)
-WAIST_MODEL_FILES = {EXPERT36_MODEL: ("production.expert36", "expert36_1m/checkpoint.pt")}
-WAIST_MODEL_LABELS = {EXPERT36_MODEL: "36 sessions · 1M experts (raw)"}
+EXPERT_MODEL = "expert_1m"
+DEFAULT_MODEL = EXPERT_MODEL
+SUPPORTED_MODELS = (EXPERT_MODEL,)
+WAIST_MODEL_FILES = {EXPERT_MODEL: ("production.expert", "expert_1m/checkpoint.pt")}
+WAIST_MODEL_LABELS = {EXPERT_MODEL: "v2 · 18 actions · 1M experts (raw)"}
 WAIST_CHECKPOINT_ROOT = paths.waist_checkpoint
 
 
@@ -77,14 +77,14 @@ def resolve_waist_model(model_id: str, checkpoint_root: Path = WAIST_CHECKPOINT_
 
 
 class ExpertSession:
-    """Adapt raw SolarXR samples to an Expert36 streaming adapter."""
+    """Adapt raw SolarXR samples to an Expert streaming adapter."""
 
     def __init__(self, layout: ResolvedLayout, adapter, heading: HeadingCalibration) -> None:
         """Initialize streaming state.
 
         Args:
             layout: Resolved waist-mounted five-sensor layout.
-            adapter: Loaded Expert36 streaming adapter.
+            adapter: Loaded Expert streaming adapter.
             heading: Runtime acceleration heading transform.
         """
         self.layout = layout
@@ -184,7 +184,7 @@ class ExpertSession:
             RuntimeError: Always, because raw samples are mandatory.
         """
         del feature
-        raise RuntimeError("Expert36 requires raw orientation and acceleration samples")
+        raise RuntimeError("Expert requires raw orientation and acceleration samples")
 
     def infer(self):
         """Infer the newest local SMPL pose.
@@ -214,7 +214,7 @@ def make_waist_session(
         loaded: Optional tuple returned by :func:`resolve_waist_model`.
 
     Returns:
-        Initialized Expert36 session.
+        Initialized Expert session.
 
     Raises:
         ValueError: The model ID or sensor order is unsupported.
@@ -225,7 +225,7 @@ def make_waist_session(
         raise ValueError(f"unsupported model: {model_id}")
     _adapter_module, _checkpoint, adapter = resolved_model
     if list(resolved.labels) != ["lw", "rw", "ls", "rs", "waist"]:
-        raise ValueError("Expert36 requires sensor order lw,rw,ls,rs,waist")
+        raise ValueError("Expert requires sensor order lw,rw,ls,rs,waist")
     return ExpertSession(resolved, adapter, heading)
 
 

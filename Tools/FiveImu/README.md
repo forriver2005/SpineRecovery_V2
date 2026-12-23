@@ -1,6 +1,6 @@
 # 手机五传感器推理
 
-本仓库只运行 `expert36_1m`。权重在 `Models/expert36_1m/checkpoint.pt`，包含一个共享编码器、七个解码器与十一条动作路由。手机不依赖训练工程。
+本仓库使用统一模型 `expert_1m`（v2）。`Models/expert_1m/` 下的 `checkpoint.pt` 和 `release.json` 对应一个共享编码器、八个专家、五个适配器和十八条动作路由。手机不依赖训练工程。
 
 ## 运行资源
 
@@ -14,7 +14,7 @@ python Tools/FiveImu/package_runtime.py $base $asset
 python Tools/FiveImu/verify_runtime_merge.py $base $asset
 ```
 
-基础包仅保存 ARM64 依赖。构建过程从本仓库加载模型源码、权重、SMPL 资源和 SolarXR 协议，并生成独立的手机运行包。替换权重后需同步更新运行包。发布新训练结果时，先核对来源和路由，再使用 `export_expert36.py` 导出仅供推理的权重。
+基础包仅保存 ARM64 依赖。构建过程从本仓库加载模型源码、权重、SMPL 资源和 SolarXR 协议，并生成独立的手机运行包。更新算法时，先在 MetaSpineModel 根目录运行 `python 04_inference/release.py --sync-mobile ../SpineRecovery_V2`，再回到移动端工程重新生成运行包。
 
 ## 推理和后处理
 
@@ -32,10 +32,10 @@ Unity 通过 `FiveImuVmcSession` 校验模型和动作，在 `ExpertGrounding` �
 
 ```powershell
 $testRoot = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
-tar -xzf $asset -C $testRoot.FullName expert36 model_pose_runtime.py hospital_sync.py model-runtime-args.txt
+tar -xzf $asset -C $testRoot.FullName expert model_pose_runtime.py hospital_sync.py model-runtime-args.txt
 python Tools/FiveImu/smoke_mobile_runtime.py $testRoot.FullName
 $env:PYTHONPATH = (Resolve-Path python).Path
 python -m unittest discover -s Tools/FiveImu -p 'test_*.py'
 ```
 
-`verify_expert36_replay.py` 可选接收解包目录、已保存的预测目录和本地测试集目录，用相同时间戳的五传感器窗口逐关节比较原始旋转。
+`verify_runtime_merge.py` 校验运行包内容，`smoke_mobile_runtime.py` 覆盖十八个动作的切换和姿态输出。

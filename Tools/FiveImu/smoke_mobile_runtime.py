@@ -11,17 +11,18 @@ import numpy as np
 root = Path(sys.argv[1]).resolve()
 os.chdir(root)
 os.environ["MOTION_RECOVER_HAND_AS_FOREARM"] = "1"
-sys.path[:0] = [str(root), str(root / "expert36/python")]
+sys.path[:0] = [str(root), str(root / "expert/python")]
 import model_pose_runtime
 from production import run
-from production.model_backends import EXPERT36_MODEL
+from production.model_backends import EXPERT_MODEL
 from production.exercise_calibration import EXERCISES
 from production.input_recording import TimedTrackerUpdate
 from production.solarxr_client import BodyPart, TrackerSample, TrackerStatus
 
 ACTIONS = ("birddog", "lyingcat", "deadbug", "hipthrust", "crunch", "sidebridge_left", "sidebridge_right",
            "sidebridge_right")  # Manual recalibration without changing action.
-ACTIONS += ("deadbug_legs_only", "birddog_arms_only", "birddog_legs_only", "spine_relax", "birddog")
+ACTIONS += ("deadbug_legs_only", "birddog_arms_only", "birddog_legs_only", "spine_relax",
+            "curl_up_flat", "dead_bug_legs_easy", "side_bridge_straight_left", "side_bridge_straight_right", "side_leg_lift_left", "side_leg_lift_right", "curl_up_overhead", "birddog")
 
 
 class SyntheticTrackers:
@@ -45,7 +46,10 @@ class SyntheticTrackers:
         if client.done:
             raise StopAsyncIteration
         self.tick += 2
-        assert self.tick < 600 * len(ACTIONS), "Calibration timed out"
+        if getattr(self, "selection", None) != client.index:
+            self.selection, self.selected_at = client.index, self.tick
+        # Bound each independent calibration, including reference rebuild and 32 output frames.
+        assert self.tick - self.selected_at < 60 * 18, f"Calibration timed out: {client.action}"
         return TimedTrackerUpdate(self.trackers, self.start + self.tick / 60)
 
     def drain_pending(self):
@@ -68,7 +72,7 @@ class UnityClient:
         self.completed_frames = 0
         self.action = ACTIONS[self.index]
         self.pose = EXERCISES[self.action]["default_start_pose"]
-        self.model = EXPERT36_MODEL
+        self.model = EXPERT_MODEL
         self.controls.put_nowait(dict(command="actionSelect", action=self.action, model=self.model))
         self.controls.put_nowait(dict(command="exerciseCalibrationStart", action=self.action,
                                       model=self.model, startPose=self.pose))
@@ -88,7 +92,14 @@ class UnityClient:
                                        "sidebridge_left":"P08", "sidebridge_right":"P09",
                                        "crunch":"P10", "hipthrust":"P11", "deadbug_legs_only":"P03",
                                        "birddog_arms_only":"P05", "birddog_legs_only":"P06",
-                                       "spine_relax":"P16"}[self.action]
+                                       "spine_relax":"P16",
+                                       "curl_up_flat":"P12",
+                                       "dead_bug_legs_easy":"P17",
+                                       "side_bridge_straight_left":"P18",
+                                       "side_bridge_straight_right":"P19",
+                                       "side_leg_lift_left":"P20",
+                                       "side_leg_lift_right":"P21",
+                                       "curl_up_overhead":"P22"}[self.action]
         sync = json.loads(frame["calibrationSyncJson"])
         assert state["action"] == sync["action"] == status["action"] == self.action
         assert sync["calibrationSessionId"] == state["calibrationSessionId"]

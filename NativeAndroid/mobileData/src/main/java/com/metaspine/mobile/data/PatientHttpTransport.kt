@@ -60,6 +60,8 @@ internal class PatientHttpTransport(
             if (path == PatientDirectiveClient.DIRECTIVE_PATH || path == PatientActivationClient.REDEEM_PATH) {
                 connection.setRequestProperty("X-SpineFlow-Prescription-Format", "builtin")
                 connection.setRequestProperty("X-SpineFlow-Model-Preview", "spine_relax")
+                connection.setRequestProperty("X-SpineFlow-Expert", "v2")
+                connection.setRequestProperty("X-SpineFlow-Bilateral-Preview", "1")
             }
             token?.takeIf(String::isNotBlank)?.let {
                 connection.setRequestProperty("Authorization", "Bearer $it")

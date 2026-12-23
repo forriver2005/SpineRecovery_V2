@@ -139,6 +139,18 @@ WAIST_TEMPLATES = {
     ("deadbug", "tabletop"): _WAIST_SUPINE,
     ("deadbug", "supine"): _WAIST_SUPINE,
 }
+# Straight shanks point toward the feet on both sides. Keep the same supporting elbow.
+for _side, _rest, _sign in (("left", _SIDE_LEFT_DOWN, -1), ("right", _SIDE_RIGHT_DOWN, 1)):
+    _shank = _frame((0, _sign, 0), (0, 0, 1), (_sign, 0, 0))
+    for _prefix in ("side_bridge_straight_", "side_leg_lift_"):
+        _key = (_prefix + _side, "side_rest")
+        TEMPLATES[_key] = dict(_rest, ls=_shank, rs=_shank)
+        WAIST_TEMPLATES[_key] = WAIST_TEMPLATES[("sidebridge_" + _side, "side_rest")]
+
+TEMPLATES[("curl_up_overhead", "supine")] = dict(
+    _SUPINE_ARMS_AT_SIDES, lw=_frame((0, 0, 1), (0, 1, 0), (-1, 0, 0)),
+    rw=_frame((0, 0, -1), (0, 1, 0), (1, 0, 0)))
+WAIST_TEMPLATES[("curl_up_overhead", "supine")] = _WAIST_SUPINE
 WAIST_AXIS = np.array([0.0, 1.0, 0.0])     # spine
 # Mounting residual after the heading: its swing moves where the bone points (live mounting errors
 # 2-21 deg); its twist is mostly the palm's orientation (live hip thrust: right palm ~45 deg off "down").
@@ -268,6 +280,7 @@ RESET_MESSAGE = "start pose fit ({action}/{start_pose}): 无条件重置为起�
 
 # Only share the static sensor reference. Inference must keep the full action name.
 EXPERT_START_BASE = {
+    "curl_up_flat": "hipthrust", "dead_bug_legs_easy": "hipthrust",
     "deadbug_legs_only": "deadbug",
     "birddog_arms_only": "birddog",
     "birddog_legs_only": "birddog",

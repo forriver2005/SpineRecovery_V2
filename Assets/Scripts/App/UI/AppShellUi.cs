@@ -371,7 +371,7 @@ namespace SpineRecovery.App
                 QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 430f, 342f, 56f);
             QuestionnaireUi.Label(content, "姿态模型", 17, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 24f, 490f, 330f, 30f);
-            QuestionnaireUi.Label(content, "36组 1M · 专项增强", 16, QuestionnaireUi.Accent,
+            QuestionnaireUi.Label(content, "v2 · 18 个动作", 16, QuestionnaireUi.Accent,
                 TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 526f, 330f, 46f);
             QuestionnaireUi.PillButton(content, "动作示范库", 20f, 590f, 350f, 46f, false, OpenActionLibrary);
             CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20f, 648f, 350f, 46f, false, null));
@@ -1741,7 +1741,7 @@ namespace SpineRecovery.App
             GameObject cameraObject = new GameObject("AppShell Camera");
             shellCamera = cameraObject.AddComponent<Camera>();
             shellCamera.clearFlags = CameraClearFlags.SolidColor;
-            shellCamera.backgroundColor = new Color(0.973f, 0.980f, 1f);
+            shellCamera.backgroundColor = QuestionnaireUi.PageBackground;
             shellCamera.cullingMask = 0;
             shellCamera.depth = -10;
         }
@@ -1777,7 +1777,7 @@ namespace SpineRecovery.App
             // apply one consistent accessibility multiplier here.
             label.fontSize = Mathf.RoundToInt(fontSize * 1.28f);
             label.alignment = TextAnchor.MiddleCenter;
-            label.color = new Color(0.08f, 0.10f, 0.14f);
+            label.color = QuestionnaireUi.Ink;
             label.raycastTarget = false;
             return label;
         }
@@ -1791,6 +1791,7 @@ namespace SpineRecovery.App
             rect.anchoredPosition = position;
             Image fieldImage = inputObject.GetComponent<Image>();
             fieldImage.color = Color.white;
+            QuestionnaireUi.Round(fieldImage, 12f);
             // The SVG card supplies the normal gray input border. Do not use
             // Unity's Outline on this transparent Image: Outline paints the
             // whole rectangular graphic when its alpha is zero, creating the
@@ -1908,7 +1909,7 @@ namespace SpineRecovery.App
             return CreateButton(parent, caption, position, action, width, 76);
         }
 
-        private static Button CreateButton(Transform parent, string caption, Vector2 position, UnityEngine.Events.UnityAction action, float width, float height)
+        private static Button CreateButton(Transform parent, string caption, Vector2 position, UnityEngine.Events.UnityAction action, float width, float height, bool secondary = false)
         {
             GameObject buttonObject = new GameObject(caption, typeof(RectTransform), typeof(Image), typeof(Button));
             buttonObject.transform.SetParent(parent, false);
@@ -1916,19 +1917,21 @@ namespace SpineRecovery.App
             rect.sizeDelta = new Vector2(width, height);
             rect.anchoredPosition = position;
             buttonObject.GetComponent<Image>().color = Color.white;
+            QuestionnaireUi.Round(buttonObject.GetComponent<Image>(), height * .3f);
             Button button = buttonObject.GetComponent<Button>();
             button.targetGraphic = buttonObject.GetComponent<Image>();
             buttonObject.GetComponent<Image>().raycastTarget = true;
             ColorBlock buttonColors = button.colors;
-            buttonColors.normalColor = new Color(0.22f, 0.74f, 0.97f);
-            buttonColors.highlightedColor = new Color(0.30f, 0.78f, 0.98f);
-            buttonColors.pressedColor = new Color(0.12f, 0.39f, 0.78f);
+            buttonColors.normalColor = secondary ? QuestionnaireUi.SecondaryButton : QuestionnaireUi.Accent;
+            buttonColors.highlightedColor = Color.Lerp(buttonColors.normalColor, QuestionnaireUi.Ink, .045f);
+            buttonColors.pressedColor = Color.Lerp(buttonColors.normalColor, QuestionnaireUi.Ink, .16f);
             buttonColors.selectedColor = buttonColors.normalColor;
             buttonColors.disabledColor = new Color(0.62f, 0.68f, 0.76f);
             button.colors = buttonColors;
             button.onClick.AddListener(action);
-            Text label = CreateLabel(buttonObject.transform, caption, Vector2.zero, 23);
-            label.color = Color.white;
+            Text label = CreateLabel(buttonObject.transform, caption, Vector2.zero, secondary ? 22 : 25);
+            label.fontStyle = FontStyle.Bold;
+            label.color = secondary ? QuestionnaireUi.Ink : Color.white;
             label.raycastTarget = false;
             return button;
         }

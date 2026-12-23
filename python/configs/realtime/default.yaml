@@ -1,4 +1,4 @@
-model: expert36_1m
+model: expert_1m
 infer_every: 2
 calibration_frames: 0
 upright_calibration_frames: 30

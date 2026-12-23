@@ -1,7 +1,7 @@
-"""Run the Expert36 production bridge.
+"""Run the Expert production bridge.
 
 The bridge reads five SolarXR trackers (forearms, shanks, and waist) and runs
-the Expert36 model for Unity and the browser viewer. The tracker layout is resolved
+the Expert model for Unity and the browser viewer. The tracker layout is resolved
 once at startup; restart after changing tracker bindings.
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from production.calibration import bone_orientation, identity_heading
 from production.model_backends import (
     apply_input_offsets,
     DEFAULT_MODEL, WAIST_CHECKPOINT_ROOT, WAIST_MODEL_FILES, WAIST_MODEL_LABELS,
-    SUPPORTED_MODELS, EXPERT36_MODEL,
+    SUPPORTED_MODELS, EXPERT_MODEL,
     make_waist_session, resolve_waist_model, model_lag_frames,
 )
 from runtime_contract import FPS as MODEL_FPS, OUTPUT_INDEX, WINDOW
@@ -647,7 +647,7 @@ async def main_async(args: argparse.Namespace) -> None:
         return new_session
 
     def validate_model(requested_model):
-        if requested_model and requested_model != EXPERT36_MODEL:
+        if requested_model and requested_model != EXPERT_MODEL:
             raise ValueError(f"unsupported model {requested_model!r}")
 
     async def apply_control(control):
@@ -1270,7 +1270,7 @@ async def main_async(args: argparse.Namespace) -> None:
         inference_start_monotonic = time.perf_counter()
         # Model inference is CPU-bound, so keep SolarXR's WebSocket reader responsive.
         if hasattr(session, "set_action"):
-            session.set_action(runtime_action)          # Expert36: action-conditioned
+            session.set_action(runtime_action)          # Expert: action-conditioned
         # The calibration hold observes the live action-conditioned prediction stream.
         output = await asyncio.to_thread(session.infer)
         root_translation = None
@@ -1369,7 +1369,7 @@ def main() -> None:
     parser.add_argument("--acceleration-source", choices=("server",), default="server",
                          help="use SlimeVR reference-adjusted acceleration")
     parser.add_argument("--model", choices=tuple(WAIST_MODEL_FILES), default=DEFAULT_RUNTIME_MODEL,
-                         help=f"Expert36 checkpoint to run (default: {DEFAULT_MODEL})")
+                         help=f"Expert checkpoint to run (default: {DEFAULT_MODEL})")
     parser.add_argument("--waist-checkpoint-root", type=Path, default=WAIST_CHECKPOINT_ROOT,
                         help="root directory containing the selectable waist-surface model checkpoints")
     parser.add_argument("--infer-every", type=int, default=None,

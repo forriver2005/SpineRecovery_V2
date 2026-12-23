@@ -1,5 +1,6 @@
-"""Raw 36-session MoE inference for the mobile five-IMU stream."""
+"""v2 inference with eight shared decoders and five private action adapters."""
 from collections import Counter
+from copy import deepcopy
 
 import numpy as np
 import torch
@@ -17,15 +18,33 @@ POSE_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 14, 16, 17, 18, 19, 20, 21]
 WINDOW = 64
 Y_UP_TO_Z_UP = np.asarray([[1., 0., 0.], [0., 0., 1.], [0., -1., 0.]], np.float32)
 
-# Unity scene action -> global template ID. The two sides share a decoder, not an embedding.
-PROTOCOL = {
-    "deadbug": "P01", "birddog": "P04", "lyingcat": "P07",
-    "sidebridge_left": "P08", "sidebridge_right": "P09", "crunch": "P10", "hipthrust": "P11",
-    "deadbug_legs_only": "P03", "birddog_arms_only": "P05", "birddog_legs_only": "P06",
-    "spine_relax": "P16",
-}
-ACTIONS = ("P01", "P03", "P04", "P05", "P06", "P07", "P08", "P09", "P10", "P11", "P16")
-ROUTES = ((0, 0), (0, 1), (1, 0), (1, 1), (1, 2), (5, 0), (4, 0), (4, 1), (2, 0), (3, 0), (6, 0))
+# Order is the global template index. An adapter references its parent's decoder slot.
+# (runtime action, protocol, decoder, local slot, optional parent protocol)
+ROUTING = (
+    ("deadbug",                    "P01", 0, 0, None),
+    ("deadbug_legs_only",          "P03", 0, 1, None),
+    ("birddog",                    "P04", 1, 0, None),
+    ("birddog_arms_only",          "P05", 1, 1, None),
+    ("birddog_legs_only",          "P06", 1, 2, None),
+    ("lyingcat",                   "P07", 5, 0, None),
+    ("sidebridge_left",            "P08", 4, 0, None),
+    ("sidebridge_right",           "P09", 4, 1, None),
+    ("crunch",                     "P10", 2, 0, None),
+    ("hipthrust",                  "P11", 3, 0, None),
+    ("spine_relax",                "P16", 6, 0, None),
+    ("curl_up_flat",               "P12", 2, 0, "P10"),
+    ("dead_bug_legs_easy",         "P17", 0, 1, "P03"),
+    ("side_bridge_straight_left",  "P18", 4, 0, "P08"),
+    ("side_bridge_straight_right", "P19", 4, 1, "P09"),
+    ("side_leg_lift_left",         "P20", 7, 0, None),
+    ("side_leg_lift_right",        "P21", 7, 1, None),
+    ("curl_up_overhead",           "P22", 2, 0, "P10"),
+)
+PROTOCOL = {name: pid for name, pid, *_ in ROUTING}
+ACTIONS = tuple(PROTOCOL.values())
+ROUTES = tuple((head, slot) for _, _, head, slot, _ in ROUTING)
+PARENTS = {pid: parent for _, pid, _, _, parent in ROUTING if parent}
+ADAPTED = frozenset(PARENTS)
 # The camera uses +Y down. Convert its global frame once, as in the desktop comparison.
 CAMERA_TO_SMPL = np.diag([1., -1., -1.]).astype(np.float32)
 
@@ -63,13 +82,33 @@ class Head(nn.Module):
 class RoutedDecoder(nn.Module):
     def __init__(self, dim):
         super().__init__()
-        counts = Counter(expert for expert, slot in ROUTES)
+        counts = Counter(route[0] for action, route in zip(ACTIONS, ROUTES) if action not in ADAPTED)
         self.experts = nn.ModuleList(Head(dim, counts[i]) for i in range(len(counts)))
+        self.active = self.merged = None
+
+    @torch.no_grad()
+    def select(self, index):
+        expert, slot = ROUTES[index]
+        pid = ACTIONS[index]
+        if pid not in ADAPTED:
+            return self.experts[expert], slot
+        if self.active != pid:
+            # Merge into a private copy once per switch, never mutate the parent decoder.
+            head = deepcopy(self.experts[expert])
+            weights = self.adapters[pid]
+            head.action.weight[slot].copy_(weights["vector"])
+            for j, key in enumerate(("merge.0", "refine.0", "refine.2", "head.1")):
+                head.get_submodule(key).weight.add_(weights[f"up.{j}"] @ weights[f"down.{j}"])
+            self.merged = head.eval().requires_grad_(False)
+            self.active = pid
+        return self.merged, slot
 
     def forward(self, tokens, signal, action):
         # One selected protocol per live stream, never evaluate other heads.
-        expert, slot = ROUTES[action.item()]
-        return self.experts[expert](tokens, signal, torch.full_like(action, slot))
+        head, slot = self.select(action[0].item())
+        if action.numel() > 1 and not torch.all(action == action[0]):
+            raise ValueError("A batch must contain one protocol")
+        return head(tokens, signal, torch.full_like(action, slot))
 
 
 class ExpertModel(nn.Module):
@@ -82,6 +121,7 @@ class ExpertModel(nn.Module):
             self.register_buffer(name, torch.as_tensor(ck[name], dtype=torch.float32))
         self.encoder.load_state_dict(ck["encoder"], strict=True)
         self.decoder.load_state_dict(ck["decoder"], strict=True)
+        self.decoder.adapters = ck["adapters"]
 
 
     @torch.no_grad()
@@ -100,7 +140,7 @@ class StreamFeatures:
     """Per-sample 5x18 features; arithmetic of the Lili live client.
 
     ``dt_floor`` defaults to 1e-4 s, the value of the training-feature code
-    for the 36-session training set; the Lili live client uses 1e-3 s, which
+    for the training set; the Lili live client uses 1e-3 s, which
     changes the gyro channel on the sub-millisecond packet gaps present in training data.
     """
 
@@ -213,7 +253,8 @@ class StreamFeatures:
 class StreamAdapter:
     def __init__(self, checkpoint):
         ck = torch.load(checkpoint, map_location="cpu", weights_only=True)
-        if (ck["architecture"] != "imuformer2p7m_scratch_protocol_experts_1m_template_smplx_v1"
+        if (ck.get("version") != "v2" or ck.get("training_hz") != 32 or set(ck["adapters"]) != ADAPTED
+                or ck["architecture"] != "imuformer2p7m_scratch_protocol_experts_1m_template_smplx_v1"
                 or tuple(ck["actions"]) != ACTIONS or tuple(ck["sensors"]) != SENSORS
                 or ck["window"] != WINDOW or list(ck["pose_slots"]) != POSE_SLOTS
                 or ck["routes"] != [(a, *route) for a, route in zip(ACTIONS, ROUTES)]

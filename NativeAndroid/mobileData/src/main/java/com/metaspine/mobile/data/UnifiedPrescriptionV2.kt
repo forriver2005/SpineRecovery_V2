@@ -62,9 +62,11 @@ internal object UnifiedPrescriptionV2 {
         val actions = JSONArray()
         for (item in order.items) {
             val exercises = exercisesFor(item)
+            // Each preview side uses one pair of result slots with the full per-side dose.
+            val bilateralGame = exercises.size == 2 && !BuiltInExercise.isPreview(item.action)
             fun add(exercise: BuiltInExercise, coach: Boolean, sets: Int, reps: Int) {
                 val mode = if (coach) "coach" else "game"
-                val name = if (exercises.size == 2) "侧桥" else exercise.names.first()
+                val name = if (bilateralGame) "侧桥" else exercise.names.first()
                 val suffix = when (item.movementVariant) {
                     "arms_only" -> " · 只动手"
                     "legs_only" -> " · 只动脚"
@@ -84,8 +86,8 @@ internal object UnifiedPrescriptionV2 {
                     .put("sceneName", if (coach) exercise.coach else exercise.game))
             }
             for (exercise in exercises) {
-                add(exercise, true, 1, if (exercises.size == 2) 2 else 4)
-                if (exercises.size == 2) repeat(item.sets) { add(exercise, false, 1, item.reps) }
+                add(exercise, true, 1, if (bilateralGame) 2 else 4)
+                if (bilateralGame) repeat(item.sets) { add(exercise, false, 1, item.reps) }
                 else add(exercise, false, item.sets, item.reps)
             }
         }
@@ -93,7 +95,11 @@ internal object UnifiedPrescriptionV2 {
     }
 
     internal fun exercisesFor(item: AdmissionPrescriptionItemV2): List<BuiltInExercise> {
-        if (item.action == "spine_relax") return listOf(BuiltInExercise.SPINE_RELAX)
+        if (item.action == "side_bridge_straight")
+            return listOf(BuiltInExercise.SIDE_BRIDGE_STRAIGHT_LEFT, BuiltInExercise.SIDE_BRIDGE_STRAIGHT_RIGHT)
+        if (item.action == "side_leg_lift")
+            return listOf(BuiltInExercise.SIDE_LEG_LIFT_LEFT, BuiltInExercise.SIDE_LEG_LIFT_RIGHT)
+        if (BuiltInExercise.isPreview(item.action)) return listOf(requireNotNull(BuiltInExercise.forKey(item.action)))
         if (item.action.endsWith("star_hold")) return listOf(requireNotNull(BuiltInExercise.forKey(item.action)))
         if (item.gameVariant == "star") return listOf(requireNotNull(BuiltInExercise.forKey("${item.action}_star_hold")))
         val holding = item.holdSeconds > 0 || item.action.endsWith("hold30")

@@ -139,6 +139,14 @@ namespace SpineRecovery.App
             return image;
         }
 
+        // Style existing graphics without replacing their events, anchors or raycast settings.
+        internal static void Round(Image image, float radius)
+        {
+            image.sprite = SolidSprite();
+            image.type = Image.Type.Sliced;
+            image.pixelsPerUnitMultiplier = RoundedTextureRadius / Mathf.Max(radius, .5f);
+        }
+
         public static Image Rounded(Transform parent, string name, Color color, float radius)
         {
             return NewImage(parent, name, SolidSprite(), color, RoundedTextureRadius / Mathf.Max(radius, 0.5f));

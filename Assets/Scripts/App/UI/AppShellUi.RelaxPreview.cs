@@ -17,8 +17,10 @@ namespace SpineRecovery.App
             var canvas = CreateCanvas(root);
             var content = canvas.transform;
             var title = CreateLabel(content, "放松脊柱", Vector2.zero, 36);
+            title.fontStyle = FontStyle.Bold;
             title.rectTransform.anchorMin = title.rectTransform.anchorMax = new Vector2(.5f, .9f);
             var caption = CreateLabel(content, "模型预览 · 不计次、不评分", Vector2.zero, 23);
+            caption.color = QuestionnaireUi.Muted;
             caption.rectTransform.anchorMin = caption.rectTransform.anchorMax = new Vector2(.5f, .84f);
             var next = CreateButton(content, training.HasNextPrescriptionItem ? "继续下一动作" : "结束预览",
                 Vector2.zero, training.ContinueRelaxPreview, 460, 100);
@@ -29,7 +31,7 @@ namespace SpineRecovery.App
             var camera = new GameObject("PreviewCamera").AddComponent<Camera>();
             camera.transform.SetParent(root, false);
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(.973f, .98f, 1f);
+            camera.backgroundColor = QuestionnaireUi.PageBackground;
             camera.orthographic = true;
             var prefab = Resources.Load<GameObject>(training.CurrentPlan.gender == "male"
                 ? "ReplayAvatars/male" : "ReplayAvatars/female");
@@ -74,11 +76,12 @@ namespace SpineRecovery.App
             var font = Resources.Load<TMPro.TMP_FontAsset>("CoachFlow/SourceHanSansSC-Heavy SDF");
             var phase = TutorialUI.Text(content, font, "", Vector2.zero, new Vector2(850, 56), 32);
             var hint = TutorialUI.Text(content, font, "", Vector2.zero, new Vector2(850, 90), 29);
-            phase.color = hint.color = title.color;
+            phase.color = QuestionnaireUi.Accent;
+            hint.color = title.color;
             phase.rectTransform.anchorMin = phase.rectTransform.anchorMax = new Vector2(.5f, .78f);
             hint.rectTransform.anchorMin = hint.rectTransform.anchorMax = new Vector2(.5f, .73f);
             var preview = input.AddComponent<RelaxPosePreview>();
-            var retry = CreateButton(content, "重新校准", Vector2.zero, preview.Prepare, 360, 84);
+            var retry = CreateButton(content, "重新校准", Vector2.zero, preview.Prepare, 360, 84, secondary: true);
             var rect = (RectTransform)retry.transform;
             rect.anchorMin = rect.anchorMax = new Vector2(.5f, .19f);
             retry.gameObject.SetActive(false);

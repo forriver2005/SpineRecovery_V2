@@ -1,4 +1,6 @@
 using TMPro;
+using MetaSpine.UI;
+using SpineRecovery.App;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -31,12 +33,13 @@ public static class TutorialUI
         return canvas;
     }
 
-    public static readonly Color Panel = new Color(.045f, .045f, .14f, .97f);
+    public static readonly Color Panel = Color.Lerp(MetaSpineTheme.RenderBackground, MetaSpineTheme.GlassStrong, .55f);
     public static RectTransform Box(Transform parent, string name, Vector2 position, Vector2 size, Color color)
     {
         var image = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
         image.transform.SetParent(parent, false);
         image.color = color;
+        if (color == Panel && size.x > 0 && size.y > 0) QuestionnaireUi.Round(image, 32f);
         var rect = image.rectTransform;
         rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * .5f;
         rect.anchoredPosition = position; rect.sizeDelta = size;
@@ -52,13 +55,15 @@ public static class TutorialUI
     }
     public static Button Button(Transform parent, TMP_FontAsset font, string title, Vector2 position, Vector2 size, UnityAction click, float fontSize = 27)
     {
-        var rect = Box(parent, title, position, size, new Color(.24f, .22f, .42f));
+        var rect = Box(parent, title, position, size, MetaSpineTheme.Primary);
+        QuestionnaireUi.Round(rect.GetComponent<Image>(), Mathf.Min(24f, size.y * .3f));
         var button = rect.gameObject.AddComponent<Button>(); button.targetGraphic = rect.GetComponent<Image>();
         button.onClick.AddListener(click); Text(rect, font, title, Vector2.zero, size - new Vector2(20, 8), fontSize);
         return button;
     }
     public static void ApplyTrainingButtonStyle(Image image)
     {
+        image.type = Image.Type.Simple;
         image.overrideSprite = Resources.Load<Sprite>("ActionLibrary/CoachToolbarButton");
         image.color = Color.white;
     }

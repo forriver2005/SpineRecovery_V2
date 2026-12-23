@@ -1,5 +1,7 @@
 using System.Collections;
 using TMPro;
+using MetaSpine.UI;
+using SpineRecovery.App;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -26,28 +28,37 @@ public sealed class SceneLoadingOverlay : MonoBehaviour
         Canvas canvas = gameObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 5000;
-        gameObject.AddComponent<CanvasScaler>();
+        var scaler = gameObject.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1080, 1080);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
         gameObject.AddComponent<GraphicRaycaster>();
 
         GameObject panel = new GameObject("Panel", typeof(RectTransform), typeof(Image));
         panel.transform.SetParent(transform, false);
         Image panelImage = panel.GetComponent<Image>();
-        panelImage.color = new Color(0.02f, 0.025f, 0.04f, 0.98f);
+        panelImage.color = MetaSpineTheme.RenderBackground;
         RectTransform panelRect = panel.GetComponent<RectTransform>();
         panelRect.anchorMin = Vector2.zero;
         panelRect.anchorMax = Vector2.one;
         panelRect.offsetMin = panelRect.offsetMax = Vector2.zero;
 
         TMP_FontAsset font = Resources.Load<TMP_FontAsset>("CoachFlow/SourceHanSansSC-Heavy SDF");
-        TMP_Text title = CreateText(panel.transform, font, "正在加载", 42, new Vector2(0, 70));
+        var card = QuestionnaireUi.Rounded(panel.transform, "LoadingCard", MetaSpineTheme.GlassStrong, 44);
+        card.rectTransform.sizeDelta = new Vector2(840, 374);
+        var outline = QuestionnaireUi.Ring(panel.transform, "Outline", MetaSpineTheme.Stroke, 44, 2);
+        outline.rectTransform.sizeDelta = card.rectTransform.sizeDelta;
+        TMP_Text title = CreateText(card.transform, font, "正在加载", 44, new Vector2(0, 89));
         title.alignment = TextAlignmentOptions.Center;
-        TMP_Text detail = CreateText(panel.transform, font, "正在准备训练场景", 24, new Vector2(0, 10));
+        TMP_Text detail = CreateText(card.transform, font, "正在准备训练场景", 27, new Vector2(0, 21));
+        detail.color = MetaSpineTheme.TextSoft;
         detail.alignment = TextAlignmentOptions.Center;
 
         GameObject bar = new GameObject("ProgressBar", typeof(RectTransform), typeof(Image));
-        bar.transform.SetParent(panel.transform, false);
+        bar.transform.SetParent(card.transform, false);
         Image background = bar.GetComponent<Image>();
-        background.color = new Color(1f, 1f, 1f, 0.16f);
+        background.color = MetaSpineTheme.Stroke;
+        QuestionnaireUi.Round(background, 9);
         RectTransform barRect = bar.GetComponent<RectTransform>();
         barRect.anchorMin = barRect.anchorMax = new Vector2(0.5f, 0.5f);
         barRect.sizeDelta = new Vector2(620, 18);
@@ -56,14 +67,16 @@ public sealed class SceneLoadingOverlay : MonoBehaviour
         GameObject fill = new GameObject("Fill", typeof(RectTransform), typeof(Image));
         fill.transform.SetParent(bar.transform, false);
         progressFill = fill.GetComponent<Image>();
-        progressFill.color = new Color(0.2f, 0.75f, 0.65f, 1f);
+        progressFill.color = MetaSpineTheme.Lavender;
+        QuestionnaireUi.Round(progressFill, 9);
         RectTransform fillRect = fill.GetComponent<RectTransform>();
         fillRect.anchorMin = new Vector2(0, 0);
         fillRect.anchorMax = new Vector2(0, 1);
         fillRect.pivot = new Vector2(0, 0.5f);
         fillRect.sizeDelta = new Vector2(0, 0);
 
-        progressLabel = CreateText(panel.transform, font, "0%", 22, new Vector2(0, -95));
+        progressLabel = CreateText(card.transform, font, "0%", 25, new Vector2(0, -112));
+        progressLabel.color = MetaSpineTheme.Lavender;
         progressLabel.alignment = TextAlignmentOptions.Center;
     }
 
@@ -79,7 +92,8 @@ public sealed class SceneLoadingOverlay : MonoBehaviour
         text.font = font;
         text.text = value;
         text.fontSize = size;
-        text.color = Color.white;
+        text.color = MetaSpineTheme.Text;
+        text.raycastTarget = false;
         return text;
     }
 

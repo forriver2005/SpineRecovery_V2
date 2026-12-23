@@ -11,11 +11,12 @@ namespace SpineRecovery.App
             if (string.IsNullOrEmpty(actionId)) return null;
             var key = actionId.EndsWith("_coach", StringComparison.Ordinal) ? actionId.Substring(0, actionId.Length - 6)
                 : actionId.EndsWith("_game", StringComparison.Ordinal) ? actionId.Substring(0, actionId.Length - 5) : null;
-            return key == "spine_relax" || PreviewHint(key) != null ? key : null;
+            return PreviewHint(key) != null ? key : null;
         }
 
         internal static string PreviewHint(string key) => key switch
         {
+"spine_relax" => "仰卧屈膝，双脚踩地，双臂平放体侧。完成后按下方按钮继续。",
             "curl_up_flat" => "双臂自然放在体侧，卷起上背，再缓慢躺回。",
             "dead_bug_legs_easy" => "双腿依次抬到桌面式，再依次放下，交替先抬腿。",
             "side_bridge_straight_left" => "左脚外侧撑地，抬髋至肩髋踝成线，再落髋。",
@@ -100,6 +101,8 @@ namespace SpineRecovery.App
                     if (entry == null || entry.Key != expectedKey || action.arTaskType != (coach ? "coach_training" : "game_training")) return false;
                     if (coach)
                     {
+                        var lesson = TrainingActionCatalog.LessonForScene(action.sceneName);
+                        if (lesson != null && lesson.Variant != movement) return false;
                         if (TrainingActionCatalog.ForCoach(action.sceneName) != TrainingActionCatalog.ForCoach(entry.Coach) ||
                             action.sets != 1 || action.reps != (bilateral ? 2 : 4) || action.holdSeconds != 0) return false;
                     }

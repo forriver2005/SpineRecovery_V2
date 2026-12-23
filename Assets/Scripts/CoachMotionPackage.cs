@@ -37,6 +37,7 @@ public class CoachMotionPackage
     // The library frames the full recording before practice trims or mirrors it.
     [NonSerialized] internal CoachMotionFrame libraryFirstFrame;
     [NonSerialized] internal CoachMotionFrame libraryPreparationFrame;
+    [NonSerialized] internal CoachLessonData lesson;
 
     public bool IsValid(out string error)
     {

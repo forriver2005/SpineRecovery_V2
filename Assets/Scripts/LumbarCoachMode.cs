@@ -154,6 +154,11 @@ public static class LumbarCoachMode
 
     internal static CoachMotionPackage LoadPracticePackage(LumbarCoachProfile profile)
     {
+        if (profile.actionId == "cat_camel")
+        {
+            var cycle = CoachLessonData.Load("P07");
+            if (cycle != null) return cycle;
+        }
         TextAsset source = Resources.Load<TextAsset>("ActionLibrary/Motions/clip_" + profile.clip);
         string json = source?.text;
         var recorded = string.IsNullOrEmpty(json) ? null : JsonUtility.FromJson<CoachMotionPackage>(json);
@@ -183,12 +188,14 @@ public static class LumbarCoachMode
             if (scorer != null)
             {
                 scorer.ConfigureLumbarTeaching(profile);
-                if (profile.actionId == "side_bridge" || profile.rightSupport)
+                if (package.lesson != null || profile.actionId == "side_bridge" || profile.rightSupport)
                 {
                     foreach (var coachRoot in scene.GetRootGameObjects())
                     {
                         var controller = coachRoot.GetComponentInChildren<SegmentedCoachController>(true);
-                        if (controller != null) scorer.ConfigureCoachTargetCriterion(controller.CoachAnimator, package);
+                        if (controller == null) continue;
+                        if (package.lesson != null) scorer.ConfigureLesson(controller.CoachAnimator, package);
+                        else scorer.ConfigureCoachTargetCriterion(controller.CoachAnimator, package);
                     }
                 }
             }

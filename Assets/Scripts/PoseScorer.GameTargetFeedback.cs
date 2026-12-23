@@ -5,6 +5,60 @@ using UnityEngine;
 // remain owned by PoseScorer and the coaching playback controllers.
 public partial class PoseScorer
 {
+    CoachLessonEvidence lessonEvidence;
+    internal int CompletedLessonCycles => lessonEvidence?.CompleteCycles ?? 0;
+
+    internal void ConfigureLesson(Animator coach, CoachMotionPackage package)
+    {
+        lessonEvidence = new CoachLessonEvidence(coach, userAnimator, package, preparationMinSupportDropTorsoRatio);
+        if (!package.lesson.IsCat)
+        {
+            var first = lessonEvidence.ScoringBones(1);
+            var second = lessonEvidence.ScoringBones(3);
+            scoringBones = new[] { first[0], first[1], second[0], second[1] };
+        }
+    }
+
+    // The same side-specific observation drives the correction, highlight and
+    // haptic routing. The legacy paired-limb and one-way cat rules stay separate.
+    void ObserveLesson()
+    {
+        guidancePartsToHighlight.Clear();
+        guidancePartColors.Clear();
+        var info = currentSegmentInfo;
+        var imu = FiveImuVmcSession.ForScene(gameObject.scene);
+        bool hit = false;
+        bool valid = guidanceInputIsFresh && !HasHardPoseConstraint() &&
+            lessonEvidence.Observe(userAnimator, info.segmentIndex, coachingDifficultyKeyOverride ?? "standard",
+                imu?.CalibrationGeneration ?? 0, out hit);
+        string correction = null;
+        if (valid && info.segmentKind == TrainingSegmentKind.CoreAction)
+        {
+            foreach (var part in AllGuidanceParts)
+            {
+                if (info.poseGuidanceRule.GetRole(part) != PoseGuidanceRegionRole.Active ||
+                    !HasPositiveTargetTracking(part)) continue;
+                if (!hit) correction = part.ToString();
+                if (part == BodyPart.Torso) hit = ConfirmLumbarPositiveTarget(hit, Time.deltaTime);
+                if (hit)
+                {
+                    lessonEvidence.ConfirmTarget(info.segmentIndex);
+                    guidancePartsToHighlight.Add(part);
+                    guidancePartColors[part] = GuidanceSuccessColor;
+                }
+            }
+        }
+        else ResetLumbarTargetFeedback(false);
+        voiceManager?.ObserveLessonCorrection(correction, correction != null);
+        bodyPartFeedback?.Hide();
+        if (modelBodyPartHighlighter == null) return;
+        if (modelBodyPartHighlighter.TargetAnimator != userAnimator)
+            modelBodyPartHighlighter.Configure(userAnimator, lumbarTeachingProfile?.torsoHighlightArea ?? TorsoHighlightArea.Full);
+        if (enableModelSurfaceHighlight && guidancePartColors.Count > 0)
+            modelBodyPartHighlighter.Show(guidancePartColors);
+        else modelBodyPartHighlighter.Hide();
+    }
+
     CoachTargetCriterion coachTargetCriterion;
     public BirdDogThresholds BirdDogTargets { get; private set; }
     RecordedThresholdPose coachDisplacement;
@@ -161,7 +215,7 @@ internal sealed class CoachTargetCriterion
             quality >= (leg ? GameDifficultyPolicy.LegHitThreshold(difficulty) : (difficulty == "simple" ? 35f : difficulty == "hard" ? 60f : 45f));
     }
 
-    static bool TabletopTrackerMatches(float[] trackers, BodyPart part)
+    internal static bool TabletopTrackerMatches(float[] trackers, BodyPart part)
     {
         if (trackers.Length != 20) return false;
         int i = part switch
@@ -197,7 +251,7 @@ internal sealed class CoachTargetCriterion
             progress >= ActionThresholds.Target;
     }
     static float DirectionQuality(Vector3 actual, Vector3 expected, bool leg) => 100f * (1f - Mathf.InverseLerp(leg ? GameDifficultyPolicy.LegPerfectAngle : 18f, leg ? GameDifficultyPolicy.LegZeroAngle : 70f, Vector3.Angle(actual, expected)));
-    static bool Floor(Animator avatar, out float front, out float tilt)
+    internal static bool Floor(Animator avatar, out float front, out float tilt)
     {
         front = tilt = 0f;
         if (avatar == null || !AnatomicalMotionScoringEngine.TryGetBodyFrame(avatar, out var frame)) return false;

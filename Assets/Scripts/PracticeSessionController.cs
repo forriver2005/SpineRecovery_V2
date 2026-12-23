@@ -291,6 +291,7 @@ public class PracticeSessionController : MonoBehaviour
 
     public static bool IsCurrentCoachScene(string scene)
     {
+        if (TrainingActionCatalog.LessonForScene(scene) != null) return true;
         if (scene.StartsWith("male", System.StringComparison.Ordinal)) scene = scene.Substring(4);
         return scene == "DeadBugPractice" || scene == "BirdDogPractice" ||
             scene == "HipThrustPractice" || scene == "SideBridgePractice" ||
@@ -709,6 +710,14 @@ public class PracticeSessionController : MonoBehaviour
         if (motionRecorder == null || coachActionController == null)
         {
             Debug.LogError("PracticeSessionController references are missing.");
+            return;
+        }
+
+        var lesson = TrainingActionCatalog.LessonForScene(gameObject.scene.name);
+        if (lesson != null && coachActionController.Lesson == null)
+        {
+            EnsureCoachFlowPresentation();
+            flowPresentation.ShowUnavailableLesson(lesson.Title);
             return;
         }
 

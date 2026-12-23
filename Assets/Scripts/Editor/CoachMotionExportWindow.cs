@@ -12,6 +12,8 @@ public class CoachMotionExportWindow : EditorWindow
 {
     private GameObject sourceFbx;
     private SegmentedCoachController segmentSource;
+    private bool wholeRecording;
+    private AnimationClip recording;
     private string actionId = "dead_bug";
     private string displayName = "死虫式";
     private float fps = 30f;
@@ -34,9 +36,16 @@ public class CoachMotionExportWindow : EditorWindow
             new GUIContent("FBX", "Assets/Movements/deadbug.fbx 这类模型资产"),
             sourceFbx, typeof(GameObject), false);
 
-        segmentSource = (SegmentedCoachController)EditorGUILayout.ObjectField(
-            new GUIContent("分段来源", "场景里已配置好 segments 的 SegmentedCoachController"),
-            segmentSource, typeof(SegmentedCoachController), true);
+        wholeRecording = EditorGUILayout.Toggle("导出整段教练录制", wholeRecording);
+        if (wholeRecording)
+        {
+            recording = (AnimationClip)EditorGUILayout.ObjectField("FBX 中的片段", recording, typeof(AnimationClip), false);
+            EditorGUILayout.HelpBox("将 actionId 填为协议编号（P03、P05、P06、P07 或 P16）。帧号与阈值由教学配置指定。", MessageType.Info);
+        }
+        else
+            segmentSource = (SegmentedCoachController)EditorGUILayout.ObjectField(
+                new GUIContent("分段来源", "场景里已配置好 segments 的 SegmentedCoachController"),
+                segmentSource, typeof(SegmentedCoachController), true);
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("输出参数", EditorStyles.boldLabel);
@@ -44,10 +53,10 @@ public class CoachMotionExportWindow : EditorWindow
             new GUIContent("actionId", "与手机端 payload 一致，如 dead_bug"), actionId);
         displayName = EditorGUILayout.TextField("显示名", displayName);
         fps = EditorGUILayout.Slider("采样帧率", fps, 15f, 60f);
-        setCount = EditorGUILayout.IntField("默认组数", setCount);
+        if (!wholeRecording) setCount = EditorGUILayout.IntField("默认组数", setCount);
 
         EditorGUILayout.Space();
-        using (new EditorGUI.DisabledScope(sourceFbx == null || segmentSource == null))
+        using (new EditorGUI.DisabledScope(sourceFbx == null || (wholeRecording ? recording == null : segmentSource == null)))
         {
             if (GUILayout.Button("导出 JSON", GUILayout.Height(30)))
             {
@@ -68,7 +77,15 @@ public class CoachMotionExportWindow : EditorWindow
     {
         lastResult = null;
 
-        List<ActionSegment> segments = ReadSegments(segmentSource);
+        if (wholeRecording && (AssetDatabase.GetAssetPath(recording) != AssetDatabase.GetAssetPath(sourceFbx) ||
+            !recording.humanMotion))
+        {
+            lastResult = "请选择该 FBX 中的 Humanoid 动画片段。";
+            return;
+        }
+        var segments = wholeRecording
+            ? new List<ActionSegment> { new ActionSegment { label = displayName, clipStateName = recording.name } }
+            : ReadSegments(segmentSource);
         if (segments == null || segments.Count == 0)
         {
             lastResult = "分段来源里没有 segments。";
@@ -83,7 +100,8 @@ public class CoachMotionExportWindow : EditorWindow
         }
 
         string savePath = EditorUtility.SaveFilePanel(
-            "导出教练动作包", Application.dataPath, $"{actionId}.motion", "json");
+            "导出教练动作包", wholeRecording ? Path.Combine(Application.dataPath, "Resources/CoachMotions") : Application.dataPath,
+            $"{actionId}.motion", "json");
         if (string.IsNullOrEmpty(savePath))
         {
             return;
@@ -108,7 +126,7 @@ public class CoachMotionExportWindow : EditorWindow
                 return;
             }
 
-            File.WriteAllText(savePath, JsonUtility.ToJson(package, true));
+            File.WriteAllText(savePath, JsonUtility.ToJson(package, !wholeRecording));
 
             long sizeKb = new FileInfo(savePath).Length / 1024;
             int frameTotal = 0;
@@ -119,6 +137,12 @@ public class CoachMotionExportWindow : EditorWindow
 
             lastResult =
                 $"已导出 {package.segments.Length} 段 / {frameTotal} 帧 / {sizeKb} KB\n{savePath}";
+            if (wholeRecording)
+            {
+                using var sha = System.Security.Cryptography.SHA256.Create();
+                using var file = File.OpenRead(savePath);
+                lastResult += "\nmotionSha256 = " + System.BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "");
+            }
             Debug.Log($"[CoachMotionExporter] {lastResult}");
         }
         finally
@@ -187,7 +211,7 @@ public class CoachMotionExportWindow : EditorWindow
             displayName = displayName,
             fps = fps,
             sourceClipName = sourceFbx.name,
-            setCount = Mathf.Max(1, setCount),
+            setCount = wholeRecording ? 1 : Mathf.Max(1, setCount),
             segments = exported.ToArray()
         };
     }

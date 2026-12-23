@@ -114,17 +114,18 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     internal static string ResolveAction(string scene, string variant)
     {
+        var lesson = TrainingActionCatalog.LessonForScene(scene);
+        if (lesson != null) return lesson.ModelAction;
         var entry = TrainingActionCatalog.ForGame(scene) ?? TrainingActionCatalog.ForCoach(scene);
         if (entry != null)
         {
             // Game variants share the model calibration of their recorded coach action.
             scene = entry.Coach;
+            var prescribed = TrainingActionCatalog.LessonForVariant(scene, variant);
+            if (prescribed != null) return prescribed.ModelAction;
         }
         return scene switch
         {
-            "DeadBugPractice" when variant == "legs_only" => "deadbug_legs_only",
-            "BirdDogPractice" when variant == "arms_only" => "birddog_arms_only",
-            "BirdDogPractice" when variant == "legs_only" => "birddog_legs_only",
             "DeadBugPractice" => "deadbug",
             "BirdDogPractice" => "birddog",
             "HipThrustPractice" => "hipthrust",

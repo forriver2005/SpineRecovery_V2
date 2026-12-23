@@ -814,6 +814,15 @@ public partial class PoseScorer : MonoBehaviour
 
     private void HandleSegmentStarted(CoachSegmentEvent segment)
     {
+        if (lessonEvidence != null)
+        {
+            lessonEvidence.BeginSegment(segment.segmentId);
+            if (segment.segmentKind == TrainingSegmentKind.CoreAction)
+            {
+                hapticRepeatIndex = -1;
+                voiceManager?.ClearLessonCorrection();
+            }
+        }
         currentSegmentInfo = new SegmentHoldInfo(
             segment.segmentId,
             segment.repetitionIndex,
@@ -856,6 +865,7 @@ public partial class PoseScorer : MonoBehaviour
             continuousFeedbackCooldown - Time.unscaledDeltaTime);
         if (!CanSampleCurrentPose())
         {
+            lessonEvidence?.DiscardPartialCycle();
             voiceManager?.ClearLessonCorrection();
             continuousUnavailableSamples++;
             return;
@@ -872,6 +882,11 @@ public partial class PoseScorer : MonoBehaviour
 
     private void UpdateContinuousObservation()
     {
+        if (lessonEvidence != null)
+        {
+            ObserveLesson();
+            return;
+        }
         UpdateStabilityGuidance();
         // Playback no longer waits for a scored checkpoint. Keep the preparation
         // reference as passive observation so lumbar progress can still be measured.
@@ -1276,7 +1291,7 @@ public partial class PoseScorer : MonoBehaviour
         lastFrameResult = scoringEngine.Evaluate(
             userAnimator,
             coachAnimator,
-            scoringBones,
+            lessonEvidence?.ScoringBones(currentSegmentInfo.segmentIndex) ?? scoringBones,
             effectivePerfectAngle,
             effectiveMaxAngle,
             leniency,
@@ -1361,6 +1376,7 @@ public partial class PoseScorer : MonoBehaviour
 
     public void BeginTrainingMeasurement()
     {
+        lessonEvidence?.Reset();
         BirdDogTargets?.Reset();
         coachDisplacement?.Reset();
         if (effectiveStabilityBones == null || effectiveStabilityBones.Length == 0)

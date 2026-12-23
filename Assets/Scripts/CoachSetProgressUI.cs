@@ -79,10 +79,16 @@ public class CoachSetProgressUI : MonoBehaviour
     }
 
     private string previousPhase;
+    private PoseScorer lessonScorer;
     private void Update()
     {
         if (coachController == null || !coachController.HasStarted || coachController.IsComplete) return;
         string phase = $"{coachController.CurrentRepeat}:{coachController.CompletedSets}:{coachController.CurrentSegmentKind}:{coachController.IsHoldingAtSegment}:{coachController.IsPreparingRepetition}";
+        if (coachController.Lesson != null)
+        {
+            if (lessonScorer == null) lessonScorer = FindObjectOfType<PoseScorer>(true);
+            phase += $":{coachController.CurrentSegmentIndex}:{lessonScorer?.CompletedLessonCycles}";
+        }
         if (phase == previousPhase) return;
         previousPhase = phase;
         ShowProgress(coachController.CompletedSets, coachController.TotalSets, coachController.CurrentRepetitionTarget);
@@ -95,9 +101,11 @@ public class CoachSetProgressUI : MonoBehaviour
         string name = action == "deadbug" ? "死虫" : action == "birddog" ? "鸟狗" :
             action == "hipthrust" ? "臀桥" : action == "catcamel" ? "卧位猫式" :
             action == "sidebridge" ? GetLessonActionTitle(action) : action == "curlup" ? "卷腹" : "动作课程";
+        var title = TrainingActionCatalog.LessonForScene(gameObject.scene.name)?.Title ??
+            (coachController?.Lesson?.IsCat == true ? "卧位猫式 · 下腰与弓腰" : null);
         progressText.text = stage == "动作讲解"
-            ? GetLessonActionTitle(action)
-            : $"{name} · {stage}";
+            ? title ?? GetLessonActionTitle(action)
+            : $"{title ?? name} · {stage}";
         progressRoot.gameObject.SetActive(true);
     }
 
@@ -146,6 +154,7 @@ public class CoachSetProgressUI : MonoBehaviour
             1,
             safeRepetitions);
         string phaseLabel = coachController.IsPreparingRepetition ? "准备" :
+            coachController.Lesson != null ? coachController.CurrentSegmentLabel :
             coachController.CurrentSegmentKind == TrainingSegmentKind.Finish ? "完成" :
             coachController.CurrentSegmentKind == TrainingSegmentKind.Preparation ? "准备" :
             coachController.CurrentSegmentKind == TrainingSegmentKind.ReturnTransition ? "回位" :
@@ -155,6 +164,13 @@ public class CoachSetProgressUI : MonoBehaviour
             VoicePromptManager.GetPracticeActionKey() == "birddog" ? "伸展" : "抬起";
         if (guidanceLimbs == CoachGuidanceLimb.None) guidanceLimbs = coachController.CurrentRepetitionTarget;
         string target = FormatTarget(guidanceLimbs);
+        if (coachController.Lesson != null)
+        {
+            if (coachController.IsHoldingAtSegment && coachController.CurrentSegmentKind == TrainingSegmentKind.CoreAction)
+                phaseLabel += "保持";
+            if (coachController.Lesson.IsCat) target = "";
+            if (lessonScorer != null) target += $" · 到位 {lessonScorer.CompletedLessonCycles} 次";
+        }
         progressText.text = safeTotal > 1
             ? $"第{currentSet}/{safeTotal}组 · 第{currentRepetition}/{safeRepetitions}次\n{phaseLabel}{target}"
             : $"第{currentRepetition}/{safeRepetitions}次\n{phaseLabel}{target}";

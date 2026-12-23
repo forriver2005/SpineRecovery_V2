@@ -558,7 +558,9 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
         }
         else if ((adjust & arms) != 0)
         {
-            string cue = action switch
+            string preparationAction = TrainingActionCatalog.LessonForScene(gameObject.scene.name) != null
+                ? FiveImuVmcSession.BaseAction(action) : action;
+            string cue = preparationAction switch
             {
                 "deadbug" => "feedback_tabletop_arms",
                 "birddog" or "lyingcat" => "feedback_quadruped_arms",

@@ -122,4 +122,22 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/DeadBug_RingC_ThreePhaseHold.unity
     guid: a69454873b0a4bc58c184b17aa5c1782
+  - enabled: 1
+    path: Assets/Scenes/BirdDogArmsOnlyPractice.unity
+    guid: 321004d45e1146cb9bccc17da32ed901
+  - enabled: 1
+    path: Assets/Scenes/maleBirdDogArmsOnlyPractice.unity
+    guid: 784e19acefcd4a7e98d2b174888db4de
+  - enabled: 1
+    path: Assets/Scenes/BirdDogLegsOnlyPractice.unity
+    guid: fd46a09b687048da89468faf6ecfcecc
+  - enabled: 1
+    path: Assets/Scenes/maleBirdDogLegsOnlyPractice.unity
+    guid: 11b923cf4b5749688ea62394d7ece5e2
+  - enabled: 1
+    path: Assets/Scenes/DeadBugLegsOnlyPractice.unity
+    guid: d521857fc9f640279e555e4316b1d3e7
+  - enabled: 1
+    path: Assets/Scenes/maleDeadBugLegsOnlyPractice.unity
+    guid: d57921ed8e22402dbaa384dd08564e95
   m_configObjects: {}

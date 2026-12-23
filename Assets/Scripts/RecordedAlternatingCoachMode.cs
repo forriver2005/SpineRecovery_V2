@@ -18,13 +18,17 @@ public static class RecordedAlternatingCoachMode
     }
 
     public static bool IsDeadBugScene(string name) =>
-        name == CoachModeNavigation.DeadBugCoachScene || name == CoachModeNavigation.MaleDeadBugCoachScene;
+        name == CoachModeNavigation.DeadBugCoachScene || name == CoachModeNavigation.MaleDeadBugCoachScene ||
+        TrainingActionCatalog.LessonForScene(name)?.BaseScene == CoachModeNavigation.DeadBugCoachScene;
 
     public static bool IsRecordedScene(string name) => IsDeadBugScene(name) ||
-        name == CoachModeNavigation.BirdDogCoachScene || name == CoachModeNavigation.MaleBirdDogCoachScene;
+        name == CoachModeNavigation.BirdDogCoachScene || name == CoachModeNavigation.MaleBirdDogCoachScene ||
+        TrainingActionCatalog.LessonForScene(name) != null;
 
     internal static CoachMotionPackage LoadPracticePackage(string scene)
     {
+        var lesson = TrainingActionCatalog.LessonForScene(scene);
+        if (lesson != null) return CoachLessonData.Load(lesson.Protocol);
         bool deadBug = IsDeadBugScene(scene);
         var source = Resources.Load<TextAsset>(deadBug ? "ActionLibrary/Motions/clip_29" : "CoachMotions/BirdDogRecordedSides");
         string json = source?.text;
@@ -65,6 +69,11 @@ public static class RecordedAlternatingCoachMode
                 var scorer = sceneRoot.GetComponentInChildren<PoseScorer>(true);
                 if (scorer != null)
                 {
+                    if (package.lesson != null)
+                    {
+                        scorer.ConfigureLesson(coach.CoachAnimator, package);
+                        continue;
+                    }
                     scorer.ConfigureCoachTargetCriterion(coach.CoachAnimator, package);
                     scorer.gameObject.AddComponent<RecordedPracticePoseGuidance>().Initialize(coach.CoachAnimator, package);
                 }

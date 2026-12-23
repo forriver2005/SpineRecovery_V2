@@ -134,10 +134,27 @@ public sealed class CoachFlowPresentation : MonoBehaviour
         if (lessonTitle != null) lessonTitle.text = "动作介绍";
         if (lessonText != null)
         {
-            lessonText.text = TechniqueCards.TryGetValue(action ?? string.Empty, out string tips)
+            var lesson = TrainingActionCatalog.LessonForScene(gameObject.scene.name);
+            lessonText.text = lesson != null ? lesson.Introduction :
+                coach?.Lesson?.IsCat == true ? "保持双手双膝支撑。跟随教练先下腰，经过中立位后向上弓腰，再回到中立位。这样为一次。" :
+                TechniqueCards.TryGetValue(action ?? string.Empty, out string tips)
                 ? tips
                 : "请按教练示范完成动作，保持呼吸自然并在舒适范围内控制幅度。";
         }
+    }
+
+    internal void ShowUnavailableLesson(string name)
+    {
+        ShowPreparationStage(out var title, out var message);
+        title.text = name;
+        message.text = "本动作的示范数据暂不可用，未开始训练。";
+        bool inPlan = SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null;
+        ShowPreparationRetry(() =>
+        {
+            if (inPlan) FindObjectOfType<MobileCoachControls>(true)?.SetPaused(true);
+            else SceneLoadingOverlay.Load("ActionLibrary");
+        });
+        lessonButtonLabel.text = inPlan ? "训练选项" : "返回动作库";
     }
 
     internal void ShowPreparationStage(out TMP_Text title, out TMP_Text message)

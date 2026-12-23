@@ -91,6 +91,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         public int sets;
         public int reps;
         public string motionPackageUri;
+        public string movementVariant;
         public int holdSeconds = -1;
         public long prescriptionItemId;
         public int prescriptionPosition;
@@ -466,7 +467,11 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         }
 
         var entry = TrainingActionCatalog.Find(action.actionId);
-        if (entry != null) return ResolveSceneForGender(entry.Coach, IsMaleMobileSession);
+        if (entry != null)
+        {
+            var lesson = TrainingActionCatalog.LessonForVariant(entry.Coach, action.movementVariant);
+            return ResolveSceneForGender(lesson?.PrescriptionScene ?? entry.Coach, IsMaleMobileSession);
+        }
         LumbarCoachProfile lumbar = LumbarCoachMode.ForAction(action.actionId);
         if (lumbar != null)
             return ResolveSceneForGender(lumbar.sceneName, IsMaleMobileSession);
@@ -499,6 +504,8 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
 
     public static string ResolveSceneForGender(string sceneName, bool isMale)
     {
+        var lesson = TrainingActionCatalog.LessonForScene(sceneName);
+        if (lesson != null) return isMale ? lesson.MaleScene : lesson.Scene;
         switch (sceneName)
         {
             case "DeadBugPracticeOld":
@@ -627,6 +634,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
                 actionId = action.actionId, actionName = action.actionName,
                 arTaskType = action.arTaskType, level = action.level,
                 sets = action.sets, reps = action.reps, motionPackageUri = action.motionPackageUri,
+                movementVariant = action.movementVariant,
                 holdSeconds = action.holdSeconds,
                 prescriptionItemId = action.prescriptionItemId,
                 prescriptionPosition = action.prescriptionPosition

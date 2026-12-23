@@ -49,6 +49,7 @@ public static class CoachModeNavigation
     public static IEnumerable<(string Scene, string Title)> GetGameVersionsForCoach(string coachScene)
     {
         coachScene = NormalizeSceneName(coachScene);
+        coachScene = TrainingActionCatalog.LessonForScene(coachScene)?.BaseScene ?? coachScene;
         for (int i = 0; i < GameTestMenu.Scenes.Length; i++)
         {
             string gameScene = GameTestMenu.Scenes[i];
@@ -165,6 +166,8 @@ public static class CoachModeNavigation
             return;
         }
 
+        var variant = SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentMovementVariant;
+        coachScene = TrainingActionCatalog.LessonForVariant(coachScene, variant)?.PrescriptionScene ?? coachScene;
         tutorialDifficulty = difficulty ??
             UnityEngine.Object.FindObjectOfType<DeadBugStartMenuController>(true)?.SelectedDifficultyKey ?? "standard";
         tutorialScene = SpineFlowTrainingSession.ResolveSceneForMobileSession(coachScene);

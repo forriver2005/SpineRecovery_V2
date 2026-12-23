@@ -16,6 +16,12 @@ namespace SpineRecovery.App
         private Action retry;
         private bool live;
         private FiveImuVmcSession source;
+        private KeyframeCoachMotionBackend demonstration;
+        private GameObject coach;
+        private Material[] coachMaterials;
+        private Pose patientCamera;
+        private float patientSize;
+        private Quaternion patientLight;
 
         internal void Configure(Animator target, Camera camera, Light light, TMP_Text status, TMP_Text detail, Button retryControl)
         {
@@ -28,10 +34,67 @@ namespace SpineRecovery.App
         }
 
         // Start runs after the scene-loaded handlers have registered the new pose target.
-        private void Start() => Prepare();
+        private void Start()
+        {
+            if (FiveImuVmcSession.ActionForScene(gameObject.scene.name) == "spine_relax" && ShowDemonstration()) return;
+            Prepare();
+        }
+
+        private bool ShowDemonstration()
+        {
+            var motion = Resources.Load<TextAsset>("CoachMotions/P16.motion");
+            if (motion == null) return false;
+            CoachMotionPackage package;
+            try { package = CoachLessonData.ReadRecording(motion); }
+            catch (Exception e) when (e is ArgumentException || e is System.IO.InvalidDataException)
+            {
+                Debug.LogError($"[CoachLesson] P16: {e.Message}");
+                return false;
+            }
+            // Keep model input bound to the patient throughout the coach-only preview.
+            var prefab = Resources.Load<GameObject>(CoachAvatarPicker.ModelPaths[CoachAvatarPicker.Selection]);
+            if (prefab == null) return false;
+            coach = Instantiate(prefab, transform.parent, false);
+            var target = coach.GetComponent<Animator>();
+            demonstration = new KeyframeCoachMotionBackend(target, package);
+            if (!demonstration.IsReady) { ReleaseDemonstration(); return false; }
+            coachMaterials = CoachAvatarVisual.ApplyStudioMaterials(coach);
+            avatar.gameObject.SetActive(false);
+            demonstration.PlaySegment(0);
+            patientCamera = new Pose(view.transform.position, view.transform.rotation);
+            patientSize = view.orthographicSize;
+            patientLight = keyLight.transform.rotation;
+            FramePose(target);
+            phase.text = "教练示范";
+            hint.text = "先看一遍示范，随后进入校准和实时跟练。";
+            retryButton.GetComponentInChildren<Text>(true).text = "跳过示范";
+            retryButton.gameObject.SetActive(true);
+            return true;
+        }
+
+        private void ReleaseDemonstration()
+        {
+            demonstration?.Dispose();
+            demonstration = null;
+            if (coach != null) Destroy(coach);
+            if (coachMaterials != null) foreach (var material in coachMaterials) Destroy(material);
+            coachMaterials = null;
+        }
+
+        private void OnDestroy() => ReleaseDemonstration();
 
         internal void Prepare()
         {
+            if (demonstration != null)
+            {
+                ReleaseDemonstration();
+                avatar.gameObject.SetActive(true);
+                view.transform.SetPositionAndRotation(patientCamera.position, patientCamera.rotation);
+                view.orthographicSize = patientSize;
+                keyLight.transform.rotation = patientLight;
+                retryButton.GetComponentInChildren<Text>(true).text = "重新校准";
+                retryButton.gameObject.SetActive(false);
+            }
             if (retry != null) { retry(); return; }
             live = false;
             source = FiveImuVmcSession.ForScene(gameObject.scene);
@@ -58,13 +121,21 @@ namespace SpineRecovery.App
 
         private void Update()
         {
+            if (demonstration != null)
+            {
+                demonstration.Tick(Time.deltaTime);
+                if (demonstration.HasReachedSegmentEnd()) Prepare();
+                return;
+            }
             if (live) phase.text = source.HasAppliedPose ? "实时跟随中" : "等待传感器数据";
         }
 
         // Frame the calibrated body once, so the camera stays still during the curl.
-        private void FrameSupinePose()
+        private void FrameSupinePose() => FramePose(avatar);
+
+        private void FramePose(Animator subject)
         {
-            Vector3 Bone(HumanBodyBones bone) => avatar.GetBoneTransform(bone).position;
+            Vector3 Bone(HumanBodyBones bone) => subject.GetBoneTransform(bone).position;
             Vector3 hips = Bone(HumanBodyBones.Hips);
             Vector3 head = Bone(HumanBodyBones.Head);
             Vector3 across = Bone(HumanBodyBones.LeftUpperArm) - Bone(HumanBodyBones.RightUpperArm);

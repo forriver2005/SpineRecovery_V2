@@ -271,6 +271,7 @@ public class SegmentedCoachController : MonoBehaviour
     private bool isComplete;        // whole action (all sets) done
     private float holdRemaining;
     private int prescribedHoldSeconds = -1;
+    internal CoachLessonData Lesson { get; private set; }
     private bool skipRequested;
     private int currentSetIndex;
     private int currentSegmentIndex;
@@ -442,7 +443,7 @@ public class SegmentedCoachController : MonoBehaviour
         isHolding = true;
 
         string label = GetSegmentLabel(currentSegmentIndex);
-        if (!HasHoldPhase(CurrentSegmentKind))
+        if (!HasHoldPhase(CurrentSegmentKind) || (Lesson?.IsCat == true && currentSegmentIndex == 2))
         {
             Debug.Log(
                 $"SegmentedCoachController: Finished guidance-only segment " +
@@ -638,6 +639,21 @@ public class SegmentedCoachController : MonoBehaviour
         }
 
         string action = VoicePromptManager.GetPracticeActionKey();
+        if (Lesson != null)
+        {
+            if (CurrentSegmentKind == TrainingSegmentKind.Preparation || CurrentSegmentKind == TrainingSegmentKind.Finish) return;
+            if (Lesson.IsCat && index == 2 && FindObjectOfType<VoicePromptManager>()?.LessonRestDuration > 0f)
+            {
+                // The intermediate return has no rest window of its own.
+                RequestVoicePhase(segmentEvent, CoachVoicePhase.RestGuidance);
+                return;
+            }
+            string cue = CurrentSegmentKind == TrainingSegmentKind.CoreAction ? "move_" + Lesson.TargetAt(index) :
+                Lesson.IsCat && index == 2 ? "neutral" : "return";
+            var lessonClip = VoicePromptManager.LoadCoachClip($"Coach_{action}_{cue}");
+            if (lessonClip != null) RequestVoicePhase(segmentEvent, CoachVoicePhase.SegmentCue, lessonClip);
+            return;
+        }
         bool alternating = action == "deadbug" || action == "birddog";
         AudioClip clip = alternating && CurrentSegmentKind == TrainingSegmentKind.CoreAction
             ? VoicePromptManager.LoadCoachClip($"Coach_{action}_side{(index / 2) % 2 + 1}")
@@ -835,7 +851,7 @@ public class SegmentedCoachController : MonoBehaviour
             segments.Count,
             TotalSets,
             RepetitionsPerSet,
-            repeatBoundarySegmentsPerSet);
+            repeatBoundarySegmentsPerSet, Lesson?.IsCat == true);
         if (configuredPlan.Count == 0)
         {
             error =
@@ -941,7 +957,8 @@ public class SegmentedCoachController : MonoBehaviour
         {
             if (repetition == 1) secondRepetition?.Invoke();
             int firstSegment = alternating && segmentCount >= 6 ? 1 + repetition * 2 : 1;
-            for (int i = firstSegment; i <= firstSegment + 1 && i < segmentCount - 1; i++)
+            int lastSegment = Lesson?.IsCat == true ? 4 : firstSegment + 1;
+            for (int i = firstSegment; i <= lastSegment && i < segmentCount - 1; i++)
             {
                 if (generation != lessonGeneration) yield break;
                 motionBackend.PlaySegment(i);
@@ -973,7 +990,7 @@ public class SegmentedCoachController : MonoBehaviour
         // Public entry points can be invoked before Start (for example by a
         // scene bootstrapper or EditMode validation). Build the serialized
         // Animator backend lazily so the result never depends on call order.
-        if (motionBackend == null &&
+        if (motionBackend == null && TrainingActionCatalog.LessonForScene(gameObject.scene.name) == null &&
             coachAnimator != null &&
             segments != null &&
             segments.Count > 0)
@@ -998,9 +1015,11 @@ public class SegmentedCoachController : MonoBehaviour
         int totalSegmentCount,
         int sets,
         int repetitionsPerSet,
-        bool repeatBoundariesPerSet)
+        bool repeatBoundariesPerSet,
+        bool bidirectionalCat = false)
     {
         var plan = new List<TrainingSegmentPlanEntry>();
+        if (bidirectionalCat && totalSegmentCount != 6) return plan;
         int safeSets = Mathf.Max(1, sets);
         int safeRepetitions = Mathf.Max(1, repetitionsPerSet);
         // A complete recorded lesson is a single authored segment. Repeat the
@@ -1063,7 +1082,13 @@ public class SegmentedCoachController : MonoBehaviour
                  repetitionIndex < safeRepetitions;
                  repetitionIndex++)
             {
-                int variantIndex = globalRepetition % variantCount;
+                // The neutral crossing separates two targets of the same repetition.
+                if (bidirectionalCat)
+                {
+                    plan.Add(new TrainingSegmentPlanEntry(1, setIndex, repetitionIndex, TrainingSegmentKind.CoreAction, false, false));
+                    plan.Add(new TrainingSegmentPlanEntry(2, setIndex, repetitionIndex, TrainingSegmentKind.ReturnTransition, false, false));
+                }
+                int variantIndex = bidirectionalCat ? 1 : globalRepetition % variantCount;
                 int actionSegmentIndex = 1 + variantIndex * 2;
                 bool completesSet =
                     !repeatBoundariesPerSet &&
@@ -1363,6 +1388,7 @@ public class SegmentedCoachController : MonoBehaviour
             coachAnimator, package, lockRootPosition, transitionBlendSeconds);
         motionBackend = keyframeBackend;
         backendType = CoachMotionBackendType.Keyframe;
+        Lesson = package.lesson;
 
         // 从 package 拉取 segments 参数（复制到 ActionSegment，PoseScorer 等会读）
         segments.Clear();

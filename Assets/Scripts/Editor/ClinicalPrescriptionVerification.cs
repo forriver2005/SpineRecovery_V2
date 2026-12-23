@@ -34,6 +34,10 @@ public static class ClinicalPrescriptionVerification
             var live = host.AddComponent<SpineFlowTrainingSession>();
             typeof(SpineFlowTrainingSession).GetField("instance", Private).SetValue(null, live);
             VerifyVariantsAndPreview(service);
+            var cycle = SegmentedCoachController.BuildTrainingPlan(6, 1, 4, false, true);
+            Check(cycle.Count == 18 && cycle.Skip(1).Take(4).Select(s => s.segmentIndex).SequenceEqual(new[] { 1, 2, 3, 4 })
+                && cycle.Count(s => s.completesRepetition) == 4 && cycle.Where(s => s.completesRepetition).All(s => s.segmentIndex == 4),
+                "Lower and arch share one repetition, completed only at the final return");
             foreach (bool hold in new[] { false, true })
             foreach (int sets in new[] { 1, 2, 20 })
             {
@@ -113,6 +117,13 @@ public static class ClinicalPrescriptionVerification
         string[] expected = { "P16", "P16", "P05", "P05", "P06", "P06", "P03", "P03" };
         string Code(string action) => (string)protocol.Invoke(null, new object[] { action });
         Check((string)sceneAction.Invoke(null, new object[] { "AppShell" }) == "spine_relax", "Preview selects P16");
+        foreach (var (scene, code) in new[] { ("DeadBugLegsOnlyPractice", "P03"),
+            ("BirdDogArmsOnlyPractice", "P05"), ("BirdDogLegsOnlyPractice", "P06") })
+        {
+            string name = SpineFlowTrainingSession.ResolveSceneForGender(scene, service.CurrentPlan.gender == "male");
+            Check(PracticeSessionController.IsCurrentCoachScene(name) && CoachModeNavigation.IsSupportedCoachScene(name) &&
+                Code((string)resolve.Invoke(null, new object[] { name, null })) == code, name + " direct coach");
+        }
         var previewStep = service.CurrentPlan.actions[0];
         var paired = service.CurrentPlan.actions[1];
         try
@@ -261,8 +272,16 @@ public static class ClinicalPrescriptionVerification
             }
             finally { UnityEngine.Object.DestroyImmediate(view); }
             Call(service, "SkipRemainingModes");
-            Check((string)Call(service, "AdvanceStep") == (gender == "male" ? "maleBirdDogPractice" : "BirdDogPractice"),
-                "Preview advances directly to the base bird dog coach");
+            string prefix = gender == "male" ? "male" : "";
+            string Expected(string code, string scene, string fallback) =>
+                prefix + (Resources.Load<TextAsset>("CoachMotions/" + code + ".lesson") != null &&
+                    Resources.Load<TextAsset>("CoachMotions/" + code + ".motion") != null ? scene : fallback);
+            Check((string)Call(service, "AdvanceStep") == Expected("P05", "BirdDogArmsOnlyPractice", "BirdDogPractice") &&
+                steps[4].sceneName == Expected("P06", "BirdDogLegsOnlyPractice", "BirdDogPractice") &&
+                steps[6].sceneName == Expected("P03", "DeadBugLegsOnlyPractice", "DeadBugPractice"),
+                "Resolve bundled single-limb courses independently");
+            Check(service.AllowsPrescriptionCoach(steps[2].sceneName) &&
+                !service.AllowsPrescriptionCoach(prefix + "BirdDogLegsOnlyPractice"), "A different limb cannot run this step");
             var result = JsonUtility.FromJson<ScoreExport>(SpineFlowTrainingSession.CaptureUnifiedResult());
             Check(result.actionResults.Length == 2 && result.actionResults.All(row =>
                 row.prescriptionModeSkipped && row.completedRepetitions == 0 && !row.scoreAvailable),
@@ -290,7 +309,7 @@ public static class ClinicalPrescriptionVerification
                 Check((bool)nextSide.GetValue(service) && service.CurrentPrescriptionItemNumber == 1, "Starts on left");
                 Check((string)Call(service, "AdvancePreview") == "AppShell" && !(bool)nextSide.GetValue(service) &&
                     service.CurrentPrescriptionItemNumber == 1, "Continue to right within one item");
-                Check((string)Call(service, "AdvancePreview") == (gender == "male" ? "maleBirdDogPractice" : null),
+                Check((string)Call(service, "AdvancePreview") == (gender == "male" ? steps[2].sceneName : null),
                     "Right side leads to next action or end");
                 var rows = JsonUtility.FromJson<ScoreExport>(SpineFlowTrainingSession.CaptureUnifiedResult()).actionResults;
                 Check(rows.Length == 4 && rows.All(row => row.prescriptionModeSkipped &&

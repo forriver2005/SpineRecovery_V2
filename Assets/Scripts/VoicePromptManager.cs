@@ -369,7 +369,8 @@ public class VoicePromptManager : MonoBehaviour
         if (correctionStableSeconds >= 1f)
         {
             string action = GetPracticeActionKey();
-            string suffix = action == "deadbug" || action == "birddog" ? "adjust_" + part : "adjust";
+            string suffix = coach.Lesson != null ? "adjust_" + coach.Lesson.TargetAt(coach.CurrentSegmentIndex) :
+                action == "deadbug" || action == "birddog" ? "adjust_" + part : "adjust";
             pendingCorrection = LoadPracticeLessonClip(suffix);
         }
     }
@@ -798,6 +799,17 @@ public class VoicePromptManager : MonoBehaviour
     public static AudioClip LoadCoachClip(string clipName)
     {
         string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+        var course = TrainingActionCatalog.LessonForScene(scene);
+        string key = course?.ModelAction;
+        if (key == null && GetPracticeActionKey() == "catcamel" &&
+            SpineFlowTrainingSession.CachedMotionPackage?.lesson?.IsCat == true)
+            key = SpineFlowTrainingSession.CachedMotionPackage.lesson.VoiceKey;
+        if (key != null)
+        {
+            string prefix = $"Coach_{GetPracticeActionKey()}_";
+            if (clipName.StartsWith(prefix, StringComparison.Ordinal))
+                return Resources.Load<AudioClip>($"CoachLessons/Coach_{key}_{clipName.Substring(prefix.Length)}");
+        }
         if (RecordedAlternatingCoachMode.IsRecordedScene(scene))
         {
             string variant = clipName.Replace("Coach_deadbug_", "Coach_deadbug_recorded_")

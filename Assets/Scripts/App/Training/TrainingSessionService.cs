@@ -95,7 +95,8 @@ namespace SpineRecovery.App
             CurrentStep.arTaskType == "coach_training" && SameCoachScene(CurrentStep.sceneName, scene);
 
         private static bool SameCoachScene(string planned, string actual) => planned == actual ||
-            (TrainingActionCatalog.ForCoach(planned) != null &&
+            (TrainingActionCatalog.LessonForScene(planned) == TrainingActionCatalog.LessonForScene(actual) &&
+             TrainingActionCatalog.ForCoach(planned) != null &&
              TrainingActionCatalog.ForCoach(planned) == TrainingActionCatalog.ForCoach(actual));
 
         public bool AllowsPrescriptionGame(string scene) => !IsV2Prescription ||
@@ -260,7 +261,11 @@ namespace SpineRecovery.App
             plan.feedbackGroupedByPrescriptionItem = true;
             foreach (var action in plan.actions)
                 if (action.arTaskType == "coach_training")
-                    action.sceneName = SpineFlowTrainingSession.ResolveSceneForGender(action.sceneName, plan.gender == "male");
+                {
+                    string baseScene = TrainingActionCatalog.ForCoach(action.sceneName)?.Coach ?? action.sceneName;
+                    var lesson = TrainingActionCatalog.LessonForVariant(baseScene, action.movementVariant);
+                    action.sceneName = SpineFlowTrainingSession.ResolveSceneForGender(lesson?.PrescriptionScene ?? action.sceneName, plan.gender == "male");
+                }
             return true;
         }
 

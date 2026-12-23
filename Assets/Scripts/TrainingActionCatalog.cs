@@ -39,8 +39,56 @@ public static class TrainingActionCatalog
     }
 
     public static Entry ForGame(string scene) => Array.Find(Entries, entry => entry.Game == scene);
+
+    // A movement variant changes the lesson, never the prescribed game or its dose.
+    internal sealed class LimbLesson
+    {
+        internal readonly string Scene, MaleScene, BaseScene, Variant, ModelAction, Title, Introduction;
+        internal string Protocol => FiveImuVmcSession.ProtocolFor(ModelAction);
+
+        // Keep the shipped prescription path until this particular course is bundled.
+        // The model and game already accept the variant independently of the demo.
+        internal string PrescriptionScene => CoachLessonData.IsBundled(Protocol) ? Scene : BaseScene;
+        internal LimbLesson(string scene, string baseScene, string variant, string modelAction,
+            string title, string introduction)
+        {
+            Scene = scene;
+            MaleScene = "male" + scene;
+            BaseScene = baseScene;
+            Variant = variant;
+            ModelAction = modelAction;
+            Title = title;
+            Introduction = introduction;
+        }
+    }
+
+    private static readonly LimbLesson[] LimbLessons =
+    {
+        new LimbLesson("BirdDogArmsOnlyPractice", "BirdDogPractice", "arms_only", "birddog_arms_only",
+            "鸟狗式 · 只动手", "双手双膝撑地。跟随教练交替向前伸出一只手，再收回。双膝保持支撑。"),
+        new LimbLesson("BirdDogLegsOnlyPractice", "BirdDogPractice", "legs_only", "birddog_legs_only",
+            "鸟狗式 · 只动腿", "双手双膝撑地。跟随教练交替向后伸出一条腿，再收回。双手保持支撑。"),
+        new LimbLesson("DeadBugLegsOnlyPractice", "DeadBugPractice", "legs_only", "deadbug_legs_only",
+            "死虫式 · 只动腿", "仰卧，双臂朝上，大腿竖直，小腿放平。跟随教练交替放下一条腿，再收回。双臂保持原位。")
+    };
+
+    internal static LimbLesson LessonForScene(string scene)
+    {
+        foreach (var lesson in LimbLessons)
+            if (scene == lesson.Scene || scene == lesson.MaleScene) return lesson;
+        return null;
+    }
+
+    internal static LimbLesson LessonForVariant(string baseScene, string variant)
+    {
+        foreach (var lesson in LimbLessons)
+            if (baseScene == lesson.BaseScene && variant == lesson.Variant) return lesson;
+        return null;
+    }
+
     public static Entry ForCoach(string scene)
     {
+        scene = LessonForScene(scene)?.BaseScene ?? scene;
         scene = SpineFlowTrainingSession.ResolveSceneForGender(scene, false);
         if (scene != null && scene.StartsWith("male", StringComparison.Ordinal)) scene = scene.Substring(4);
         return Array.Find(Entries, entry => entry.Coach == scene);

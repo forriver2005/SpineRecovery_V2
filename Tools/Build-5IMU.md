@@ -17,9 +17,9 @@ try {
 }
 ```
 
-用 Python 3.11 或更高版本运行打包脚本。只需检出移动端仓库并拉取 Git LFS 资源，无需 `MetaSpineModel`、训练数据或桌面 PyTorch 环境。移动端只使用 36 组 1M 专家模型，后处理由 Unity 执行。
+用 Python 3.11 或更高版本运行打包脚本。只需检出移动端仓库并拉取 Git LFS 资源，无需 `MetaSpineModel`、训练数据或桌面 PyTorch 环境。移动端只使用 统一的 v2 专家模型，后处理由 Unity 执行。
 
-- 36 组模型的输入频率为 32 Hz，推理权重为 `Models/expert36_1m/checkpoint.pt`，推理代码为 `python/production/expert36.py`。
+- v2 模型的输入频率为 32 Hz，推理权重为 `Models/expert_1m/checkpoint.pt`，推理代码为 `python/production/expert.py`。
 - python/production/imudino_backbone.py 和 torch_blocks.py 提供编码器。python 目录内含所需的 SMPL 数据及 SolarXR 协议。
 - 脚本把实时模块、单一权重和 Tools/MobileInference/fiveimu-runtime-base.tgz 中的 ARM64 依赖组装为 Assets/StreamingAssets/fiveimu-runtime.tgz。详见 [运行资源验证](FiveImu/README.md)。
 

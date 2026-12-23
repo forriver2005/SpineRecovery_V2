@@ -4,13 +4,7 @@ import math
 
 import torch
 import torch.nn as nn
-try:
-    from timm.layers.mlp import Mlp
-    from timm.layers.norm import LayerNorm
-    from timm.models.vision_transformer import Block
-except ModuleNotFoundError:
-    # Deployment-only evaluation operators for the existing PyTorch 2.1 runtime.
-    from .torch_blocks import Mlp, LayerNorm, Block
+from .torch_blocks import Mlp, LayerNorm, Block
 
 
 def make_patch_mask(mask: torch.Tensor, patch_size: int) -> torch.Tensor:

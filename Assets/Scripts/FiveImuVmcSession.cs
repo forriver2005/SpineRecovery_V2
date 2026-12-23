@@ -15,7 +15,7 @@ using uOSC;
 internal sealed class FiveImuVmcSession : MonoBehaviour
 {
     internal const int Port = 39541;
-    internal const string ExpertModel = "expert36_1m";
+    internal const string ExpertModel = "expert_1m";
     private const float FreshSeconds = 0.5f;
     private const int JointCount = 24;
     private static FiveImuVmcSession instance;
@@ -141,6 +141,13 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         "birddog" => "P04", "birddog_arms_only" => "P05", "birddog_legs_only" => "P06",
         "lyingcat" => "P07", "sidebridge_left" => "P08", "sidebridge_right" => "P09",
         "crunch" => "P10", "hipthrust" => "P11", "spine_relax" => "P16",
+        "curl_up_flat" => "P12",
+        "dead_bug_legs_easy" => "P17",
+        "side_bridge_straight_left" => "P18",
+        "side_bridge_straight_right" => "P19",
+        "side_leg_lift_left" => "P20",
+        "side_leg_lift_right" => "P21",
+        "curl_up_overhead" => "P22",
         _ => null
     };
 

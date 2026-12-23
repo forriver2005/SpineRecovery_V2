@@ -9,7 +9,9 @@ from production.start_pose_fit import EXPERT_START_BASE, reset_calibrator, TEMPL
 
 LABELS = ["lw", "rw", "ls", "rs", "waist"]
 ACTIONS = ("birddog", "lyingcat", "deadbug", "hipthrust", "crunch",
-           "sidebridge_left", "sidebridge_right")
+           "sidebridge_left", "sidebridge_right", "side_bridge_straight_left",
+           "side_bridge_straight_right", "side_leg_lift_left", "side_leg_lift_right",
+           "curl_up_overhead")
 
 
 class ActionTransitionTests(unittest.TestCase):
@@ -19,6 +21,8 @@ class ActionTransitionTests(unittest.TestCase):
             "birddog_arms_only": "birddog",
             "birddog_legs_only": "birddog",
             "spine_relax": "hipthrust",
+            "curl_up_flat": "hipthrust",
+            "dead_bug_legs_easy": "hipthrust",
         })
         calibration_actions = ACTIONS + tuple(EXPERT_START_BASE)
         self.assertEqual(set(calibration_actions), set(EXERCISES))

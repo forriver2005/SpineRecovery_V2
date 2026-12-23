@@ -1,4 +1,4 @@
-"""Start the embedded Expert36 pose WebSocket."""
+"""Start the embedded Expert pose WebSocket."""
 import argparse
 import os
 from pathlib import Path
@@ -7,7 +7,7 @@ import sys
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--handoff", type=Path, default=Path(__file__).resolve().parent / "expert36")
+    parser.add_argument("--handoff", type=Path, default=Path(__file__).resolve().parent / "expert")
     parser.add_argument("--control-port", default="21200")
     parser.add_argument("--torch-threads", default="4")
     parser.add_argument("--record-inputs", action="store_true", help="Opt in to phone JSONL recordings; disabled by default")

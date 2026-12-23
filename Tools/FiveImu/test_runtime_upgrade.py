@@ -28,13 +28,13 @@ class RuntimeUpgradeTest(unittest.TestCase):
                 spec.loader.exec_module(module)
                 return module.MODEL
 
-            old = unpack(root, "previous_1m")
-            self.assertEqual(read_model(), "previous_1m")
-            new = unpack(root, "expert36_1m")
+            old = unpack(root, "legacy_1m")
+            self.assertEqual(read_model(), "legacy_1m")
+            new = unpack(root, "expert_1m")
             self.assertNotEqual(new, 0)
             self.assertNotEqual(new, old)
-            self.assertEqual(read_model(), "expert36_1m")
-            self.assertEqual(unpack(root, "expert36_1m"), new)
+            self.assertEqual(read_model(), "expert_1m")
+            self.assertEqual(unpack(root, "expert_1m"), new)
 
 
 if __name__ == "__main__":

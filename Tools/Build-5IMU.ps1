@@ -25,7 +25,7 @@ $asset = Join-Path $project 'Assets/StreamingAssets/fiveimu-runtime.tgz'
 $base = Join-Path $PSScriptRoot 'MobileInference/fiveimu-runtime-base.tgz'
 if (!(Test-Path -LiteralPath $base) -or (Get-Item -LiteralPath $base).Length -lt 1024) { throw 'The ARM runtime base is missing or still a Git LFS pointer.' }
 & python (Join-Path $PSScriptRoot 'FiveImu/package_runtime.py') $base $asset
-if ($LASTEXITCODE -ne 0) { throw 'Expert36 runtime assembly failed.' }
+if ($LASTEXITCODE -ne 0) { throw 'Expert runtime assembly failed.' }
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 $previousOutput = $env:SPINE_APK_OUTPUT
 $previousExport = $env:SPINE_GRADLE_EXPORT

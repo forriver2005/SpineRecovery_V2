@@ -36,8 +36,8 @@ from production.calibration import bone_orientation, identity_heading
 from production.input_recording import load_input_recording, resolve_recording_path
 from production.layout import ResolvedLayout
 
-# WHY: Routine recording analysis uses the Expert36 model unless comparison is requested explicitly.
-DEFAULT_MODELS = ("expert36_1m",)
+# WHY: Routine recording analysis uses the Expert model unless comparison is requested explicitly.
+DEFAULT_MODELS = ("expert_1m",)
 JOINT_GROUPS = {
     "hips": [1, 2], "knees": [4, 5], "spine": [3, 6, 9],
     "upper_arms": [16, 17], "elbows": [18, 19],

@@ -144,7 +144,7 @@ public static class ClinicalPrescriptionVerification
             var animator = receiver.Model.GetComponent<Animator>();
             var head = animator.GetBoneTransform(HumanBodyBones.Head);
             var frameType = sessionType.GetNestedType("Frame", Private);
-            var frame = JsonUtility.FromJson("{\"model\":\"expert36_1m\",\"protocolId\":\"P11\",\"frame\":1," +
+            var frame = JsonUtility.FromJson("{\"model\":\"expert_1m\",\"protocolId\":\"P11\",\"frame\":1," +
                 "\"actionState\":{\"action\":\"spine_relax\",\"startPose\":\"supine\",\"calibrationSessionId\":7}," +
                 "\"rootTranslation\":[0,0,0]}", frameType);
             var joints = new float[96];

@@ -1,4 +1,4 @@
-"""Rebuild the embedded runtime from the local ARM dependencies and Expert36 model."""
+"""Rebuild the embedded runtime from the local ARM dependencies and Expert model."""
 from pathlib import Path
 import sys
 

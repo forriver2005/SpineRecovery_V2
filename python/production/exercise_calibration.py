@@ -86,6 +86,19 @@ for variant, label in (("deadbug_legs_only", "死虫只动腿"), ("birddog_arms_
         spec = step("supine_check", "仰卧屈膝，双脚踩地，手臂平放体侧，保持不动。")
     EXERCISES[variant] = {"label": label, "default_start_pose": pose, "start_poses": {pose: spec}, "steps": []}
 
+# Preview actions use a single start hold, with no scored coach or game.
+for variant, label, pose, kind, cue in (
+    ("curl_up_flat", "卷腹 · 手臂平放", "supine", "supine_check", "仰卧屈膝，双脚踩地，双臂平放体侧，掌心向下。"),
+    ("dead_bug_legs_easy", "死虫 · 只动腿简单", "supine", "supine_check", "仰卧屈膝，双脚踩地，双臂平放体侧。"),
+    ("side_bridge_straight_left", "左侧桥 · 直腿", "side_rest", "side_left", "左侧卧，左肘支撑，右手扶髋，髋贴垫，双腿伸直叠放。"),
+    ("side_bridge_straight_right", "右侧桥 · 直腿", "side_rest", "side_right", "右侧卧，右肘支撑，左手扶髋，髋贴垫，双腿伸直叠放。"),
+    ("side_leg_lift_left", "左侧卧 · 双腿侧抬", "side_rest", "side_left", "左侧卧，左肘支撑，右手扶髋，髋贴垫，双腿伸直叠放。"),
+    ("side_leg_lift_right", "右侧卧 · 双腿侧抬", "side_rest", "side_right", "右侧卧，右肘支撑，左手扶髋，髋贴垫，双腿伸直叠放。"),
+    ("curl_up_overhead", "卷腹 · 双臂过头", "supine", "supine_check", "仰卧屈膝，双脚踩地，双臂贴近耳侧伸向头顶。"),
+):
+    EXERCISES[variant] = {"label": label, "default_start_pose": pose,
+                          "start_poses": {pose: step(kind, cue)}, "steps": []}
+
 # Target directions are expressed in the waist frame projected to the floor.
 # "fit" corrects heading + inclination; "check" never changes a correction.
 POSES = {

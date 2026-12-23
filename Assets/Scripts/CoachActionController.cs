@@ -149,7 +149,9 @@ public class CoachActionController : MonoBehaviour
     private Coroutine idleRoutine;
     private Coroutine actionDiagnosticsRoutine;
     private TrainingDifficulty selectedDifficulty = TrainingDifficulty.Standard;
-    public string SelectedDifficultyKey => selectedDifficulty==TrainingDifficulty.Simple?"simple":selectedDifficulty==TrainingDifficulty.Hard?"hard":"standard";
+    private string thresholdLevel;
+    public string SelectedDifficultyKey => thresholdLevel ??
+        (selectedDifficulty==TrainingDifficulty.Simple?"simple":selectedDifficulty==TrainingDifficulty.Hard?"hard":"standard");
     private float activePlaybackSpeed = 1f;
     private bool isDifficultyHold;
 
@@ -287,8 +289,11 @@ public class CoachActionController : MonoBehaviour
 
     public void SetTrainingDifficulty(TrainingDifficulty difficulty)
     {
+        thresholdLevel = null;
         selectedDifficulty = difficulty;
     }
+
+    internal void SetThresholdLevel(string id) => thresholdLevel = id;
 
     public void SetCurrentDifficultyHoldSeconds(float holdSeconds)
     {

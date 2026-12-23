@@ -114,8 +114,11 @@ namespace BridgeWave
             }
             return Mathf.Sqrt(minimum);
         }
+        internal Func<bool> TargetReached;
         public bool IsInsideCurve(float time,float height,bool fresh)
-            => fresh && DistanceToTrackPixels(time,height) <= RadiusPixels;
+            => fresh && (TargetReached == null || TargetReached() ||
+                Track.Evaluate(time,Repetitions).phase != BridgeWaveGame.Phase.Hold) &&
+                DistanceToTrackPixels(time,height) <= RadiusPixels;
         public void Pause(bool paused) { Paused = paused; Inside = false; }
         public bool Advance(float dt, float height, bool fresh)
         {

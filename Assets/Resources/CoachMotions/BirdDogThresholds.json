@@ -1,5 +1,9 @@
 {
     "schemaVersion": 2,
+    "coachType": "",
+    "scaleRule": "",
+    "bodyScale": 0.0,
+    "sourceStart": 0,
     "actionId": "1",
     "motionSha256": "4aa028f02255c93b15bcf76270e9e4dc23f8840003006d17dcf9c7d803181683",
     "actionClass": "abb",

@@ -85,8 +85,8 @@ public static class LumbarCoachMode
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },
             targetHapticMovementBones = new[] { TrunkMotion },
             positiveHighlightAtTarget = true,
-            feedbackEnterMin = 0.050f, feedbackEnterMax = 1.60f, feedbackReleaseMin = 0.030f, feedbackReleaseMax = 1.75f, feedbackStableSeconds = 0.100f,
-            readyProgress = 0.020f, relaxedProgress = 0.040f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.060f,
+            feedbackEnterMin = 1f, feedbackEnterMax = float.PositiveInfinity, feedbackReleaseMin = 1f, feedbackReleaseMax = float.PositiveInfinity, feedbackStableSeconds = 0.100f,
+            readyProgress = 1f, relaxedProgress = .5f, tiltTolerance = 70f, hipTolerance = 105f, scoreLeniency = 3.8f, axisMinimumDegrees = 1.5f, hapticMinimumSeconds = 0.060f,
             scoringBones = Torso, movementBones = TrunkMotion
         },
         CreateSideBridgeProfile(true)
@@ -104,6 +104,9 @@ public static class LumbarCoachMode
             displayName = rightSupport ? "右侧桥" : "侧桥",
             sceneName = rightSupport ? CoachModeNavigation.SideBridgeRightCoachScene : CoachModeNavigation.SideBridgeCoachScene,
             rightSupport = rightSupport, clip = 27,
+            feedbackEnterMin = 1f, feedbackEnterMax = float.PositiveInfinity,
+            feedbackReleaseMin = 1f, feedbackReleaseMax = float.PositiveInfinity,
+            readyProgress = 1f, relaxedProgress = .5f,
             from = 14f, peak = 17f, returnFrom = 23f, to = 26f,
             preparation = rightSupport ? "右侧卧，右前臂支撑准备" : "侧卧支撑准备，先看清示范侧别",
             instruction = "按录制侧别短暂撑起，正常呼吸；可随时回落",
@@ -317,14 +320,23 @@ public sealed class LumbarTeachingEvidence : IDisposable
     private HumanPose pose;
     private float[] baseline;
     readonly LyingCatThresholds cat;
+    readonly SideBridgePoseGeometry supportGeometry;
+    public RecordedThresholdPose Recorded { get; }
     Animator catUser;
     public string Difficulty { get; set; } = "standard";
-    public bool HasBaseline => cat != null ? cat.Ready : baseline != null;
+    public bool HasBaseline => cat != null ? cat.Ready : Recorded?.Ready ?? (baseline != null);
 
     public LumbarTeachingEvidence(LumbarCoachProfile profile)
     {
         this.profile = profile;
         if (profile.actionId == "cat_camel") cat = new LyingCatThresholds();
+        if (profile.actionId == "curl_up") Recorded = new RecordedThresholdPose(ActionThresholds.Crunch);
+        if (profile.actionId == "side_bridge" || profile.rightSupport)
+        {
+            Recorded = new RecordedThresholdPose(ActionThresholds.Side, profile.rightSupport);
+            supportGeometry = new SideBridgePoseGeometry(profile.rightSupport ?
+                SideBridgePoseGeometry.SupportSide.Right : SideBridgePoseGeometry.SupportSide.Left);
+        }
         foreach (HumanBodyBones bone in profile.movementBones)
             for (int axis = 0; axis < 3; axis++)
             {
@@ -363,6 +375,11 @@ public sealed class LumbarTeachingEvidence : IDisposable
             catUser = user;
             return !cat.Ready || cat.Measure(user, Difficulty, out progress);
         }
+        if (Recorded != null)
+        {
+            catUser = user;
+            return Supported(user) && (!Recorded.Ready || Recorded.Measure(user, Difficulty, out progress));
+        }
         if (!HipThrustPoseGuidance.TryCapture(user, out HipThrustPoseGeometry current) ||
             !HipThrustPoseGuidance.TryCapture(coach, out HipThrustPoseGeometry target) ||
             Mathf.Abs(current.torsoTilt - target.torsoTilt) > profile.tiltTolerance ||
@@ -400,11 +417,19 @@ public sealed class LumbarTeachingEvidence : IDisposable
         if (cat != null)
             return LyingCatPose.TryCapture(user, out var support) && support.Supported &&
                 cat.Measure(user, Difficulty, out progress);
+        if (Recorded != null) return Supported(user) && Recorded.Measure(user, Difficulty, out progress);
         if (!HasBaseline || profile.recordedStart == null ||
             profile.recordedTarget == null || !TryReadPose(user)) return false;
         progress = MeasureProgress(pose.muscles, baseline,
             profile.recordedStart, profile.recordedTarget, indices);
         return !float.IsNaN(progress) && !float.IsInfinity(progress);
+    }
+
+    bool Supported(Animator user)
+    {
+        if (profile.actionId == "curl_up") return CrunchPose.TryCapture(user, out var p) && p.Supported;
+        var side = profile.rightSupport ? SideBridgePoseGeometry.SupportSide.Right : SideBridgePoseGeometry.SupportSide.Left;
+        return SideBridgePoseGeometry.TryMeasure(user, side, out var pose) && supportGeometry.IsSupport(pose);
     }
 
     private bool TryReadPose(Animator user)
@@ -421,6 +446,7 @@ public sealed class LumbarTeachingEvidence : IDisposable
 
     public void CaptureBaseline()
     {
+        if (Recorded != null) { Recorded.Capture(catUser); return; }
         if (cat != null) { cat.Capture(catUser); return; }
         baseline ??= new float[pose.muscles.Length];
         pose.muscles.CopyTo(baseline, 0);
@@ -428,6 +454,7 @@ public sealed class LumbarTeachingEvidence : IDisposable
 
     public bool RecoverFlexionBaseline(Animator user, Animator coach)
     {
+        if (Recorded != null) return profile.UsesTrunkFlexion && Supported(user) && Recorded.Capture(user);
         if (cat != null) return Sample(user, coach, out _) && cat.Capture(user);
         if (!profile.UsesTrunkFlexion || profile.recordedStart == null || profile.recordedTarget == null ||
             !Sample(user, coach, out _)) return false;
@@ -480,6 +507,6 @@ public sealed class LumbarTeachingEvidence : IDisposable
         return length > 0.0001f && movement >= 0.0025f ? dot / length : 0f;
     }
 
-    public void Reset() { baseline = null; cat?.Reset(); catUser = null; }
+    public void Reset() { baseline = null; Recorded?.Reset(); cat?.Reset(); catUser = null; }
     public void Dispose() => handler?.Dispose();
 }

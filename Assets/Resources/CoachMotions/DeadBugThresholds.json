@@ -1,0 +1,143 @@
+{
+    "schemaVersion": 2,
+    "coachType": "",
+    "scaleRule": "",
+    "bodyScale": 0.0,
+    "sourceStart": 0,
+    "actionId": "7",
+    "motionSha256": "580957a79fc5bde70b0a480cec63a6b80d25bdb889e5a21b1a166ce3ebf4f82f",
+    "actionClass": "abb",
+    "actionName": "死虫",
+    "actionVersion": 1,
+    "segmentIndex": 0,
+    "startFrame": 212,
+    "parts": [
+        "RightHand",
+        "LeftUpperLeg"
+    ],
+    "levels": [
+        {
+            "name": "难度 1",
+            "frame": 236,
+            "time": 7.866630554199219,
+            "targets": [
+                {
+                    "part": "RightHand",
+                    "displacement": {
+                        "x": 0.06038733571767807,
+                        "y": -0.009736699052155018,
+                        "z": -0.22945092618465424
+                    }
+                },
+                {
+                    "part": "LeftUpperLeg",
+                    "displacement": {
+                        "x": -0.028141183778643609,
+                        "y": -0.04316795989871025,
+                        "z": 0.10254613310098648
+                    }
+                }
+            ],
+            "mirrorTargets": [
+                {
+                    "part": "LeftHand",
+                    "displacement": {
+                        "x": -0.06038733571767807,
+                        "y": -0.009736699052155018,
+                        "z": -0.22945092618465424
+                    }
+                },
+                {
+                    "part": "RightUpperLeg",
+                    "displacement": {
+                        "x": 0.028141183778643609,
+                        "y": -0.04316795989871025,
+                        "z": 0.10254613310098648
+                    }
+                }
+            ]
+        },
+        {
+            "name": "难度 2",
+            "frame": 254,
+            "time": 8.466629028320313,
+            "targets": [
+                {
+                    "part": "RightHand",
+                    "displacement": {
+                        "x": 0.09538140147924423,
+                        "y": -0.08595870435237885,
+                        "z": -0.36053505539894106
+                    }
+                },
+                {
+                    "part": "LeftUpperLeg",
+                    "displacement": {
+                        "x": -0.04669315740466118,
+                        "y": -0.07771238684654236,
+                        "z": 0.17482414841651917
+                    }
+                }
+            ],
+            "mirrorTargets": [
+                {
+                    "part": "LeftHand",
+                    "displacement": {
+                        "x": -0.09538140147924423,
+                        "y": -0.08595870435237885,
+                        "z": -0.36053505539894106
+                    }
+                },
+                {
+                    "part": "RightUpperLeg",
+                    "displacement": {
+                        "x": 0.04669315740466118,
+                        "y": -0.07771238684654236,
+                        "z": 0.17482414841651917
+                    }
+                }
+            ]
+        },
+        {
+            "name": "难度 3",
+            "frame": 287,
+            "time": 9.56661605834961,
+            "targets": [
+                {
+                    "part": "RightHand",
+                    "displacement": {
+                        "x": 0.06866545230150223,
+                        "y": -0.25848692655563357,
+                        "z": -0.5042466521263123
+                    }
+                },
+                {
+                    "part": "LeftUpperLeg",
+                    "displacement": {
+                        "x": -0.04618833214044571,
+                        "y": -0.1642085462808609,
+                        "z": 0.2846473157405853
+                    }
+                }
+            ],
+            "mirrorTargets": [
+                {
+                    "part": "LeftHand",
+                    "displacement": {
+                        "x": -0.06866545230150223,
+                        "y": -0.25848692655563357,
+                        "z": -0.5042466521263123
+                    }
+                },
+                {
+                    "part": "RightUpperLeg",
+                    "displacement": {
+                        "x": 0.04618833214044571,
+                        "y": -0.1642085462808609,
+                        "z": 0.2846473157405853
+                    }
+                }
+            ]
+        }
+    ]
+}

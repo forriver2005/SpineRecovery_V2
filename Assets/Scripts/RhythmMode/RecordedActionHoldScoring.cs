@@ -52,6 +52,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
         if(IsLimbAction)
         {
             if(kind==ActionKind.BirdDog) calibration.BeginBirdDogMeasurement(level);
+            else calibration.BeginDeadBugMeasurement(level);
             range=new RhythmMovementRange();
             if(upStates==null||upStates.Length==0||firstTargets.Length!=upStates.Length||secondTargets.Length!=upStates.Length)return Ready=false;
         }
@@ -70,7 +71,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
                         Sample(HipThrustHold30Timeline.PeakFrame(timeline,0));patient.Apply();
                         if(!CrunchPose.TryCapture(user,out var top))return Ready=false;
                         crunch=user.GetComponent<CrunchHoldScorer>()??user.gameObject.AddComponent<CrunchHoldScorer>();
-                        crunch.enabled=false;crunch.Configure(user,rest,top);crunch.SetDifficultyMode(Difficulty());
+                        crunch.enabled=false;crunch.Configure(user,rest,top);crunch.SetThresholdLevel(level);
                     }
                     else
                     {
@@ -80,7 +81,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
                         constraint=user.GetComponent<LyingCatAnatomicalConstraint>()??user.gameObject.AddComponent<LyingCatAnatomicalConstraint>();
                         constraint.enabled=false;
                         cat=user.GetComponent<LyingCatHoldScorer>()??user.gameObject.AddComponent<LyingCatHoldScorer>();
-                        cat.enabled=false;cat.Configure(user,rest,top);cat.SetDifficultyMode(Difficulty());
+                        cat.enabled=false;cat.Configure(user,rest,top);cat.SetThresholdLevel(level);
                     }
                 }
                 if(constraint!=null)constraint.Configure(user);
@@ -89,7 +90,6 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
         }
         Ready=true;SelectRepetition(0);return Ready;
     }
-    HipThrustDifficultyMode Difficulty()=>difficulty=="simple"?HipThrustDifficultyMode.Easy:difficulty=="hard"?HipThrustDifficultyMode.Hard:HipThrustDifficultyMode.Medium;
     void Sample(int frame){var clip=transport.PhaseTimeline.sourceClip;var coach=transport.CoachAnimator;coach.Play(transport.RoutineStateName,0,frame/clip.frameRate/clip.length);coach.Update(0);}
     void SelectRepetition(int index)
     {

@@ -141,6 +141,25 @@ namespace BridgeWave
         ExpertGrounding lastSource;
         int lastPose, lastRenderFrame = -1;
 
+        readonly RecordedThresholdPose target = new RecordedThresholdPose(ActionThresholds.Hip);
+        string level;
+        internal bool TargetReached { get; private set; }
+
+        internal void EndThreshold()
+        {
+            level = null;
+            target.Reset();
+            TargetReached = false;
+        }
+
+        internal void BeginThreshold(string id)
+        {
+            level = id;
+            target.Reset();
+            TargetReached = false;
+            if (Valid) target.Capture(patient);
+        }
+
         internal void ResetWaveHeight()
         {
             lastSource = null;
@@ -219,8 +238,16 @@ namespace BridgeWave
         }
         public void Read() => ReadFrame(Time.frameCount, Time.unscaledDeltaTime);
 
+        float ProjectedHeight()
+        {
+            if (!target.Sample(patient,level,out float p)) { Fresh=false; return 0; }
+            TargetReached=p>=ActionThresholds.Target;
+            return Mathf.Clamp01(p);
+        }
+
         internal void ReadFrame(int renderFrame, float elapsed)
         {
+            TargetReached=false;
             if (UsesFiveImu)
             {
                 Calibrated = targetsReady && FiveImuVmcSession.HasCalibration(gameObject.scene);
@@ -232,11 +259,12 @@ namespace BridgeWave
                 }
                 else
                 {
+                    float progress = level == null ? geometry.ReadProgress(patient) : ProjectedHeight();
                     var source = FiveImuVmcSession.BridgeSource(patient);
                     if (source == null)
                     {
                         ResetWaveHeight();
-                        Height = geometry.ReadProgress(patient);
+                        Height = progress;
                     }
                     else
                     {
@@ -245,7 +273,7 @@ namespace BridgeWave
                         {
                             lastSource = source;
                             lastPose = source.PoseFrame;
-                            waveFilter.Sample(geometry.ReadProgress(patient),
+                            waveFilter.Sample(progress,
                                 source.WaistExcursion, source.PoseSeconds);
                         }
                         if (renderFrame != lastRenderFrame)
@@ -255,6 +283,7 @@ namespace BridgeWave
                         }
                     }
                 }
+                if (TargetReached) Height=QualifiedHeight;
                 Message = !targetsReady ? "标准动作参考缺失" :
                     !Valid ? "请完成准备并等待姿态数据" :
                     AboveQualifiedHeight ? "已达到标准高度 · 小球保持在上限" : "准备完成 · 臀部高度控制小球";
@@ -264,7 +293,7 @@ namespace BridgeWave
             float measured = RawHeight;
             Fresh = motion != null && motion.HasFreshFrame && TryHeight(patient, out measured);
             RawHeight = measured;
-            if (Fresh && Calibrated) Height = NormalizeHeight(RawHeight, lowHeight, highHeight);
+            if (Fresh && Calibrated) Height = level == null ? NormalizeHeight(RawHeight, lowHeight, highHeight) : ProjectedHeight();
             Message = !Fresh ? "未收到动作传感器信号，请连接设备" :
                 referenceHeightSpan < .05f ? "标准动作参考缺失，请重新生成场景" :
                 Calibrating ? !PoseReady ? "请仰卧屈膝、臀部放平，保持不动" :

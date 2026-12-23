@@ -622,8 +622,8 @@ public class PracticeSessionController : MonoBehaviour
         DifficultyConfig config = difficultySettings != null
             ? difficultySettings.GetConfig(defaultDifficulty)
             : DifficultySettings.CreateBuiltInConfig(defaultDifficulty);
-        coachingDifficultyKey = defaultDifficulty == DifficultyLevel.Strict ? "hard" :
-            defaultDifficulty == DifficultyLevel.Medium ? "standard" : "simple";
+        coachingDifficultyKey = prescribed ?? (defaultDifficulty == DifficultyLevel.Strict ? "hard" :
+            defaultDifficulty == DifficultyLevel.Medium ? "standard" : "simple");
         if (poseScorer != null)
         {
             poseScorer.SetCoachingDifficultyKey(coachingDifficultyKey);

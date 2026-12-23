@@ -7,15 +7,18 @@ public partial class PoseScorer
 {
     CoachTargetCriterion coachTargetCriterion;
     public BirdDogThresholds BirdDogTargets { get; private set; }
+    RecordedThresholdPose coachDisplacement;
     bool UsesCoachTargetCriterion => coachTargetCriterion != null;
     public void ConfigureCoachTargetCriterion(Animator coach, CoachMotionPackage package)
     {
         BirdDogTargets = package.actionId == "bird_dog" ? new BirdDogThresholds() : null;
-        coachTargetCriterion = new CoachTargetCriterion(coach, userAnimator, package, preparationMaxKneeBend, BirdDogTargets);
+        coachDisplacement = package.actionId == "hip_thrust" || package.actionId == "dead_bug"
+            ? new RecordedThresholdPose(package.actionId) : lumbarTeachingEvidence?.Recorded;
+        coachTargetCriterion = new CoachTargetCriterion(coach, userAnimator, package, preparationMaxKneeBend, BirdDogTargets, coachDisplacement);
     }
     bool IsCoachTargetReached(BodyPart part, bool preparation = false) =>
         coachTargetCriterion != null && coachTargetCriterion.Reached(userAnimator,
-            currentSegmentInfo.segmentIndex, part, preparation, coachingDifficultyKeyOverride ?? "simple");
+            currentSegmentInfo.segmentIndex, part, preparation, coachingDifficultyKeyOverride ?? "standard");
     bool IsCoachPreparationReached()
     {
         if (!guidanceInputIsFresh || HasHardPoseConstraint()) return false;
@@ -37,14 +40,16 @@ internal sealed class CoachTargetCriterion
     readonly Reference[] references;
     readonly string action;
     readonly BirdDogThresholds birdDog;
+    readonly RecordedThresholdPose displacement;
     readonly float straightKneeLimit;
     readonly AnatomicalMotionScoringEngine capture = new AnatomicalMotionScoringEngine(new AnatomicalMotionScoringSettings());
     readonly HipThrustHoldGeometry hip = new HipThrustHoldGeometry();
     readonly SideBridgePoseGeometry side;
 
     public CoachTargetCriterion(Animator coach, Animator user, CoachMotionPackage package, float straightKneeLimit,
-        BirdDogThresholds birdDog)
+        BirdDogThresholds birdDog, RecordedThresholdPose displacement = null)
     {
+        this.displacement = displacement;
         this.birdDog = birdDog;
         this.straightKneeLimit = straightKneeLimit;
         action = package.actionId;
@@ -110,9 +115,9 @@ internal sealed class CoachTargetCriterion
         // evaluated against the lesson's authored poses rather than game notes.
         if (part == BodyPart.Torso || !Floor(user, out float front, out float tilt) ||
             Mathf.Abs(tilt) >= .7f || Mathf.Abs(front) <= .35f || front * r.front <= 0) return false;
-        if (action == "bird_dog")
+        if (action == "bird_dog" || (action == "dead_bug" && !preparation))
         {
-            if (birdDog == null || !birdDog.Ready) return false;
+            if (action == "bird_dog" && (birdDog == null || !birdDog.Ready)) return false;
             if (preparation) return true;
             var limb = part switch
             {
@@ -122,6 +127,7 @@ internal sealed class CoachTargetCriterion
                 BodyPart.RightLeg => RhythmBodyTarget.RightFoot,
                 _ => RhythmBodyTarget.Waist
             };
+            if (action == "dead_bug") return displacement != null && displacement.Hit(user,difficulty,limb,out _);
             return birdDog.Hit(user, limb, difficulty, out _);
         }
         Bones(part, out var primary, out var secondary);
@@ -175,30 +181,21 @@ internal sealed class CoachTargetCriterion
 
     bool HipReached(Animator user, Reference r, string difficulty)
     {
-        // HipThrustRuleScoring: normalized lift error plus weighted pose quality.
+        // Validate support independently of the shared A-to-B projection.
         if (r.hipRest == null || r.hipTarget == null || !hip.TryMeasurePose(user, out var actual) ||
             !HipThrustHoldGeometry.HasSupineSupport(actual, r.hipTarget)) return false;
-        hip.restTarget = r.hipRest; hip.holdTarget = r.hipTarget;
-        float difference = Mathf.Abs(hip.CalculateProgress(actual) - 1f);
-        float quality = Mathf.Min(100f * (1f - Mathf.InverseLerp(.12f, .5f, difference)),
-            hip.CalculatePoseQuality(actual, r.hipTarget, false));
-        return quality >= Following(difficulty) && difference <= (difficulty == "simple" ? .24f : difficulty == "hard" ? .16f : .20f);
+        return displacement != null && displacement.Measure(user,difficulty,out float progress) &&
+            progress >= ActionThresholds.Target;
     }
     bool SideReached(Animator user, Reference r, string difficulty)
     {
-        // SideBridgePoseScoring: support, weighted quality and amplitude limits.
+        // Compare the active support side before accepting the projected displacement.
         if (r.sideRest == null || r.sideTarget == null || !SideBridgePoseGeometry.TryMeasure(user, side.Side, out var actual) ||
             !side.SetTargets(r.sideRest, r.sideTarget, r.sideRest.lift, r.sideTarget.lift) ||
             !side.HasStableSupportForSide(actual, r.sideTarget)) return false;
-        float progress = side.Progress(actual);
-        float tolerance = difficulty == "simple" ? 1.6f : difficulty == "hard" ? 1.05f : 1.25f;
-        float quality = Mathf.Min(side.Quality(actual, r.sideTarget, tolerance),
-            100f * (1f - Mathf.InverseLerp(.18f, .55f, Mathf.Abs(progress - 1f))));
-        float amplitude = difficulty == "simple" ? .75f : difficulty == "hard" ? .78f : .76f;
-        float sustain = difficulty == "simple" ? .55f : difficulty == "hard" ? .65f : .60f;
-        return quality >= Following(difficulty) && progress >= amplitude && progress >= sustain;
+        return displacement != null && displacement.Measure(user,difficulty,out float progress) &&
+            progress >= ActionThresholds.Target;
     }
-    static float Following(string level) => level == "simple" ? 50f : level == "hard" ? 70f : 60f;
     static float DirectionQuality(Vector3 actual, Vector3 expected, bool leg) => 100f * (1f - Mathf.InverseLerp(leg ? GameDifficultyPolicy.LegPerfectAngle : 18f, leg ? GameDifficultyPolicy.LegZeroAngle : 70f, Vector3.Angle(actual, expected)));
     static bool Floor(Animator avatar, out float front, out float tilt)
     {

@@ -204,6 +204,16 @@ public bool HasCurrentUserInput
     public AnatomicalPoseScore LastFrameScore => lastFrameResult;
     public AnatomicalLimbScores LastLimbScores => lastLimbScores;
     public bool IsCalibrated => calibrated;
+    public RecordedThresholdPose DeadBugTargets { get; private set; }
+    public string DeadBugLevel { get; private set; }
+    public void BeginDeadBugMeasurement(string level)
+    {
+        if (DeadBugTargets == null) return;
+        DeadBugLevel = level;
+        DeadBugTargets.Reset();
+        if (HasFreshInput) DeadBugTargets.Capture(userAnimator);
+    }
+
     public BirdDogThresholds BirdDogTargets { get; private set; }
     public string BirdDogLevel { get; private set; }
 
@@ -288,6 +298,8 @@ public bool HasCurrentUserInput
     {
         if (TrainingActionCatalog.ForGame(gameObject.scene.name)?.Coach == CoachModeNavigation.BirdDogCoachScene)
             BirdDogTargets = new BirdDogThresholds();
+        else if (TrainingActionCatalog.ForGame(gameObject.scene.name)?.Coach == "DeadBugPractice")
+            DeadBugTargets = new RecordedThresholdPose(ActionThresholds.Dead);
         scoringEngine = new AnatomicalMotionScoringEngine(anatomicalScoring);
         ResolveReferences();
     }
@@ -346,6 +358,8 @@ public bool HasCurrentUserInput
     private void LateUpdate()
     {
         if (UsesFiveImuCalibration) UpdateFiveImuCalibration();
+        if (DeadBugTargets != null && DeadBugLevel != null && !DeadBugTargets.Ready && HasFreshInput)
+            DeadBugTargets.Capture(userAnimator);
         if (BirdDogTargets != null && BirdDogLevel != null && !BirdDogTargets.Ready && HasFreshInput)
             BirdDogTargets.Capture(userAnimator);
         if (!sessionActive || !calibrated || coachAnimator == null || userAnimator == null)
@@ -766,6 +780,7 @@ public bool HasCurrentUserInput
             return;
         }
 
+        if (DeadBugTargets != null) BeginDeadBugMeasurement(SelectedDifficultyKey);
         if (BirdDogTargets != null) BeginBirdDogMeasurement(SelectedDifficultyKey);
         sessionMotionEvidence.Begin(coachAnimator, userAnimator, scoringBones);
         SessionStarted?.Invoke();

@@ -1362,6 +1362,7 @@ public partial class PoseScorer : MonoBehaviour
     public void BeginTrainingMeasurement()
     {
         BirdDogTargets?.Reset();
+        coachDisplacement?.Reset();
         if (effectiveStabilityBones == null || effectiveStabilityBones.Length == 0)
         {
             BuildEffectiveStabilityBones();
@@ -1508,6 +1509,9 @@ public partial class PoseScorer : MonoBehaviour
     {
         guidanceInputIsFresh = !Application.isPlaying ||
             UpdateGuidanceVmcFreshness(Time.unscaledDeltaTime);
+        if (coachDisplacement != null && !UsesShortTeaching && !coachDisplacement.Ready &&
+            continuousObservationActive && guidanceInputIsFresh && !HasHardPoseConstraint() &&
+            IsCoachPreparationReached()) coachDisplacement.Capture(userAnimator);
         if (BirdDogTargets != null && continuousObservationActive && guidanceInputIsFresh &&
             !HasHardPoseConstraint() && !BirdDogTargets.Ready)
             BirdDogTargets.Capture(userAnimator);
@@ -1539,6 +1543,8 @@ public partial class PoseScorer : MonoBehaviour
 
         float heightError = Mathf.Abs(
             userPose.hipAboveSupportLine - coachPose.hipAboveSupportLine);
+        if (coachDisplacement != null)
+            heightError = IsCoachTargetReached(BodyPart.Torso) ? 0f : float.PositiveInfinity;
         float enterTolerance = Mathf.Max(0f, hipThrustHapticHeightTolerance);
         float exitTolerance = enterTolerance + 0.03f;
         if (!hipThrustHapticHeightCandidateActive)
@@ -2076,9 +2082,9 @@ public partial class PoseScorer : MonoBehaviour
         {
             if (currentSegmentInfo.poseGuidanceRule.GetRole(part) != PoseGuidanceRegionRole.Active)
                 continue;
-            bool needsCorrection = BirdDogTargets != null ? !IsCoachTargetReached(part) :
+            bool needsCorrection = UsesCoachTargetCriterion ? !IsCoachTargetReached(part) :
                 guidanceCandidateParts.Contains(part) && guidancePartValidity[part];
-            if (part == BodyPart.Torso && lumbarTeachingProfile?.actionId == "cat_camel" &&
+            if (part == BodyPart.Torso && lumbarTeachingProfile?.UsesTrunkFlexion == true &&
                 lumbarTeachingEvidence.TryGetProgress(userAnimator, out float catProgress))
                 needsCorrection = catProgress < LyingCatThresholds.Target;
             if (needsCorrection && HasPositiveTargetTracking(part))

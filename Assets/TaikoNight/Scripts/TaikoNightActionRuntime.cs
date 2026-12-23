@@ -369,6 +369,18 @@ namespace TaikoNight
             if (running || countdownRunning) return;
             var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
             if (training?.IsV2Prescription == true) key = training.CurrentPrescriptionDifficulty;
+            if (scorer is CrunchHoldScorer crunch)
+            {
+                difficultyKey = string.IsNullOrEmpty(key) ? "standard" : key;
+                crunch.SetThresholdLevel(difficultyKey);
+                return;
+            }
+            if (scorer is LyingCatHoldScorer cat)
+            {
+                difficultyKey = string.IsNullOrEmpty(key) ? "standard" : key;
+                cat.SetThresholdLevel(difficultyKey);
+                return;
+            }
             difficultyKey = key == "simple" || key == "hard" ? key : "standard";
             HipThrustDifficultyMode mode = difficultyKey == "simple" ? HipThrustDifficultyMode.Easy :
                 difficultyKey == "hard" ? HipThrustDifficultyMode.Hard : HipThrustDifficultyMode.Medium;

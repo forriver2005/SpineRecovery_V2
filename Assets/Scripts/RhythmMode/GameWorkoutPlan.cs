@@ -97,7 +97,7 @@ public sealed class GameWorkoutPlan
     public static string ActionName(GameWorkoutAction item) => ActionName(item.action) +
         (IsTimedHold(item.action) ? $" {TrainingHoldDuration.Resolve(item.holdSeconds):0.##}秒" : "");
 
-    public static string DifficultyName(string difficulty) => difficulty == "simple" ? "简单" : difficulty == "hard" ? "困难" : "标准";
+    public static string DifficultyName(string difficulty) => difficulty == "simple" ? "简单" : difficulty == "hard" ? "困难" : difficulty == "standard" ? "标准" : difficulty;
 
     public static bool IsTaikoNightAction(string action) =>
         action == "hipthrust_taiko" || action == "hipthrust_taiko_night" ||
@@ -114,7 +114,7 @@ public sealed class GameWorkoutPlan
         {
             var item = actions[i];
             if (item == null || SceneFor(item.action) == null) throw new ArgumentException($"第 {i + 1} 个动作无效。");
-            if (item.difficulty != "simple" && item.difficulty != "standard" && item.difficulty != "hard")
+            if (!ActionThresholds.SupportsLevel(item.action, item.difficulty))
                 throw new ArgumentException($"第 {i + 1} 个动作难度无效。");
             if (item.sets < 1 || item.sets > 100) throw new ArgumentException("每个动作的组数必须为 1–100。");
             if (RequiresExactReps(item.action) && (item.reps < 1 || item.reps > 100))

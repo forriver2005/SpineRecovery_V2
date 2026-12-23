@@ -25,7 +25,8 @@ public sealed class SideBridgeHoldRule
     public float LiveScore => InputValid && HoldingCorrectly && Phase == Stage.Holding && !RoundFinished
         ? Mathf.Lerp(entryScore,100,Mathf.Clamp01((RequiresContinuousHold?ContinuousHoldSeconds:RoundValidHoldSeconds)/scoreSeconds)) : 0;
     public float EnterProgress { get; private set; }
-    public float SustainProgress => EnterProgress-.05f;
+    public float SustainProgress => EnterProgress == ActionThresholds.Target ? EnterProgress : EnterProgress-.05f;
+    internal void UseRecordedTarget() => EnterProgress = ActionThresholds.Target;
     public float LowProgress => rest;
     public float QualityTolerance { get; private set; }
     public float StableSpeed { get; private set; }

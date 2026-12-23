@@ -80,7 +80,9 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
     private bool roundSettled;
 
     private float startProgress;
-    private float enterProgress;
+    private const float enterProgress = ActionThresholds.Target;
+    private readonly RecordedThresholdPose targets = new RecordedThresholdPose(ActionThresholds.Crunch);
+    private string level = "standard";
     private float exitProgress;
     private float restProgress;
     private float restBaselineProgress;
@@ -131,6 +133,7 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         if (!calibrated || user == null || !user.isHuman) return false;
         active = true;
         hasBaseline = false;
+        targets.Reset();
         TrackingAvailable = false;
         ResetForNextRepetition();
         SessionStarted?.Invoke(int.MaxValue);
@@ -158,15 +161,21 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
     {
         if (!calibrated || worldUp.sqrMagnitude < 0.0001f ||
             !CrunchPose.TryCapture(avatar, out CrunchPose pose)) return false;
-        return hasBaseline && pose.Supported && GetProgress(pose) <= restProgress;
+        return hasBaseline && pose.Supported && targets.Measure(avatar,level,out var p) && p <= restProgress;
     }
 
-    public void SetDifficultyMode(HipThrustDifficultyMode mode)
+    public void SetDifficultyMode(HipThrustDifficultyMode mode) => SetThresholdLevel(
+        mode == HipThrustDifficultyMode.Easy ? "simple" : mode == HipThrustDifficultyMode.Hard ? "hard" : "standard");
+
+    public void SetThresholdLevel(string id)
     {
-        if (DifficultyMode != mode) ResetRound();
-        DifficultyMode = mode;
-        ApplyDifficultyProfile(mode);
-        DifficultyChanged?.Invoke(mode);
+        if (!ActionThresholds.Get(ActionThresholds.Crunch).Supports(id)) throw new ArgumentException(id);
+        if (level != id) { preparationSeen = false; ResetRound(); }
+        level = id;
+        DifficultyMode = id == "simple" ? HipThrustDifficultyMode.Easy :
+            id == "hard" ? HipThrustDifficultyMode.Hard : HipThrustDifficultyMode.Medium;
+        ApplyDifficultyProfile(DifficultyMode);
+        DifficultyChanged?.Invoke(DifficultyMode);
     }
 
     private void ApplyDifficultyProfile(HipThrustDifficultyMode mode)
@@ -174,15 +183,15 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         switch (mode)
         {
             case HipThrustDifficultyMode.Easy:
-                startProgress = 0.006f; enterProgress = 0.035f; exitProgress = 0.015f; restProgress = 0.025f;
+                startProgress = .10f; exitProgress = .5f; restProgress = .25f;
                 tolerance = 3.50f; targetHoldSeconds = 0.15f; maximumStableSpeed = 2.20f;
                 break;
             case HipThrustDifficultyMode.Hard:
-                startProgress = 0.015f; enterProgress = 0.080f; exitProgress = 0.040f; restProgress = 0.055f;
+                startProgress = .10f; exitProgress = .5f; restProgress = .25f;
                 tolerance = 2.30f; targetHoldSeconds = 0.35f; maximumStableSpeed = 1.45f;
                 break;
             default:
-                startProgress = 0.009f; enterProgress = 0.050f; exitProgress = 0.025f; restProgress = 0.035f;
+                startProgress = .10f; exitProgress = .5f; restProgress = .25f;
                 tolerance = 2.90f; targetHoldSeconds = 0.20f; maximumStableSpeed = 1.80f;
                 break;
         }
@@ -211,7 +220,8 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
         if (!hasBaseline) { baseline = pose; hasBaseline = true; }
         TrackingAvailable = true;
         missingSeconds = 0f;
-        CurrentProgress = GetProgress(pose);
+        if (!targets.Sample(user,level,out float progress)) { LoseTracking(dt); return; }
+        CurrentProgress = Mathf.Clamp01(progress);
         float speed = hasPreviousProgress ? Mathf.Abs(CurrentProgress - previousProgress) / Mathf.Max(dt, 0.001f) : 0f;
         progressSpeed = Mathf.Lerp(progressSpeed, speed, 1f - Mathf.Exp(-8f * dt));
         previousProgress = CurrentProgress;
@@ -365,13 +375,6 @@ public sealed class CrunchHoldScorer : MonoBehaviour, ITaikoHoldScorer
     {
         float range = holdReference.Lift - restReference.Lift;
         return Mathf.Abs(range) < .007f ? Flexion(pose) : (pose.Lift - baseline.Lift) / range;
-    }
-
-    private float GetProgress(CrunchPose pose)
-    {
-        float flexion = Mathf.Clamp01(Flexion(pose));
-        // Lift can reinforce a curl but cannot substitute for it.
-        return .75f * flexion + .25f * Mathf.Clamp(LiftProgress(pose), 0f, flexion);
     }
 
     private static float Score(float error, float perfect, float zero) =>

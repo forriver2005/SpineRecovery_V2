@@ -255,7 +255,7 @@ public partial class PoseScorer
             if (!HipThrustPoseGuidance.TryCapture(userAnimator, out HipThrustPoseGeometry pose))
                 return false;
             if (core) return hasHipThrustRestPose && pose.torsoTilt <= 55f &&
-                HipThrustPoseGuidance.LiftProgress(pose, hipThrustRestPose) >= 8f;
+                IsCoachTargetReached(BodyPart.Torso);
             return HipThrustPoseGuidance.IsResting(pose) && (!hasHipThrustRestPose ||
                 HipThrustPoseGuidance.LiftProgress(pose, hipThrustRestPose) <= 5f);
         }
@@ -294,6 +294,7 @@ public partial class PoseScorer
         {
             if (HipThrustPoseGuidance.TryCapture(userAnimator, out HipThrustPoseGeometry pose))
             {
+                if (coachDisplacement != null && !coachDisplacement.Capture(userAnimator)) return;
                 hipThrustRestPose = pose;
                 hasHipThrustRestPose = true;
             }

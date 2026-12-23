@@ -407,7 +407,7 @@ public sealed class HipThrustTaikoController : MonoBehaviour
                 HitFeedback?.Invoke(true);
             }
             if (Math.Abs(elapsed - beat.downTime) <= judgementWindow)
-                beat.downHit |= poseMatches && (!RequireLiftForReturnHit || beat.trackedLift);
+                beat.downHit |= (ruleScoring != null ? ruleScoring.MatchesReturn() : poseMatches) && (!RequireLiftForReturnHit || beat.trackedLift);
             if (!beat.downFeedbackShown && elapsed >= beat.downTime && beat.downHit)
             {
                 beat.downFeedbackShown = true;

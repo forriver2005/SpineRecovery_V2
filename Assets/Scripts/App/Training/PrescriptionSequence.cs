@@ -19,7 +19,8 @@ namespace SpineRecovery.App
             {
                 var steps = groups[position].ToArray();
                 if (groups[position].Key <= 0 || steps.Any(a => a.prescriptionPosition != position ||
-                    a.level != steps[0].level || (a.level != "simple" && a.level != "standard" && a.level != "hard"))) return false;
+                    a.level != steps[0].level)) return false;
+                if (!ActionThresholds.SupportsLevel(steps[0].actionId, steps[0].level)) return false;
                 // V2 results require two mode slots, but P16 has one model-only view.
                 if (steps[0].actionId == "spine_relax_coach")
                 {

@@ -1,0 +1,67 @@
+{
+    "schemaVersion": 2,
+    "coachType": "",
+    "scaleRule": "",
+    "bodyScale": 0.0,
+    "sourceStart": 0,
+    "actionId": "3",
+    "motionSha256": "790ddc6798d0c76f5d1f048eb5668fc32bbf0f18601c77a5cda636142e9f4ab3",
+    "actionClass": "ab",
+    "actionName": "侧桥test",
+    "actionVersion": 1,
+    "segmentIndex": 0,
+    "startFrame": 44,
+    "parts": [
+        "Hips"
+    ],
+    "levels": [
+        {
+            "name": "难度 1",
+            "frame": 62,
+            "time": 2.066650390625,
+            "targets": [
+                {
+                    "part": "Hips",
+                    "displacement": {
+                        "x": 0.014533487148582936,
+                        "y": 0.006750431843101978,
+                        "z": 0.022451071068644525
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        },
+        {
+            "name": "难度 2",
+            "frame": 69,
+            "time": 2.29998779296875,
+            "targets": [
+                {
+                    "part": "Hips",
+                    "displacement": {
+                        "x": 0.02633446641266346,
+                        "y": 0.014617121778428555,
+                        "z": 0.041126444935798648
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        },
+        {
+            "name": "难度 3",
+            "frame": 77,
+            "time": 2.566650390625,
+            "targets": [
+                {
+                    "part": "Hips",
+                    "displacement": {
+                        "x": 0.03739900141954422,
+                        "y": 0.02502134069800377,
+                        "z": 0.0627467930316925
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        }
+    ]
+}

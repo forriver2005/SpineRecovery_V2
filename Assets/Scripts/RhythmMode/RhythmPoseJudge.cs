@@ -90,6 +90,9 @@ public sealed class RhythmPoseJudge : MonoBehaviour
         RhythmBodyTarget target,string difficulty,out float score)
     {
         score=0;
+        if (scorer != null && scorer.DeadBugTargets != null)
+            return reference != null && reference.HasMatchingPosture(scorer) &&
+                scorer.DeadBugTargets.Hit(scorer.UserAnimator, difficulty, target, out score);
         if (scorer != null && scorer.BirdDogTargets != null)
             return reference != null && reference.HasMatchingPosture(scorer) &&
                 scorer.BirdDogTargets.Hit(scorer.UserAnimator, target, difficulty, out score);

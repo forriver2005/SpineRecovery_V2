@@ -24,6 +24,7 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
     HipThrustTaikoController transport;
     int activeRepetition=-1,activeCycle;
     string difficulty;
+    RecordedThresholdPose target;
     readonly SideBridgeMotionSignal signal=new SideBridgeMotionSignal();
     float bias,biasSum,biasSeconds;
     sealed class SampledPose {public double time;public float progress;public SideBridgePoseGeometry.Pose pose;}
@@ -31,7 +32,8 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
 
     public void Begin(string selectedDifficulty)
     {
-        difficulty=selectedDifficulty;Rule.Reset(difficulty);activeRepetition=-1;activeCycle=0;
+        target=new RecordedThresholdPose(ActionThresholds.Side,RightSupport);
+        difficulty=selectedDifficulty;Rule.Reset(difficulty);Rule.UseRecordedTarget();activeRepetition=-1;activeCycle=0;
         PostureReady=SupportReady=false;TrackingQuality=0;
         signal.Reset();bias=biasSum=biasSeconds=0;history.Clear();
     }
@@ -79,6 +81,8 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
             foreach(int sampleRate in new[]{30,60,120})
             {
                 var referenceRule=new SideBridgeHoldRule();referenceRule.Reset(difficulty);
+                referenceRule.UseRecordedTarget();
+                var referencePose = new RecordedThresholdPose(ActionThresholds.Side,RightSupport);
                 var referenceSignal=new SideBridgeMotionSignal();
                 referenceRule.BeginRepetition(600,600,false);
                 double duration=(cycle.lowerEndFrame-cycle.liftStartFrame)/(double)timeline.sourceClip.frameRate;
@@ -88,11 +92,15 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
                     bool valid=SideBridgePoseGeometry.TryMeasure(measured,side,out var pose)&&geometry.HasStableSupportForSide(pose,top);
                     if(valid)referenceSignal.Sample(geometry.RawProgress(pose),geometry.TopLift-geometry.RestLift,1f/sampleRate);
                     double frame=cycle.liftStartFrame+sample*timeline.sourceClip.frameRate/(double)sampleRate;
-                    referenceRule.Step(referenceSignal.Progress,valid?geometry.Quality(pose,top,referenceRule.QualityTolerance):0,1f/sampleRate,valid,-1,valid,Mathf.Abs(referenceSignal.LiftSpeed)<=referenceRule.StableSpeed,true,frame>=cycle.holdStartFrame,frame>=cycle.lowerStartFrame);
+                    bool reached=referencePose.Sample(measured,difficulty,out float p)&&p>=ActionThresholds.Target;
+                    referenceRule.Step(PhaseProgress(reached,referenceSignal.Progress),valid&&reached?geometry.Quality(pose,top,referenceRule.QualityTolerance):0,1f/sampleRate,valid,-1,valid,Mathf.Abs(referenceSignal.LiftSpeed)<=referenceRule.StableSpeed,true,frame>=cycle.holdStartFrame,frame>=cycle.lowerStartFrame);
                 }
                 achievable=Mathf.Min(achievable,referenceRule.RoundValidHoldSeconds);
             }
-            if(achievable<minimumHold)return false;
+            // A stricter administrator target can exceed the legacy demonstration.
+            // Keep the game playable without granting credit for a smaller movement.
+            if(achievable<minimumHold)
+                achievable=(cycle.lowerStartFrame-cycle.holdStartFrame)/timeline.sourceClip.frameRate;
             // At most two source frames compensate for render/IMU sampling alignment.
             RecordedHoldTargets[i]=Mathf.Max(.3f,achievable-2/timeline.sourceClip.frameRate);
         }
@@ -112,6 +120,7 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
 
     void SelectRepetition(int index)
     {
+        target?.Reset();
         activeRepetition=index;activeCycle=transport.Hold30Timeline!=null?transport.Hold30Timeline.Repetitions[index].cycle:0;
         bool dynamic=transport.PrescriptionDose!=null&&transport.PrescriptionDose.preserveRecordedTiming;
         float goal=dynamic?RecordedHoldTargets[activeCycle]:transport.PrescribedHoldSeconds;
@@ -125,6 +134,7 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
         if(Geometry==null||!SideBridgePoseGeometry.TryMeasure(animator,SupportSide,out var pose))return false;
         PostureReady=Geometry.IsSupport(pose);
         if(!PostureReady){signal.Reset();return true;}
+        if(target==null || !target.Sample(animator,difficulty,out var measured)) return false;
         // Filter before clamping: clipping peaks first turns symmetric sensor
         // noise into a downward bias and unfairly fails a correct high hold.
         float rawProgress=Geometry.RawProgress(pose);
@@ -147,8 +157,10 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
         // A short filter removes normalized-height amplification of sensor jitter.
         // A genuine low return bypasses smoothing; it can never extend a hold.
         signal.Sample(rawProgress,Geometry.TopLift-Geometry.RestLift,deltaTime);
-        progress=signal.Progress;quality=Geometry.Quality(pose,Geometry.Top,Rule.QualityTolerance);
-        HighAmplitudeReady=expected!=null&&(expectedProgress<.4f||progress>=expectedProgress*(difficulty=="simple"?.75f:difficulty=="hard"?.78f:.76f));
+        // Keep the recorded lift signal for return and descent detection. Only
+        // the JSON projection may enter or sustain a target hold.
+        progress=Mathf.Clamp01(measured);quality=Geometry.Quality(pose,Geometry.Top,Rule.QualityTolerance);
+        HighAmplitudeReady=progress>=ActionThresholds.Target;
         Stable=Mathf.Abs(signal.LiftSpeed)<=Rule.StableSpeed;
         SupportReady=Geometry.HasStableSupportForSide(pose,Geometry.Top);
         if(expected!=null)
@@ -166,7 +178,10 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
         return true;
     }
 
-    public void InvalidateInput(){TrackingQuality=0;PostureReady=SupportReady=Stable=false;signal.Reset();}
+    public void InvalidateInput(){TrackingQuality=0;HighAmplitudeReady=PostureReady=SupportReady=Stable=false;signal.Reset();}
+
+    static float PhaseProgress(bool reached, float motion) =>
+        reached ? ActionThresholds.Target : Mathf.Min(motion, .999f);
 
     public void Step(float progress,float quality,float deltaTime,bool valid)
     {
@@ -183,7 +198,8 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
             // Raised time before/after the instructed hold cannot fill its 30-second goal.
             if(Rule.RequiresContinuousHold)eligible=(float)System.Math.Max(0,System.Math.Min(transport.Elapsed,rep.lower)-System.Math.Max(transport.Elapsed-deltaTime,rep.top));
         }
-        Rule.Step(progress,HighAmplitudeReady?quality:0,deltaTime,valid,eligible,SupportReady,Stable,PostureReady,allowHoldEntry,allowCompletion);
+        float phaseProgress = PhaseProgress(HighAmplitudeReady,signal.Progress);
+        Rule.Step(phaseProgress,HighAmplitudeReady?quality:0,deltaTime,valid,eligible,SupportReady,Stable,PostureReady,allowHoldEntry,allowCompletion);
     }
 
     public bool Matches(Animator user,Animator coach)
@@ -191,9 +207,6 @@ public sealed class SideBridgePoseScoring : MonoBehaviour
         return Geometry!=null&&SideBridgePoseGeometry.TryMeasure(user,SupportSide,out var actual)&&
             SideBridgePoseGeometry.TryMeasure(coach,SupportSide,out var expected)&&Geometry.IsSupport(expected)&&
             Geometry.HasStableSupportForSide(actual,expected)&&
-            HighAmplitudeReady&&TrackingQuality>=GameDifficultyPolicy.FollowingThreshold(difficulty)&&
-            // During a high demonstration a tiny lift must not HIT merely
-            // because its other joints have a good weighted quality score.
-            (coachReferences[activeCycle].Progress(expected)<.65f||Mathf.Clamp01(Geometry.RawProgress(actual)-bias)>=Rule.SustainProgress);
+            HighAmplitudeReady;
     }
 }

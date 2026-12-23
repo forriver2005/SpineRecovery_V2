@@ -7,18 +7,17 @@ using Object = UnityEngine.Object;
 using Bone = UnityEngine.HumanBodyBones;
 
 // Unity -batchmode -executeMethod LyingCatThresholdVerification.Run -quit
-// Optional CAT_RECORDING points to the administrator's 2_v1.motion.json.
+// Optional MOTION_LIBRARY provides the SMPL-X P07 v2 skeleton bake.
 public static class LyingCatThresholdVerification
 {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     static readonly string[] Keys = { "simple", "standard", "hard" };
     static readonly HipThrustDifficultyMode[] Modes =
         { HipThrustDifficultyMode.Easy, HipThrustDifficultyMode.Medium, HipThrustDifficultyMode.Hard };
-    [Serializable] class Document { public string motionSha256; public int startFrame; public Level[] levels; }
+    [Serializable] class Document { public string motionSha256; public float bodyScale; public int startFrame; public Level[] levels; }
     [Serializable] class Level { public int frame; public Part[] targets; }
     [Serializable] class Part { public Vector3 displacement; }
     static Document config;
-    static CoachMotionFrame[] source;
     static void Check(bool ok,string reason) { if (!ok) throw new Exception(reason); }
     static void Set(object obj,string field,object value) => obj.GetType().GetField(field,Private).SetValue(obj,value);
     static T Find<T>() where T : Object => Object.FindObjectOfType<T>(true);
@@ -36,15 +35,8 @@ public static class LyingCatThresholdVerification
     public static void Run()
     {
         config=JsonUtility.FromJson<Document>(Resources.Load<TextAsset>(LyingCatThresholds.Resource).text);
-        string path=Environment.GetEnvironmentVariable("CAT_RECORDING");
-        source=null;
-        if (!string.IsNullOrEmpty(path))
-        {
-            using var hash=System.Security.Cryptography.SHA256.Create();
-            Check(BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(path))).Replace("-","").ToLowerInvariant()
-                ==config.motionSha256,"Wrong administrator recording");
-            source=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(path)).segments[0].frames;
-        }
+        string library=Environment.GetEnvironmentVariable("MOTION_LIBRARY");
+        if (!string.IsNullOrEmpty(library)) VerifyBake(Path.Combine(library,"smplx_p07","2"));
         Coach("CatCamelPractice");
         Coach("maleCatCamelPractice");
         Repetitions();
@@ -52,19 +44,49 @@ public static class LyingCatThresholdVerification
         Debug.Log("CATSIM PASS");
     }
 
-    // Move the chest relative to the hip by a known fraction of the JSON delta.
+    static void VerifyBake(string directory)
+    {
+        using var sha=System.Security.Cryptography.SHA256.Create();
+        var motion=File.ReadAllBytes(Path.Combine(directory,"motion.json"));
+        Check(BitConverter.ToString(sha.ComputeHash(motion)).Replace("-","").ToLowerInvariant()
+            == config.motionSha256,"Wrong SMPL-X recording");
+        using var reader=new BinaryReader(File.OpenRead(Path.Combine(directory,"coach.bin")));
+        Vector3 Joint(int frame,int joint)
+        {
+            reader.BaseStream.Position=12L*(frame*(1+22+10475)+1+joint);
+            return new Vector3(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle());
+        }
+        float Length(int a,int b)=>Vector3.Distance(Joint(0,a),Joint(0,b));
+        float scale=Length(0,12)+.5f*(Length(1,4)+Length(4,7)+Length(2,5)+Length(5,8));
+        Check(Mathf.Abs(scale-config.bodyScale)<1e-5f,"SMPL-X scale");
+        int first=config.startFrame;
+        var axis=Joint(first,2)-Joint(first,1);
+        Check(Vector3.Distance(axis.normalized,new Vector3(.66066237f,-.41021928f,-.62868543f))<1e-5f &&
+            Vector3.Distance(Joint(first,6)-Joint(first,0),new Vector3(.14948796f,.11723245f,.09386383f))<1e-5f,
+            "SMPL-X calibration axes");
+        var basis=Quaternion.Inverse(Quaternion.FromToRotation(Vector3.right,axis.normalized));
+        Vector3 Feature(int f)=>(Joint(f,6)-Joint(f,0))/scale;
+        foreach(var l in config.levels)
+            Check(Vector3.Distance(basis*(Feature(l.frame)-Feature(first)),l.targets[0].displacement)<1e-5f,
+                "SMPL-X target frame "+l.frame);
+        Debug.Log("CATSIM SMPL-X source PASS");
+    }
+
     static void Offset(Animator user,int k,float fraction)
     {
         Vector3 P(Bone b) => user.transform.InverseTransformPoint(user.GetBoneTransform(b).position);
         var axis=P(Bone.RightUpperLeg)-P(Bone.LeftUpperLeg);
-        var original=new Vector3(-.00998991f,.02607801f,.99960990f);
-        var yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(original,Vector3.up),
-            Vector3.ProjectOnPlane(axis,Vector3.up),Vector3.up);
-        float scale=(Vector3.Distance(P(Bone.LeftUpperLeg),P(Bone.LeftLowerLeg))+
-            Vector3.Distance(P(Bone.LeftLowerLeg),P(Bone.LeftFoot)))/.67165f;
-        Vector3 delta=Quaternion.AngleAxis(yaw,Vector3.up)*Quaternion.FromToRotation(Vector3.right,original)*
+        var original=new Vector3(.66066237f,-.41021928f,-.62868543f);
+        var trunk=new Vector3(.14948796f,.11723245f,.09386383f);
+        float Length(Bone a,Bone b)=>Vector3.Distance(P(a),P(b));
+        var neck=user.GetBoneTransform(Bone.Neck)?P(Bone.Neck):.5f*(P(Bone.LeftUpperArm)+P(Bone.RightUpperArm));
+        float scale=Vector3.Distance(P(Bone.Hips),neck)+.5f*(Length(Bone.LeftUpperLeg,Bone.LeftLowerLeg)+
+            Length(Bone.LeftLowerLeg,Bone.LeftFoot)+Length(Bone.RightUpperLeg,Bone.RightLowerLeg)+
+            Length(Bone.RightLowerLeg,Bone.RightFoot));
+        var delta=Quaternion.LookRotation(P(Bone.Chest)-P(Bone.Hips),axis)*
+            Quaternion.Inverse(Quaternion.LookRotation(trunk,original))*Quaternion.FromToRotation(Vector3.right,original)*
             config.levels[k].targets[0].displacement;
-        user.GetBoneTransform(Bone.Chest).position-=user.transform.TransformVector(delta*scale*fraction);
+        user.GetBoneTransform(Bone.Chest).position+=user.transform.TransformVector(delta*scale*fraction);
     }
 
     static void Coach(string scene)
@@ -115,12 +137,6 @@ public static class LyingCatThresholdVerification
                 if(evidence.TryGetProgress(user,out var p))max=Mathf.Max(max,p);
             }
             Debug.Log($"CATSIM {scene} {Keys[k]} clip_23 peak={max:F4}");
-            if(source==null)continue;
-            Start(source[config.startFrame]);
-            Apply(handler,source[config.levels[k].frame]);
-            Check(evidence.TryGetProgress(user,out var selected),"Missing source pose");
-            Debug.Log($"CATSIM {scene} {Keys[k]} selected={selected:F5}");
-            Check(Mathf.Abs(selected-1)<(scene=="CatCamelPractice"?.001f:.10f),"Source units differ");
         }
     }
 
@@ -144,12 +160,11 @@ public static class LyingCatThresholdVerification
         for(int k=0;k<3;k++)
         {
             scorer.SetDifficultyMode(Modes[k]);
-            foreach(var scenario in new[]{"below","above","reverse","recording","admin"})
+            foreach(var scenario in new[]{"below","above","reverse","recording"})
             {
-                if(scenario=="admin"&&source==null)continue;
                 hit=false;
                 Check(scorer.BeginContinuousSession(),"Taiko start");
-                var a=scenario=="admin"?source[config.startFrame]:frames[first];
+                var a=frames[first];
                 void Tick(CoachMotionFrame f,float ratio=0)
                 {
                     Apply(handler,f);
@@ -161,15 +176,10 @@ public static class LyingCatThresholdVerification
                 {
                     for(int t=first;t<frames.Length&&frames[t].time<=40;t++)Tick(frames[t]);
                 }
-                else if(scenario=="admin")
-                {
-                    for(int t=config.startFrame;t<=config.levels[k].frame;t++)Tick(source[t]);
-                    for(int t=0;t<30;t++)Tick(source[config.levels[k].frame]);
-                }
                 else for(int t=0;t<30;t++) Tick(a,scenario=="above"?1.001f:scenario=="below"?.999f:-1f);
                 for(int t=0;t<15;t++)Tick(a);
                 Debug.Log($"CATSIM Taiko {Keys[k]} {scenario} HIT={hit}");
-                if(scenario!="recording")Check(hit==(scenario=="above"||scenario=="admin"),"Unexpected HIT "+scenario);
+                if(scenario!="recording")Check(hit==(scenario=="above"),"Unexpected HIT "+scenario);
             }
         }
     }
@@ -188,9 +198,9 @@ public static class LyingCatThresholdVerification
         Set(scorer,"assessmentMotion",input);Set(scorer,"calibrated",true);
         Set(hold.transport,"recordedRepetitions",new[]{new HipThrustHold30Timeline.Repetition(0,1,0,1,5,3)});
         using var handler=new HumanPoseHandler(user.avatar,user.transform);
-        var frames=source??Clip(RecordedLyingCatCoachMotion.ResourcePath);
-        int first=source!=null?config.startFrame:Array.FindIndex(frames,f=>f.time>=30);
-        int peak=source!=null?config.levels[2].frame:Array.FindIndex(frames,f=>f.time>=35);
+        var frames=Clip(RecordedLyingCatCoachMotion.ResourcePath);
+        int first=Array.FindIndex(frames,f=>f.time>=30);
+        int peak=Array.FindIndex(frames,f=>f.time>=35);
         for(int k=0;k<3;k++)
         {
             Apply(handler,frames[first]);Check(hold.Begin(Keys[k]),"Hold start");

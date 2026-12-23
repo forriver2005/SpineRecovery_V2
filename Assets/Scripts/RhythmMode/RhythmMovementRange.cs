@@ -77,6 +77,9 @@ public sealed class RhythmMovementRange
             Mathf.Abs(tilt)<.7f&&Mathf.Abs(front)>.35f&&front*current.front>0;
     public bool AtEndpoint(DeadBugGamingPoseScorer scorer,RhythmBodyTarget a,RhythmBodyTarget b,bool up,Vector2 minimum)
     {
+        if (up && scorer.DeadBugTargets != null)
+            return RhythmPoseJudge.MeetsEndpoint(scorer,this,a,scorer.DeadBugLevel,out _) &&
+                   RhythmPoseJudge.MeetsEndpoint(scorer,this,b,scorer.DeadBugLevel,out _);
         if (scorer.BirdDogTargets != null)
         {
             if (up) return RhythmPoseJudge.MeetsEndpoint(scorer,this,a,scorer.BirdDogLevel,out _) &&
@@ -100,9 +103,12 @@ public sealed class RhythmMovementRange
     {
         progress=quality=0;
         if(!HasMatchingPosture(scorer))return false;
-        if (scorer.BirdDogTargets != null)
+        if (scorer.DeadBugTargets != null || scorer.BirdDogTargets != null)
         {
-            if (!scorer.BirdDogTargets.Measure(scorer.UserAnimator,target,scorer.BirdDogLevel,out progress)) return false;
+            bool measured = scorer.DeadBugTargets != null
+                ? scorer.DeadBugTargets.Measure(scorer.UserAnimator,scorer.DeadBugLevel,out progress,target)
+                : scorer.BirdDogTargets.Measure(scorer.UserAnimator,target,scorer.BirdDogLevel,out progress);
+            if (!measured) return false;
             quality = 100f * Mathf.Clamp01(progress);
             return true;
         }
@@ -169,7 +175,7 @@ public sealed class RhythmMovementRange
         =>100*(1-Mathf.InverseLerp(leg?GameDifficultyPolicy.LegPerfectAngle:18f,leg?GameDifficultyPolicy.LegZeroAngle:70f,Vector3.Angle(actual,expected)));
     public Vector2 CurrentProgress(DeadBugGamingPoseScorer scorer,RhythmBodyTarget a,RhythmBodyTarget b)
     {
-        if (scorer.BirdDogTargets != null)
+        if (scorer.BirdDogTargets != null || scorer.DeadBugTargets != null)
         {
             TryEndpoint(scorer,a,out float arm,out _);
             TryEndpoint(scorer,b,out float leg,out _);

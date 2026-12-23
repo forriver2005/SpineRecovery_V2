@@ -86,6 +86,7 @@ namespace BridgeWave
         }
         public void ResetSession()
         {
+            if (input != null) input.EndThreshold();
             Session = new BridgeWaveSession(game.standardTrack, game.totalCount, game.tolerance,
                 game.speedPx, game.bottomY - game.topY, game.stepPx);
             game.presentationTime = 0;
@@ -112,6 +113,8 @@ namespace BridgeWave
             input.CancelCalibration();
             ResetSession();
             input.ResetWaveHeight();
+            input.BeginThreshold(startMenu.SelectedDifficultyKey);
+            Session.TargetReached = () => input.TargetReached;
             game.height = 0f;
             SpineFlowTrainingSession.BeginGameTraining(startMenu.SelectedDifficultyKey);
             countdown = DeadBugCountdownController.DefaultCountdownSeconds;

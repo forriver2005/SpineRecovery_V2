@@ -196,7 +196,7 @@ public sealed partial class GameTrainingAssessment : MonoBehaviour
         double delay=Summary.IsContinuous?0:rules.MatchedDelay;
         double hold=Math.Max(0,Math.Min(now-delay,p.lower)-Math.Max(before-delay,p.top));
         float low=Entry.menu.SelectedDifficultyKey=="simple"?.10f:Entry.menu.SelectedDifficultyKey=="hard"?.18f:.15f;
-        bool good=usable&&quality>=Threshold&&Mathf.Abs(rules.Progress-rules.CoachProgress)<=GameDifficultyPolicy.BridgeProgressTolerance(Entry.menu.SelectedDifficultyKey);
+        bool good=usable&&rules.MatchesHipCoach();
         attempt.Step(dt,hold,usable,rules.Quality>0&&rules.Progress<=low,good,now>=p.lower);
         double achieved=Summary.IsContinuous?attempt.LongestHold:attempt.TotalHold;
         Summary.RecordDose(index,achieved,attempt.LongestHold,attempt.Completed,

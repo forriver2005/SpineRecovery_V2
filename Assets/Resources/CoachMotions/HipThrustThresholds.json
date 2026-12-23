@@ -1,0 +1,67 @@
+{
+    "schemaVersion": 2,
+    "coachType": "",
+    "scaleRule": "",
+    "bodyScale": 0.0,
+    "sourceStart": 0,
+    "actionId": "5",
+    "motionSha256": "10d61c72e748fa841238005c0c2cb03822ea183e856d736669e6b7d2d7f1c42d",
+    "actionClass": "ab",
+    "actionName": "臀桥",
+    "actionVersion": 1,
+    "segmentIndex": 0,
+    "startFrame": 0,
+    "parts": [
+        "Hips"
+    ],
+    "levels": [
+        {
+            "name": "难度 1",
+            "frame": 28,
+            "time": 0.9365692138671875,
+            "targets": [
+                {
+                    "part": "Hips",
+                    "displacement": {
+                        "x": -0.0039159441366791729,
+                        "y": 0.014612473547458649,
+                        "z": -0.00043456064304336905
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        },
+        {
+            "name": "难度 2",
+            "frame": 44,
+            "time": 1.4693756103515626,
+            "targets": [
+                {
+                    "part": "Hips",
+                    "displacement": {
+                        "x": -0.008132257498800755,
+                        "y": 0.05406923592090607,
+                        "z": -0.00481736846268177
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        },
+        {
+            "name": "难度 3",
+            "frame": 66,
+            "time": 2.20196533203125,
+            "targets": [
+                {
+                    "part": "Hips",
+                    "displacement": {
+                        "x": -0.010609215125441552,
+                        "y": 0.08781801909208298,
+                        "z": -0.018835632130503656
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        }
+    ]
+}

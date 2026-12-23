@@ -1,29 +1,11 @@
-using System;
 using UnityEngine;
 using Bone = UnityEngine.HumanBodyBones;
 
 // One A pose per participant/session. Only the immutable admin data is shared.
 public sealed class BirdDogThresholds
 {
-    [Serializable] sealed class Document
-    {
-        public int schemaVersion, startFrame;
-        public string actionClass, motionSha256;
-        public Level[] levels;
-    }
-    [Serializable] sealed class Level
-    {
-        public string name;
-        public Target[] targets, mirrorTargets;
-    }
-    [Serializable] sealed class Target
-    {
-        public string part;
-        public Vector3 displacement;
-    }
-
     static readonly string[] Parts = { "LeftHand", "RightHand", "LeftUpperLeg", "RightUpperLeg" };
-    static Vector3[,] targets;
+    ActionThresholds.Profile targets;
     // Calibration of the source rig for the SHA above. Replaying the three source
     // frames gives legLength * |JSON hand delta| / |rig hand delta| = 0.67165.
     // Scene rigs have different display scales and even negative humanScale.
@@ -39,41 +21,6 @@ public sealed class BirdDogThresholds
     float scale;
     Animator owner;
     public bool Ready => owner != null;
-
-    static int Index(string key) => key switch
-    {
-        "简单" or "simple" => 0,
-        "标准" or "中等" or "standard" => 1,
-        "困难" or "hard" => 2,
-        _ => -1
-    };
-
-    static Vector3[,] Load()
-    {
-        var asset = Resources.Load<TextAsset>("CoachMotions/BirdDogThresholds");
-        var data = asset ? JsonUtility.FromJson<Document>(asset.text) : null;
-        if (data == null || data.schemaVersion != 2 || data.actionClass != "abb" ||
-            data.startFrame != 0 || data.levels?.Length != 3 ||
-            data.motionSha256 != "4aa028f02255c93b15bcf76270e9e4dc23f8840003006d17dcf9c7d803181683")
-            throw new InvalidOperationException("Invalid BirdDogThresholds resource");
-        var result = new Vector3[3,4];
-        foreach (var level in data.levels)
-        {
-            int row = Index(level.name);
-            if (row < 0 || level.targets?.Length != 2 || level.mirrorTargets?.Length != 2)
-                throw new InvalidOperationException("Incomplete bird dog level: " + level.name);
-            foreach (var pair in new[] { level.targets, level.mirrorTargets })
-            foreach (var target in pair)
-            {
-                int col = Array.IndexOf(Parts, target.part);
-                float magnitude = target.displacement.sqrMagnitude;
-                if (col < 0 || result[row,col] != Vector3.zero || !(magnitude > 0) || float.IsInfinity(magnitude))
-                    throw new InvalidOperationException("Invalid bird dog target: " + target.part);
-                result[row,col] = target.displacement;
-            }
-        }
-        return result;
-    }
 
     public void Reset() => owner = null;
 
@@ -115,7 +62,7 @@ public sealed class BirdDogThresholds
         if (!(scale > 1e-6f) || float.IsInfinity(scale)) return false;
         for (int i = 0; i < 4; i++)
             if (!Feature(user, i, out start[i])) return false;
-        targets ??= Load();
+        targets ??= ActionThresholds.Get(ActionThresholds.Bird);
         owner = user;
         return true;
     }
@@ -123,19 +70,17 @@ public sealed class BirdDogThresholds
     public bool Measure(Animator user, RhythmBodyTarget limb, string difficulty, out float progress)
     {
         progress = 0;
-        int col = (int)limb, row = Index(difficulty);
-        if (!user || user != owner || row < 0 || col < 0 || col >= 4 ||
+        int col = (int)limb;
+        if (!user || user != owner || col < 0 || col >= Parts.Length ||
             !Feature(user, col, out var current)) return false;
-        Vector3 d = targets[row,col];
-        progress = Vector3.Dot(basis * (current - start[col]), d) / d.sqrMagnitude;
-        return !float.IsNaN(progress) && !float.IsInfinity(progress);
+        return targets.Measure(difficulty, Parts[col], basis * (current - start[col]), out progress);
     }
 
     public bool Hit(Animator user, RhythmBodyTarget limb, string difficulty, out float score)
     {
         bool valid = Measure(user, limb, difficulty, out float p);
         score = valid ? 100f * Mathf.Clamp01(p) : 0;
-        if (!valid || p < 1f) return false;
+        if (!valid || p < ActionThresholds.Target) return false;
         // A weight shift can also move the supporting limb past a short
         // target. Attribute the extension to the more advanced side.
         var opposite = limb switch

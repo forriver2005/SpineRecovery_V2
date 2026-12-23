@@ -1,27 +1,31 @@
 {
     "schemaVersion": 2,
-    "actionId": "2",
-    "motionSha256": "3aaf855da406fa27063639db9a980cfbce0217bafa11e777d44f4e231d07f6ee",
+    "coachType": "smplx.stable.v1",
+    "scaleRule": "pelvis-neck + mean(hip-knee-ankle), start of clip, metres",
+    "bodyScale": 1.1258177757263184,
+    "sourceStart": 0,
+    "actionId": "smplx_p07",
+    "motionSha256": "c948d5da7bf3cabcb7303587cc0c3aeaac42a63e3a130e8054ff1dd12a369ad3",
     "actionClass": "ab",
-    "actionName": "卧位猫test",
-    "actionVersion": 1,
+    "actionName": "卧位猫",
+    "actionVersion": 2,
     "segmentIndex": 0,
-    "startFrame": 259,
+    "startFrame": 128,
     "parts": [
-        "Hips"
+        "Chest"
     ],
     "levels": [
         {
             "name": "简单",
-            "frame": 277,
-            "time": 9.2332763671875,
+            "frame": 249,
+            "time": 8.299965858459473,
             "targets": [
                 {
-                    "part": "Hips",
+                    "part": "Chest",
                     "displacement": {
-                        "x": 0.0010823914781212807,
-                        "y": -0.018974164500832559,
-                        "z": 0.010463577695190907
+                        "x": -0.005727170500904322,
+                        "y": 0.004168817773461342,
+                        "z": -0.011100823059678078
                     }
                 }
             ],
@@ -29,15 +33,15 @@
         },
         {
             "name": "标准",
-            "frame": 287,
-            "time": 9.566619873046875,
+            "frame": 261,
+            "time": 8.699976921081543,
             "targets": [
                 {
-                    "part": "Hips",
+                    "part": "Chest",
                     "displacement": {
-                        "x": -0.0007737988489679992,
-                        "y": -0.048710040748119357,
-                        "z": 0.02897307090461254
+                        "x": -0.0070176441222429279,
+                        "y": 0.009776216000318528,
+                        "z": -0.021909397095441819
                     }
                 }
             ],
@@ -45,15 +49,15 @@
         },
         {
             "name": "困难",
-            "frame": 295,
-            "time": 9.833282470703125,
+            "frame": 272,
+            "time": 9.066633224487305,
             "targets": [
                 {
-                    "part": "Hips",
+                    "part": "Chest",
                     "displacement": {
-                        "x": -0.002062296262010932,
-                        "y": -0.07417698949575424,
-                        "z": 0.04971933737397194
+                        "x": -0.014354757033288479,
+                        "y": 0.011970117688179016,
+                        "z": -0.02887040004134178
                     }
                 }
             ],

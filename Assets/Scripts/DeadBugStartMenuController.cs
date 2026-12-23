@@ -16,7 +16,8 @@ public class DeadBugStartMenuController : MonoBehaviour
     public Func<bool> ExternalTrainingStart { get; set; }
     internal bool UsesCustomStartMenu { private get; set; }
     public bool IsFlowTestCalibrationBypassed => poseScorer != null && poseScorer.IsFlowTestCalibrationBypassed;
-    public string SelectedDifficultyKey => selectedDifficulty == Difficulty.Simple ? "simple" : selectedDifficulty == Difficulty.Hard ? "hard" : "standard";
+    private string thresholdLevel;
+    public string SelectedDifficultyKey => thresholdLevel ?? (selectedDifficulty == Difficulty.Simple ? "simple" : selectedDifficulty == Difficulty.Hard ? "hard" : "standard");
     public Button TrainingStartButton => startButton;
     public bool IsTrainingMenuVisible => menuRoot != null && menuRoot.activeSelf;
 
@@ -1538,15 +1539,22 @@ public class DeadBugStartMenuController : MonoBehaviour
         SelectDifficulty(Difficulty.Hard);
     }
 
-    private void SelectDifficulty(Difficulty difficulty)
+    internal void SelectWorkoutLevel(string id)
+    {
+        SelectDifficulty(id == "simple" ? Difficulty.Simple : id == "hard" ? Difficulty.Hard : Difficulty.Standard, id);
+    }
+
+    private void SelectDifficulty(Difficulty difficulty, string workoutLevel = null)
     {
         string prescribed = SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPrescriptionDifficulty;
+        thresholdLevel = prescribed ?? workoutLevel;
+        if (thresholdLevel == "simple" || thresholdLevel == "standard" || thresholdLevel == "hard")
+            thresholdLevel = null;
         if (prescribed != null)
             difficulty = prescribed == "simple" ? Difficulty.Simple : prescribed == "hard" ? Difficulty.Hard : Difficulty.Standard;
         selectedDifficulty = difficulty;
 
-        string difficultyKey = difficulty == Difficulty.Simple ? "simple" :
-            difficulty == Difficulty.Hard ? "hard" : "standard";
+        string difficultyKey = SelectedDifficultyKey;
         if (practiceSessionController != null)
         {
             practiceSessionController.SetCoachingDifficultyKey(difficultyKey);
@@ -1556,6 +1564,7 @@ public class DeadBugStartMenuController : MonoBehaviour
         {
             coachActionController.SetActionStateName(GetSelectedActionStateName());
             coachActionController.SetTrainingDifficulty(GetCoachTrainingDifficulty(difficulty));
+            coachActionController.SetThresholdLevel(thresholdLevel);
         }
 
         SetButtonSelected(simpleDifficultyButton, difficulty == Difficulty.Simple);

@@ -206,7 +206,8 @@ public sealed class GameWorkoutScene : MonoBehaviour
             bridgeWave.ReturnToSetup();
         }
         menu.ShowMenu();
-        if (difficulty == "simple") menu.SelectSimpleDifficulty();
+        if (ActionThresholds.BaseKey(actionId) != null) menu.SelectWorkoutLevel(difficulty);
+        else if (difficulty == "simple") menu.SelectSimpleDifficulty();
         else if (difficulty == "hard") menu.SelectHardDifficulty();
         else menu.SelectStandardDifficulty();
         if (taikoNightAction != null) taikoNightAction.SetWorkoutDifficulty(difficulty);

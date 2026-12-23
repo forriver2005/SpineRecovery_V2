@@ -75,7 +75,7 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
     private float pendingRoundScore;
 
     private readonly LyingCatThresholds thresholds = new LyingCatThresholds();
-    private string level;
+    private string level = "standard";
     private const float restProgress = LyingCatThresholds.Rest;
     private const float enterProgress = LyingCatThresholds.Target;
     private float tolerance;
@@ -159,12 +159,24 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         return pose.Supported && thresholds.Measure(avatar, level, out float p) && p <= restProgress;
     }
 
+    // The legacy preset controls timing and feedback only. Keep the exact
+    // threshold identifier even when a new level uses the medium timing preset.
+    public void SetThresholdLevel(string id)
+    {
+        if (!ActionThresholds.Get(ActionThresholds.Cat).Supports(id))
+            throw new System.ArgumentException("Unknown lying cat level: " + id);
+        if (level != id) { preparationSeen = false; ResetRound(); }
+        DifficultyMode = id == "simple" ? HipThrustDifficultyMode.Easy :
+            id == "hard" ? HipThrustDifficultyMode.Hard : HipThrustDifficultyMode.Medium;
+        ApplyDifficultyProfile(DifficultyMode);
+        level = id;
+        DifficultyChanged?.Invoke(DifficultyMode);
+    }
+
     public void SetDifficultyMode(HipThrustDifficultyMode mode)
     {
-        if (DifficultyMode != mode) { preparationSeen = false; ResetRound(); }
-        DifficultyMode = mode;
-        ApplyDifficultyProfile(mode);
-        DifficultyChanged?.Invoke(mode);
+        SetThresholdLevel(mode == HipThrustDifficultyMode.Easy ? "simple" :
+            mode == HipThrustDifficultyMode.Hard ? "hard" : "standard");
     }
 
     private void ApplyDifficultyProfile(HipThrustDifficultyMode mode)
@@ -172,15 +184,12 @@ public sealed class LyingCatHoldScorer : MonoBehaviour, ITaikoHoldScorer
         switch (mode)
         {
             case HipThrustDifficultyMode.Easy:
-                level = "simple";
                 tolerance = 3.50f; targetHoldSeconds = 0.15f; maximumStableSpeed = 1.00f;
                 break;
             case HipThrustDifficultyMode.Hard:
-                level = "hard";
                 tolerance = 2.30f; targetHoldSeconds = 0.30f; maximumStableSpeed = 0.65f;
                 break;
             default:
-                level = "standard";
                 tolerance = 2.90f; targetHoldSeconds = 0.20f; maximumStableSpeed = 0.80f;
                 break;
         }

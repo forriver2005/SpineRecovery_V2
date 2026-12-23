@@ -35,6 +35,8 @@ public sealed class HipThrustHoldRule
         { raise=.15f; enter=.40f; exit=.28f; rest=.15f; enterQuality=50; validQuality=45; entryScore=80; maximumSeconds=5; }
     }
 
+    internal void UseRecordedTarget() => enter = ActionThresholds.Target;
+
     public void Step(float progress, float quality, float deltaTime, bool validInput,float eligibleHoldDelta=-1)
     {
         InputValid = validInput && deltaTime<=.1001f && !float.IsNaN(progress) && !float.IsInfinity(progress)

@@ -1,0 +1,67 @@
+{
+    "schemaVersion": 2,
+    "coachType": "",
+    "scaleRule": "",
+    "bodyScale": 0.0,
+    "sourceStart": 0,
+    "actionId": "6",
+    "motionSha256": "0430a93d62582f28b52b86971926ea058705201850f11e29460e45f0e005474c",
+    "actionClass": "ab",
+    "actionName": "卷腹",
+    "actionVersion": 2,
+    "segmentIndex": 0,
+    "startFrame": 966,
+    "parts": [
+        "Chest"
+    ],
+    "levels": [
+        {
+            "name": "难度 1",
+            "frame": 991,
+            "time": 33.0255126953125,
+            "targets": [
+                {
+                    "part": "Chest",
+                    "displacement": {
+                        "x": 0.0015540075255557895,
+                        "y": 0.0072697061114013199,
+                        "z": -0.0010215986985713244
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        },
+        {
+            "name": "难度 2",
+            "frame": 1009,
+            "time": 33.62908935546875,
+            "targets": [
+                {
+                    "part": "Chest",
+                    "displacement": {
+                        "x": 0.01275233831256628,
+                        "y": 0.04439479485154152,
+                        "z": -0.0013025538064539433
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        },
+        {
+            "name": "难度 3",
+            "frame": 1018,
+            "time": 33.92578125,
+            "targets": [
+                {
+                    "part": "Chest",
+                    "displacement": {
+                        "x": 0.014905750751495362,
+                        "y": 0.05203003063797951,
+                        "z": -0.003641663584858179
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        }
+    ]
+}

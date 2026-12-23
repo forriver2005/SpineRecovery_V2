@@ -14,6 +14,12 @@ public static class BirdDogThresholdVerification
     [Serializable] class Level { public Target[] targets, mirrorTargets; public int frame; }
     [Serializable] class Target { public string part; public Vector3 displacement; }
     static Data data;
+    static Target[] Pair(int index, bool leftHand)
+    {
+        var level = data.levels[index];
+        string hand = leftHand ? "LeftHand" : "RightHand";
+        return Array.Exists(level.targets, t => t.part == hand) ? level.targets : level.mirrorTargets;
+    }
     static CoachMotionPackage library;
     static object Get(object obj,string field) => obj.GetType().GetField(field,Flags).GetValue(obj);
     static void Set(object obj,string field,object value) => obj.GetType().GetField(field,Flags).SetValue(obj,value);
@@ -93,7 +99,7 @@ public static class BirdDogThresholdVerification
                 foreach(float ratio in new[]{0f,.5f,.999f,1.001f,1.1f,.5f,0f})
                 {
                     Apply(handler,rest);
-                    Offset(user,mirror?data.levels[k].mirrorTargets:data.levels[k].targets,ratio,ratio);
+                    Offset(user,Pair(k,mirror),ratio,ratio);
                     Check(Reached(part)==(ratio>=1)&&Reached(leg)==(ratio>=1),$"{scene} {k} {mirror} {ratio}");
                 }
                 var frames=library.segments[segment].frames;
@@ -129,7 +135,7 @@ public static class BirdDogThresholdVerification
             hold.Tick(.05f,true);
             Check(!hold.Accepted,"Rest hold");
             bool left=hold.FirstTarget==RhythmBodyTarget.LeftHand||hold.SecondTarget==RhythmBodyTarget.LeftHand;
-            Offset(user,left?data.levels[k].mirrorTargets:data.levels[k].targets,1.01f,1.01f);
+            Offset(user,Pair(k,left),1.01f,1.01f);
             hold.Tick(.05f,true);
             Check(hold.Accepted&&hold.ValidSeconds>.049,"Hold missed "+scene+" "+Keys[k]);
             hold.Tick(.05f,false);
@@ -181,7 +187,7 @@ public static class BirdDogThresholdVerification
                     {
                         bool mirrored=(a==RhythmBodyTarget.RightFoot) ^ (scenario=="opposite");
                         float ratio=scenario=="below"?.999f:1.001f;
-                        Offset(user,mirrored?data.levels[k].mirrorTargets:data.levels[k].targets,
+                        Offset(user,Pair(k,mirrored),
                             scenario=="leg"?0:ratio,scenario=="arm"?0:ratio);
                     }
                     Call(scorer,"ScoreCurrentPose",1f/60);

@@ -186,10 +186,15 @@ public static class ActionThresholds
         string key = BaseKey(action) ?? throw new ArgumentException("Unregistered action: " + action);
         var b = Registry[key];
         var doc = JsonUtility.FromJson<Document>(json);
+        // The same P04 bake was exported left-hand first in v1 and right-hand first in v2.
+        // Validate each layout separately. Measurement is keyed by anatomical part.
+        bool leftFirst = key == Bird && doc?.actionVersion == 1;
+        var primary = leftFirst ? b.mirrors : b.parts;
+        var opposite = leftFirst ? b.parts : b.mirrors;
         if (doc == null || doc.schemaVersion != 2 || doc.actionId != b.sourceId ||
-            doc.actionVersion != 2 || doc.actionClass != b.kind || doc.motionSha256 != b.motion ||
+            (!leftFirst && doc.actionVersion != 2) || doc.actionClass != b.kind || doc.motionSha256 != b.motion ||
             doc.startFrame != b.start || doc.segmentIndex != 0 || doc.levels == null || doc.levels.Length == 0 ||
-            doc.parts?.Length != b.parts.Length || !new HashSet<string>(doc.parts).SetEquals(b.parts))
+            doc.parts?.Length != primary.Length || !new HashSet<string>(doc.parts).SetEquals(primary))
             throw new InvalidDataException("Incompatible recording or layout: " + key);
 
         if (doc.coachType != "smplx.stable.v1" || doc.sourceStart != 0 ||
@@ -205,8 +210,8 @@ public static class ActionThresholds
             if (string.IsNullOrWhiteSpace(id) || rows.ContainsKey(id))
                 throw new InvalidDataException("Missing or duplicate level: " + id);
             var row = new Dictionary<string, Vector3>();
-            AddParts(row, level.targets, b.parts);
-            AddParts(row, level.mirrorTargets, b.mirrors);
+            AddParts(row, level.targets, primary);
+            AddParts(row, level.mirrorTargets, opposite);
             rows.Add(id, row);
             ids.Add(id);
         }

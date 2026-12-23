@@ -113,6 +113,33 @@ public static class ClinicalPrescriptionVerification
         string[] expected = { "P16", "P16", "P05", "P05", "P06", "P06", "P03", "P03" };
         string Code(string action) => (string)protocol.Invoke(null, new object[] { action });
         Check((string)sceneAction.Invoke(null, new object[] { "AppShell" }) == "spine_relax", "Preview selects P16");
+        var previewStep = service.CurrentPlan.actions[0];
+        var paired = service.CurrentPlan.actions[1];
+        try
+        {
+            foreach (var route in new[] {
+                ("curl_up_flat", "P12"),
+                ("dead_bug_legs_easy", "P17"),
+                ("side_bridge_straight_left", "P18"),
+                ("side_bridge_straight_right", "P19"),
+                ("side_leg_lift_left", "P20"),
+                ("side_leg_lift_right", "P21"),
+                ("curl_up_overhead", "P22"),
+            })
+            {
+                previewStep.actionId = route.Item1 + "_coach";
+                paired.actionId = route.Item1 + "_game";
+                Check(PrescriptionSequence.TryGetOrderedSteps(service.CurrentPlan, out _), route.Item1 + " pair");
+                Check(Code((string)sceneAction.Invoke(null, new object[] { "AppShell" })) == route.Item2, route.Item1);
+                paired.actionId = "spine_relax_game";
+                Check(!PrescriptionSequence.TryGetOrderedSteps(service.CurrentPlan, out _), "reject mixed preview");
+            }
+        }
+        finally
+        {
+            previewStep.actionId = "spine_relax_coach";
+            paired.actionId = "spine_relax_game";
+        }
         try
         {
             for (int i = 2; i < expected.Length; i++)
@@ -241,6 +268,35 @@ public static class ClinicalPrescriptionVerification
                 row.prescriptionModeSkipped && row.completedRepetitions == 0 && !row.scoreAvailable),
                 "Model preview reports neither repetitions nor scores");
             service.ClearCurrentPlan();
+            foreach (var key in new[] { "side_bridge_straight", "side_leg_lift" })
+            {
+                var pair = Enumerable.Range(0, 4).Select(i => {
+                    var step = JsonUtility.FromJson<TrainingAction>(JsonUtility.ToJson(steps[i % 2]));
+                    step.actionId = key + (i < 2 ? "_left" : "_right") + (i % 2 == 0 ? "_coach" : "_game");
+                    if (i % 2 != 0) step.sets = 2;
+                    return step;
+                }).ToArray();
+                plan.actions = pair.Skip(2).Concat(pair.Take(2)).ToArray();
+                Check(!PrescriptionSequence.TryGetOrderedSteps(plan, out _), "Reject right side first");
+                plan.actions = pair;
+                pair[3].reps++;
+                Check(!PrescriptionSequence.TryGetOrderedSteps(plan, out _), "Reject different side doses");
+                pair[3].reps--;
+                if (gender == "male") plan.actions = pair.Concat(steps.Skip(2)).ToArray();
+                Check(TrainingSessionService.PreparePrescriptionPlan(plan), key + " bilateral preview validates");
+                Set(service, "CurrentPlan", plan);
+                Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), key + " bilateral starts");
+                var nextSide = typeof(TrainingSessionService).GetProperty("HasNextPreviewSide", Private);
+                Check((bool)nextSide.GetValue(service) && service.CurrentPrescriptionItemNumber == 1, "Starts on left");
+                Check((string)Call(service, "AdvancePreview") == "AppShell" && !(bool)nextSide.GetValue(service) &&
+                    service.CurrentPrescriptionItemNumber == 1, "Continue to right within one item");
+                Check((string)Call(service, "AdvancePreview") == (gender == "male" ? "maleBirdDogPractice" : null),
+                    "Right side leads to next action or end");
+                var rows = JsonUtility.FromJson<ScoreExport>(SpineFlowTrainingSession.CaptureUnifiedResult()).actionResults;
+                Check(rows.Length == 4 && rows.All(row => row.prescriptionModeSkipped &&
+                    row.completedRepetitions == 0 && !row.scoreAvailable), "Both sides remain unscored");
+                service.ClearCurrentPlan();
+            }
             plan.actions = steps.Take(2).ToArray();
             Check(TrainingSessionService.PreparePrescriptionPlan(plan), "Standalone preview validates");
             Set(service, "CurrentPlan", plan);

@@ -5,6 +5,15 @@ import org.json.JSONObject
 
 /** Bundled routes. The model preview uses the app shell for both V2 result slots. */
 internal enum class BuiltInExercise(val key: String, val legacyNumber: String, val coach: String, val game: String, vararg val names: String) {
+    CURL_UP_FLAT("curl_up_flat", "curl_up_flat", "AppShell", "AppShell", "卷腹 · 手臂平放"),
+    DEAD_BUG_LEGS_EASY("dead_bug_legs_easy", "dead_bug_legs_easy", "AppShell", "AppShell", "死虫 · 只动腿简单"),
+    SIDE_BRIDGE_STRAIGHT("side_bridge_straight", "side_bridge_straight", "AppShell", "AppShell", "直腿侧桥（双侧）"),
+    SIDE_LEG_LIFT("side_leg_lift", "side_leg_lift", "AppShell", "AppShell", "双腿侧抬（双侧）"),
+    SIDE_BRIDGE_STRAIGHT_LEFT("side_bridge_straight_left", "side_bridge_straight_left", "AppShell", "AppShell", "左侧桥 · 直腿"),
+    SIDE_BRIDGE_STRAIGHT_RIGHT("side_bridge_straight_right", "side_bridge_straight_right", "AppShell", "AppShell", "右侧桥 · 直腿"),
+    SIDE_LEG_LIFT_LEFT("side_leg_lift_left", "side_leg_lift_left", "AppShell", "AppShell", "左侧卧 · 双腿侧抬"),
+    SIDE_LEG_LIFT_RIGHT("side_leg_lift_right", "side_leg_lift_right", "AppShell", "AppShell", "右侧卧 · 双腿侧抬"),
+    CURL_UP_OVERHEAD("curl_up_overhead", "curl_up_overhead", "AppShell", "AppShell", "卷腹 · 双臂过头"),
     SPINE_RELAX("spine_relax", "spine_relax", "AppShell", "AppShell", "放松脊柱"),
     DEAD_BUG("dead_bug", "7", "DeadBugPractice", "DeadBug_RingSkinC_Recorded", "死虫", "死虫式"),
     BIRD_DOG("bird_dog", "8", "BirdDogPractice", "BirdDog_RingSkinC_Recorded", "鸟狗", "鸟狗式"),
@@ -26,6 +35,7 @@ internal enum class BuiltInExercise(val key: String, val legacyNumber: String, v
     HIP_THRUST_CURVE("hip_thrust_curve", "hip_thrust_curve", "HipThrustPractice", "BridgeWave_StandardFollow", "臀桥 · 曲线");
 
     companion object {
+        fun isPreview(key: String) = forKey(key)?.coach == "AppShell"
         fun forKey(key: String) = entries.singleOrNull { it.key == key }
         // Older recordings reused numbers. Require the matching number and display name.
         fun forLegacy(id: String, name: String): BuiltInExercise? =
@@ -108,8 +118,8 @@ data class AdmissionPrescriptionV2(
                         it.movementVariant in listOf("arms_only", "legs_only", "combined")) &&
                     (it.gameVariant == null || it.gameVariant in listOf("normal", "star") && it.action in listOf("dead_bug", "bird_dog") && it.holdSeconds > 0) } &&
                 parsed.distinctBy { it.itemId }.size == parsed.size &&
-                parsed.none { it.action == "spine_relax" && it.asset != null } &&
-                parsed.filterNot { it.action == "spine_relax" }.map { it.asset != null }.distinct().size <= 1) { "处方条目或剂量异常" }
+                parsed.none { BuiltInExercise.isPreview(it.action) && it.asset != null } &&
+                parsed.filterNot { BuiltInExercise.isPreview(it.action) }.map { it.asset != null }.distinct().size <= 1) { "处方条目或剂量异常" }
             return AdmissionPrescriptionV2(json.getLong("orderId"), version, json.getString("resourceManifestSha256"), parsed)
         }
 

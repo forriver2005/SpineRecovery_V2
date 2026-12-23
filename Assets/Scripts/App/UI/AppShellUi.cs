@@ -371,7 +371,7 @@ namespace SpineRecovery.App
                 QuestionnaireUi.Muted, TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 430f, 342f, 56f);
             QuestionnaireUi.Label(content, "姿态模型", 17, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 24f, 490f, 330f, 30f);
-            QuestionnaireUi.Label(content, "36组 1M · 专项增强", 16, QuestionnaireUi.Accent,
+            QuestionnaireUi.Label(content, "v2 · 18 个动作", 16, QuestionnaireUi.Accent,
                 TextAnchor.MiddleLeft, FontStyle.Normal, 24f, 526f, 330f, 46f);
             QuestionnaireUi.PillButton(content, "动作示范库", 20f, 590f, 350f, 46f, false, OpenActionLibrary);
             CoachAvatarPicker.Bind(QuestionnaireUi.PillButton(content, "切换教练", 20f, 648f, 350f, 46f, false, null));

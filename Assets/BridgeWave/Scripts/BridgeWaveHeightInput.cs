@@ -6,114 +6,63 @@ namespace BridgeWave
     // then advance one shared height for rendering and judging every game frame.
     internal sealed class WaveHeightFilter
     {
-        float value, velocity, target, lead, age, previous, direction;
-        bool ready;
-        float peakWaist, priorLift, restWaist;
-        bool returned;
+        // WaistExcursion is relative to the accepted lying calibration, in degrees.
+        // Keep the range fixed across repetitions, including partial lifts.
+        const float RestDegrees = 4f;
+        const float TopDegrees = 22f;
+        float value, velocity, target, previous, missingSeconds;
+        bool ready, usingWaist;
 
         internal void Reset() => ready = false;
 
-        float FloorCorrected(float raw, float? waistDegrees)
+        static float WaistHeight(float angle, float torso)
         {
-            // A small residual in the torso estimate is common after lowering.
-            // Keep a continuous exit from rest, also when the waist is unavailable.
-            float baseHeight = raw * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.09f, .16f, raw));
-            if (!waistDegrees.HasValue || waistDegrees.Value < -12f || waistDegrees.Value > 55f)
-            {
-                priorLift = 0f;
-                return baseHeight;
-            }
-
-            float angle = waistDegrees.Value;
-            // Require two elevated samples with matching torso motion. No
-            // knowledge of the track, score or elapsed repetition time.
-            float lift = raw >= .48f && angle >= 9f ? angle : 0f;
-            float confirmed = Mathf.Min(lift, priorLift);
-            priorLift = lift;
-            if (confirmed > 0f)
-            {
-                if (returned) peakWaist = 0f;
-                returned = false;
-                peakWaist = Mathf.Max(peakWaist, confirmed);
-            }
-            // Only a real descent close to the calibrated mat can set the
-            // next rest angle. Never redefine a half hold as the new zero.
-            float floor = .75f;
-            if (peakWaist > 0f)
-            {
-                float band = Mathf.Clamp(.2f * peakWaist, 2f, 5.5f);
-                if (!returned && angle <= band && raw <= .42f)
-                {
-                    returned = true;
-                    restWaist = angle;
-                }
-                if (returned)
-                {
-                    restWaist = Mathf.Min(restWaist, angle);
-                    floor = Mathf.Clamp(restWaist + 1.35f, .75f, band + .5f);
-                }
-                else floor = band;
-            }
-            // Blend back to the torso estimate as the waist rises. If the
-            // sensors disagree strongly, keep the raised torso visible.
-            float rise = Mathf.InverseLerp(floor, floor + 4f, angle);
-            float raised = Mathf.InverseLerp(.42f, .65f, raw);
-            return Mathf.Min(baseHeight, Mathf.SmoothStep(0f, 1f, Mathf.Max(rise, raised)));
+            float height = Mathf.InverseLerp(RestDegrees, TopDegrees, angle);
+            // A belt tilt alone shouldn't raise the ball while the model is flat.
+            // Once the torso has lifted, the waist controls the entire descent.
+            float supported = Mathf.InverseLerp(.10f, .70f, torso);
+            return Mathf.Min(height, supported);
         }
 
         internal void Sample(float raw, float? waistDegrees, float seconds)
         {
-            if (!ready || seconds > .25f)
+            bool restart = !ready || seconds > .25f;
+            float angle = waistDegrees.GetValueOrDefault();
+            bool valid = waistDegrees.HasValue && angle >= -12f && angle <= 55f;
+            if (restart || valid) missingSeconds = 0f;
+            if (!valid && !restart && usingWaist)
             {
-                peakWaist = priorLift = restWaist = 0f;
-                returned = false;
+                // Ignore a short dropout instead of alternating input scales.
+                missingSeconds += Mathf.Max(0f, seconds);
+                if (missingSeconds < .15f) return;
             }
-            raw = FloorCorrected(Mathf.Clamp01(raw), waistDegrees);
-            age = 0f;
-            if (!ready || seconds > .25f)
+
+            raw = Mathf.Clamp01(raw);
+            float next = valid ? WaistHeight(angle, raw)
+                : raw * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.09f, .16f, raw));
+            usingWaist = valid;
+            if (restart)
             {
                 ready = true;
-                direction = lead = velocity = 0f;
-                previous = target = value = raw;
+                velocity = 0f;
+                previous = target = value = next;
                 return;
             }
 
-            // Only reject implausible isolated jumps. Gradual motion, including
-            // direction changes, does not have to clear a movement threshold.
-            float dt = Mathf.Clamp(seconds, 1f / 60f, .1f);
-            float jump = Mathf.Max(.24f, dt * 6f);
-            float next = Mathf.Abs(raw - target) > jump && Mathf.Abs(raw - previous) > jump
-                ? target : raw;
-            // Consistent slow changes deserve the same response as a fast
-            // lift. Alternating noise cancels out in this direction estimate.
-            float sign = Mathf.Clamp((next - previous) / (.12f * dt), -1f, 1f);
-            direction = Mathf.Lerp(direction, sign, 1f - Mathf.Exp(-dt / .085f));
-            previous = raw;
-            // Give small changes a long time constant only when settled.
-            // A sustained slow lift still moves on every sample and can build
-            // speed without crossing a hard release threshold.
-            float change = Mathf.Max(Mathf.Abs(next - target), .08f * Mathf.Abs(velocity));
-            change = Mathf.Max(change, .10f * Mathf.Abs(direction));
-            float response = Mathf.SmoothStep(1f - Mathf.Exp(-dt / .47f), 1f,
-                Mathf.InverseLerp(.04f, .095f, change));
-            if (next > 0f && next < 1f) next = Mathf.Lerp(target, next, response);
-            float rate = (next - target) / dt;
-            // A small bounded lead during sustained motion offsets damping.
-            // Fade it between samples so a stopped stream never drifts away.
-            float trend = Mathf.Sign(rate) * Mathf.Min(Mathf.Abs(rate), Mathf.Max(0f, Mathf.Sign(rate) * velocity));
-            lead = Mathf.Clamp(trend * .024f, -.08f, .08f);
-            target = next;
+            // Reject a single implausible jump, but accept a confirmed change.
+            float jump = Mathf.Max(.24f, Mathf.Min(seconds, .1f) * 6f);
+            if (Mathf.Abs(next - target) <= jump || Mathf.Abs(next - previous) <= jump)
+                target = next;
+            previous = next;
         }
 
         internal float Advance(float seconds)
         {
             if (!ready || seconds <= 0f) return ready ? value : 0f;
             float dt = Mathf.Min(seconds, .05f);
-            float goal = Mathf.Clamp01(target + lead * Mathf.Clamp01(1f - age / .05f));
-            float motion = Mathf.Max(Mathf.Abs(goal - value), .06f * Mathf.Abs(velocity));
-            float damping = Mathf.SmoothStep(.085f, .043f, Mathf.InverseLerp(.015f, .095f, motion));
-            value = Mathf.SmoothDamp(value, goal, ref velocity, damping, 4.5f, dt);
-            age += seconds;
+            float motion = Mathf.Max(Mathf.Abs(target - value), .06f * Mathf.Abs(velocity));
+            float damping = Mathf.SmoothStep(.13f, .06f, Mathf.InverseLerp(.02f, .10f, motion));
+            value = Mathf.SmoothDamp(value, target, ref velocity, damping, 4.5f, dt);
             if (target == 0f && value < .009f) value = velocity = 0f;
             if (target == 1f && value > .999f) { value = 1f; velocity = 0f; }
             return Mathf.Clamp01(value);

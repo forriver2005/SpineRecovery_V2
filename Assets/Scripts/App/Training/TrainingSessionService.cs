@@ -272,14 +272,29 @@ namespace SpineRecovery.App
         }
 
         internal bool ShowingRelaxPreview => IsV2Prescription && !openingSurvey && !HasPendingFeedback &&
-            SpineFlowTrainingSession.HasMobileSession && CurrentStep.actionId == "spine_relax_coach";
+            SpineFlowTrainingSession.HasMobileSession && PreviewAction != null;
+        internal string PreviewAction => IsV2Prescription && CurrentStep.actionId.EndsWith("_coach", StringComparison.Ordinal)
+            ? PrescriptionSequence.PreviewKey(CurrentStep.actionId) : null;
+        internal string PreviewName => CurrentStep.actionName;
+        internal string PreviewDose => $"{CurrentPlan.actions[actionOffset + 1].sets} 组 × {CurrentPlan.actions[actionOffset + 1].reps} 次";
+
+        internal bool HasNextPreviewSide => actionOffset + 2 < CurrentPlan.actions.Length &&
+            CurrentPlan.actions[actionOffset + 2].prescriptionItemId == CurrentStep.prescriptionItemId;
+
+        // Only consume this side's two unscored modes. A second side belongs to the same item.
+        private string AdvancePreview()
+        {
+            SpineFlowTrainingSession.SkipCurrentPrescriptionStep();
+            AdvanceStep();
+            SpineFlowTrainingSession.SkipCurrentPrescriptionStep();
+            return HasNextStepInItem || HasNextPrescriptionItem ? AdvanceStep() : null;
+        }
 
         internal void ContinueRelaxPreview()
         {
             if (!ShowingRelaxPreview) return;
-            // Viewing a model is neither a measured repetition nor a reason to ask for skip feedback.
-            SkipRemainingModes();
-            if (HasNextPrescriptionItem) LoadPrescriptionScene(AdvanceStep());
+            var next = AdvancePreview();
+            if (next != null) LoadPrescriptionScene(next);
             else FinishAndReturn();
         }
 

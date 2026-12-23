@@ -5,7 +5,7 @@ using UnityEngine.UI;
 
 namespace SpineRecovery.App
 {
-    // Only the P16 prescription view creates this component. Other AppShell pages stay offline.
+    // Only the model preview view creates this component. Other AppShell pages stay offline.
     internal sealed class RelaxPosePreview : MonoBehaviour
     {
         private Animator avatar;
@@ -42,13 +42,15 @@ namespace SpineRecovery.App
                 retryButton.gameObject.SetActive(true);
                 return;
             }
-            CoachCalibrationPanel.Prepare(this, source, "spine_relax", phase, hint, action =>
+            var selected = FiveImuVmcSession.ActionForScene(gameObject.scene.name);
+            CoachCalibrationPanel.Prepare(this, source, selected, phase, hint, action =>
             {
                 retry = action;
                 retryButton.gameObject.SetActive(action != null);
             }, () =>
             {
                 FrameSupinePose();
+                hint.text = PrescriptionSequence.PreviewHint(selected) ?? "";
                 live = true;
                 retryButton.gameObject.SetActive(true);
             });
@@ -67,6 +69,8 @@ namespace SpineRecovery.App
             Vector3 head = Bone(HumanBodyBones.Head);
             Vector3 across = Bone(HumanBodyBones.LeftUpperArm) - Bone(HumanBodyBones.RightUpperArm);
             Vector3 forward = Vector3.ProjectOnPlane(across, Vector3.up).normalized;
+            if (forward.sqrMagnitude < .5f || Mathf.Abs(across.normalized.y) > .7f)
+                forward = Vector3.Cross(Vector3.up, head - hips).normalized;
             if (forward.sqrMagnitude < .5f) forward = Vector3.forward;
             Quaternion angle = Quaternion.LookRotation(forward, Vector3.up) * Quaternion.Euler(18f, 18f, 0f);
             float radius = Vector3.Distance(hips, head);

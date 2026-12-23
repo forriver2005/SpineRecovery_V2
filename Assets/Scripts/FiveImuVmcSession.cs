@@ -107,7 +107,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     {
         var training = AppBootstrap.Instance?.Training;
         if (scene == "AppShell")
-            return training?.ShowingRelaxPreview == true ? "spine_relax" : null;
+            return training?.ShowingRelaxPreview == true ? training.PreviewAction : null;
         return ResolveAction(scene, training?.CurrentMovementVariant);
     }
 

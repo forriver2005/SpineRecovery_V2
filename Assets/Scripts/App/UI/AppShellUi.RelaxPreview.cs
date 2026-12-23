@@ -16,13 +16,14 @@ namespace SpineRecovery.App
         {
             var canvas = CreateCanvas(root);
             var content = canvas.transform;
-            var title = CreateLabel(content, "放松脊柱", Vector2.zero, 36);
+            var title = CreateLabel(content, training.PreviewName, Vector2.zero, 36);
             title.fontStyle = FontStyle.Bold;
             title.rectTransform.anchorMin = title.rectTransform.anchorMax = new Vector2(.5f, .9f);
             var caption = CreateLabel(content, "模型预览 · 不计次、不评分", Vector2.zero, 23);
             caption.color = QuestionnaireUi.Muted;
             caption.rectTransform.anchorMin = caption.rectTransform.anchorMax = new Vector2(.5f, .84f);
-            var next = CreateButton(content, training.HasNextPrescriptionItem ? "继续下一动作" : "结束预览",
+            var next = CreateButton(content, training.HasNextPreviewSide ? "继续右侧" :
+                training.HasNextPrescriptionItem ? "继续下一动作" : "结束预览",
                 Vector2.zero, training.ContinueRelaxPreview, 460, 100);
             var buttonRect = (RectTransform)next.transform;
             buttonRect.anchorMin = buttonRect.anchorMax = new Vector2(.5f, .11f);
@@ -68,7 +69,7 @@ namespace SpineRecovery.App
                 return;
             }
             foreach (var renderer in renderers) renderer.updateWhenOffscreen = true;
-            var input = new GameObject("P16 patient input");
+            var input = new GameObject("Preview patient input");
             input.SetActive(false);
             input.transform.SetParent(root, false);
             input.AddComponent<uOSC.uOscServer>().UseLoopbackInput(FiveImuVmcSession.Port);
@@ -86,7 +87,7 @@ namespace SpineRecovery.App
             rect.anchorMin = rect.anchorMax = new Vector2(.5f, .19f);
             retry.gameObject.SetActive(false);
             preview.Configure(target, camera, light, phase, hint, retry);
-            caption.text = "实时预览 · 36组 1M · 不计次、不评分";
+            caption.text = $"v2 · {training.PreviewDose} · 不计次、不评分";
             if (Application.isPlaying && FindObjectOfType<AudioListener>() == null)
                 camera.gameObject.AddComponent<AudioListener>();
             input.SetActive(true);

@@ -87,7 +87,7 @@ namespace SpineRecovery.App
                 MobileUi.Asset(hit.transform, "Chevron", 282, 16, 16, 16);
                 var plan = MobileUi.ReadJson<TrainingPlan>(row.planJson);
                 bool previewOnly = plan?.prescriptionContractVersion == 2 && plan.actions?.Length > 0 &&
-                    plan.actions.All(step => step?.actionId == "spine_relax_coach" || step?.actionId == "spine_relax_game");
+                    plan.actions.All(step => PrescriptionSequence.PreviewKey(step?.actionId) != null);
                 bool finished = row.FinishedTraining;
                 string state = previewOnly ? "模型预览" : row.endReason == "LEGACY_IMPORT" ? "导入记录" : finished ? "已完成" :
                     row.ReachedEnd ? "全部跳过" : string.IsNullOrEmpty(row.endReason) ? "进行中" : "中途停止";

@@ -12,7 +12,7 @@ public static class ThresholdSourceVerification
     {
         public string actionId, motionSha256;
         public float bodyScale;
-        public int startFrame;
+        public int startFrame, actionVersion;
         public Level[] levels;
     }
     [Serializable] class Level { public int frame; public Part[] targets; }
@@ -36,7 +36,7 @@ public static class ThresholdSourceVerification
     static void VerifyBake(string key,string asset)
     {
         var doc=JsonUtility.FromJson<Recording>(Resources.Load<TextAsset>("CoachMotions/"+asset+"Thresholds").text);
-        var directory=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),doc.actionId,"2");
+        var directory=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),doc.actionId,doc.actionVersion.ToString());
         using var sha=System.Security.Cryptography.SHA256.Create();
         if(BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(Path.Combine(directory,"motion.json"))))
             .Replace("-","").ToLowerInvariant()!=doc.motionSha256) throw new Exception("Source mismatch "+key);
@@ -59,6 +59,7 @@ public static class ThresholdSourceVerification
             Vector3 J(int n)=>Joint(f,n);
             return (part switch {
                 "Hips"=>J(0)-J(6), "Chest"=>J(6)-J(0),
+                "LeftHand"=>J(20)-J(0), "RightUpperLeg"=>Vector3.Lerp(J(5),J(8),.7f)-J(0),
                 "RightHand"=>J(21)-J(0), "LeftUpperLeg"=>Vector3.Lerp(J(4),J(7),.7f)-J(0),
                 _=>throw new Exception(part)
             })/scale;

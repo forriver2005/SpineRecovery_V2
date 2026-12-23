@@ -85,6 +85,16 @@ public static class UnifiedThresholdVerification
         if (action == ActionThresholds.Bird)
         {
             invalid = JsonUtility.FromJson<Document>(json);
+            invalid.actionVersion = 2;
+            Reject(action, invalid); // A v1 layout cannot be relabelled as v2.
+            invalid.parts = new[] { "RightHand", "LeftUpperLeg" };
+            foreach (var l in invalid.levels)
+                (l.targets, l.mirrorTargets) = (l.mirrorTargets, l.targets);
+            var v2 = ActionThresholds.Parse(action, JsonUtility.ToJson(invalid));
+            foreach (var l in invalid.levels)
+            foreach (var pair in new[] { l.targets, l.mirrorTargets })
+            foreach (var t in pair)
+                Check(v2.Measure(l.name, t.part, t.displacement, out var p) && p == 1f, "P04 v2 " + t.part);
             invalid.levels[0].mirrorTargets = invalid.levels[0].targets;
             Reject(action, invalid);
         }

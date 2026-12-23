@@ -8,14 +8,14 @@
 
 | 文件名 | 管理员动作 | 患者端内置资源 | 适用游戏 |
 | --- | --- | --- | --- |
-| bird_dog.json | smplx_p04，v2，起始帧 123 | CoachMotions/BirdDogThresholds | 普通、星轨保持、三段保持 |
+| bird_dog.json | smplx_p04，v1 左手右腿为主（兼容 v2 右手左腿为主），起始帧 123 | CoachMotions/BirdDogThresholds | 普通、星轨保持、三段保持 |
 | cat_camel.json | smplx_p07，v2，起始帧 139 | CoachMotions/LyingCatThresholds | 星轨敲鼓、保持 |
 | side_bridge.json | smplx_p08，v2，起始帧 142 | CoachMotions/SideBridgeThresholds | 左右侧动态、左右侧保持 |
 | hip_thrust.json | smplx_p11，v2，起始帧 138 | CoachMotions/HipThrustThresholds | 曲线跟随、保持 |
 | curl_up.json | smplx_p10，v2，起始帧 136 | CoachMotions/CrunchThresholds | 星轨敲鼓、保持 |
 | dead_bug.json | smplx_p01，v2，起始帧 116 | CoachMotions/DeadBugThresholds | 普通、星轨保持、三段保持 |
 
-六个动作均采用 SMPL-X v2 录制。患者端以准备姿态的骨盆至颈部距离加双腿平均骨长归一化，并将目标部位运动转换至录制起始姿态的坐标系。模型未映射颈骨时，以左右上臂根部的中点估算颈部位置。旧版阈值文件与新版本不兼容。鸟狗和死虫的手相对髋部测量，腿部取膝至脚的 70% 位置。卷腹和卧位猫测量胸部相对髋部的位移，臀桥和侧桥测量髋部相对胸部的位移。右侧桥在身体坐标系内镜像后使用左侧目标。侧桥的阈值来自管理员左侧桥 P08 录制，与旧游戏示范片段不同。旧片段部分循环的幅度不足以达到新困难档，不能据此推定示范回放一定满分。曲线跟随在保持段同时检查高度目标和轨道命中。
+六个动作均采用 SMPL-X，阈值格式 schemaVersion 为 2。鸟狗按 actionVersion 校验主侧，两个版本使用同一录制哈希，按部位名称读取向量。患者端以准备姿态的骨盆至颈部距离加双腿平均骨长归一化，并将目标部位运动转换至录制起始姿态的坐标系。模型未映射颈骨时，以左右上臂根部的中点估算颈部位置。其他五项的 actionVersion 必须为 2。鸟狗和死虫的手相对髋部测量，腿部取膝至脚的 70% 位置。卷腹和卧位猫测量胸部相对髋部的位移，臀桥和侧桥测量髋部相对胸部的位移。右侧桥在身体坐标系内镜像后使用左侧目标。侧桥的阈值来自管理员左侧桥 P08 录制，与旧游戏示范片段不同。旧片段部分循环的幅度不足以达到新困难档，不能据此推定示范回放一定满分。曲线跟随在保持段同时检查高度目标和轨道命中。
 
 只调整同一录制的目标向量或新增档位时只需替换对应 JSON。切换录制、起始姿态、部位或测量方式时，需要重新验证并登记对应的坐标和骨骼绑定。
 
@@ -39,4 +39,4 @@
 & $unityEditor -batchmode -quit -projectPath $PWD -executeMethod UnifiedThresholdVerification.Run -logFile "$PWD/output/unified-check.log"
 ```
 
-日志应包含 `UNIFIED THRESHOLDS PASS`、`BIRDSIM PASS` 和 `CATSIM PASS`。设置 `MOTION_LIBRARY` 可追加六份录制的骨骼向量校验。每个动作按表中 ID 读取 `<ID>/2/motion.json` 和 `<ID>/2/coach.bin`。场景边界测试另用原有 Unity 录制库中的死虫、臀桥和卷腹起始姿态，按新目标向量验证达标判定。
+日志应包含 `UNIFIED THRESHOLDS PASS`、`BIRDSIM PASS` 和 `CATSIM PASS`。设置 `MOTION_LIBRARY` 可追加六份录制的骨骼向量校验。每个动作按表中 ID 和阈值文件中的 actionVersion 读取 `<ID>/<actionVersion>/motion.json` 和 `<ID>/<actionVersion>/coach.bin`。场景边界测试另用原有 Unity 录制库中的死虫、臀桥和卷腹起始姿态，按新目标向量验证达标判定。

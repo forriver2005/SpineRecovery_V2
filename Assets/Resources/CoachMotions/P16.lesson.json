@@ -1,0 +1,39 @@
+{
+  "protocol": "P16",
+  "motionSha256": "6cae3f626a10231ebd8c4712ba8b0185127a070dcdba5e53e1b8c5938f484289",
+  "phases": [
+    {
+      "target": "Hug",
+      "start": 30,
+      "peak": 94,
+      "release": 111,
+      "end": 175,
+      "simple": 0.3,
+      "standard": 0.5,
+      "hard": 0.55,
+      "rest": 0.18
+    },
+    {
+      "target": "Hug",
+      "start": 228,
+      "peak": 293,
+      "release": 315,
+      "end": 384,
+      "simple": 0.3,
+      "standard": 0.5,
+      "hard": 0.55,
+      "rest": 0.18
+    },
+    {
+      "target": "Hug",
+      "start": 429,
+      "peak": 497,
+      "release": 507,
+      "end": 575,
+      "simple": 0.3,
+      "standard": 0.5,
+      "hard": 0.55,
+      "rest": 0.18
+    }
+  ]
+}

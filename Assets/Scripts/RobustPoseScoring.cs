@@ -185,6 +185,9 @@ public sealed class RobustPoseScoringEngine : IDisposable
         public float weight;
     }
 
+    // Wrist positions constrain reaching direction, but don't determine forearm pronation.
+    internal bool CompareArmDirections { get; set; }
+
     public RobustPoseScoringEngine(RobustPoseScoringSettings settings)
     {
         this.settings = settings ?? new RobustPoseScoringSettings();
@@ -358,6 +361,10 @@ public sealed class RobustPoseScoringEngine : IDisposable
         float effectiveMaximum = Mathf.Max(
             effectivePerfect + 1f,
             maximum - settings.sensorNoiseDeadZone);
+        Quaternion userFrame = default, coachFrame = default;
+        bool directions = CompareArmDirections &&
+            AnatomicalMotionScoringEngine.TryGetBodyFrame(userAnimator, out userFrame) &&
+            AnatomicalMotionScoringEngine.TryGetBodyFrame(coachAnimator, out coachFrame);
         bool hasHumanoidMusclePoses =
             useHumanoidMuscleSpace &&
             TryCaptureHumanoidPoses(userAnimator, coachAnimator);
@@ -367,7 +374,22 @@ public sealed class RobustPoseScoringEngine : IDisposable
             HumanBodyBones bone = bones[index];
             PoseBodyRegion region = GetRegion(bone);
             float actualError;
-            if (hasHumanoidMusclePoses)
+            if (directions && (region == PoseBodyRegion.LeftArm || region == PoseBodyRegion.RightArm))
+            {
+                var child = bone switch
+                {
+                    HumanBodyBones.LeftUpperArm => HumanBodyBones.LeftLowerArm,
+                    HumanBodyBones.RightUpperArm => HumanBodyBones.RightLowerArm,
+                    HumanBodyBones.LeftLowerArm => HumanBodyBones.LeftHand,
+                    HumanBodyBones.RightLowerArm => HumanBodyBones.RightHand,
+                    _ => HumanBodyBones.LastBone
+                };
+                if (child == HumanBodyBones.LastBone) continue;
+                Vector3 Direction(Animator avatar, Quaternion frame) => Quaternion.Inverse(frame) *
+                    (avatar.GetBoneTransform(child).position - avatar.GetBoneTransform(bone).position);
+                actualError = Vector3.Angle(Direction(userAnimator, userFrame), Direction(coachAnimator, coachFrame));
+            }
+            else if (hasHumanoidMusclePoses)
             {
                 if (bone == HumanBodyBones.Hips)
                 {

@@ -21,7 +21,8 @@ internal sealed class CoachLessonData
         {
             "LeftArm" => Mask.LeftArm, "RightArm" => Mask.RightArm,
             "LeftLeg" => Mask.LeftLeg, "RightLeg" => Mask.RightLeg,
-            "Lower" or "Arch" => Mask.Torso, _ => Mask.None
+            "Lower" or "Arch" => Mask.Torso,
+            "Hug" => Mask.LeftLeg | Mask.RightLeg | Mask.LeftArm | Mask.RightArm, _ => Mask.None
         };
         [NonSerialized] private Bone[] bones;
         internal Bone[] Bones => bones ??= Region switch
@@ -30,17 +31,20 @@ internal sealed class CoachLessonData
             Mask.RightArm => new[] { Bone.RightUpperArm, Bone.RightLowerArm },
             Mask.LeftLeg => new[] { Bone.LeftUpperLeg, Bone.LeftLowerLeg },
             Mask.RightLeg => new[] { Bone.RightUpperLeg, Bone.RightLowerLeg },
+            _ when target == "Hug" => new[] { Bone.LeftUpperLeg, Bone.LeftLowerLeg, Bone.RightUpperLeg, Bone.RightLowerLeg,
+                Bone.LeftUpperArm, Bone.LeftLowerArm, Bone.RightUpperArm, Bone.RightLowerArm },
             _ => null
         };
     }
 
     public string protocol, motionSha256;
     public Phase[] phases;
+    internal bool IsRelax => protocol == "P16";
     internal bool IsCat => protocol == "P07";
     internal string TargetAt(int segment) => phases[(segment - 1) / 2].target;
     internal string VoiceKey => IsCat ? "catcamel_cycle" : protocol switch
     {
-        "P03" => "deadbug_legs_only", "P05" => "birddog_arms_only", _ => "birddog_legs_only"
+        "P03" => "deadbug_legs_only", "P05" => "birddog_arms_only", "P16" => "spine_relax", _ => "birddog_legs_only"
     };
 
     internal static bool IsBundled(string code) =>
@@ -88,14 +92,15 @@ internal sealed class CoachLessonData
 
     internal CoachMotionPackage Build(CoachMotionPackage recording)
     {
-        if (phases?.Length != 2 || phases[0] == null || phases[1] == null)
-            throw new InvalidDataException("需要两个教学目标");
+        if (phases?.Length != (IsRelax ? 3 : 2) || Array.Exists(phases, p => p == null))
+            throw new InvalidDataException("教学目标数量与动作不匹配");
         var frames = recording.segments[0].frames;
         var pair = phases[0].Region | phases[1].Region;
         bool validPair = protocol switch
         {
             "P03" or "P06" => pair == (Mask.LeftLeg | Mask.RightLeg),
             "P05" => pair == (Mask.LeftArm | Mask.RightArm),
+            "P16" => Array.TrueForAll(phases, p => p.target == "Hug"),
             "P07" => phases[0].target == "Lower" && phases[1].target == "Arch" &&
                 phases[0].end == phases[1].start,
             _ => false
@@ -122,7 +127,7 @@ internal sealed class CoachLessonData
                 Vector2.Dot(lower, arch) >= 0)
                 throw new InvalidDataException("下腰和弓腰需要位于中立位两侧");
         }
-        else
+        else if (!IsRelax)
         {
             // Catch a mirrored label before it sends cues to the wrong tracker.
             foreach (var p in phases)
@@ -146,9 +151,9 @@ internal sealed class CoachLessonData
             }
         }
 
-        var segments = new CoachMotionSegment[6];
+        var segments = new CoachMotionSegment[2 * phases.Length + 2];
         segments[0] = Segment("准备", new[] { Copy(ready, 0) }, Mask.None);
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < phases.Length; i++)
         {
             var phase = phases[i];
             var move = Slice(frames, phase.start, phase.peak);
@@ -156,15 +161,21 @@ internal sealed class CoachLessonData
             var peak = move[move.Length - 1];
             CoachMotionFrame.AlignSegmentEndpoints(move, ready, peak);
             CoachMotionFrame.AlignSegmentEndpoints(back, peak, ready);
-            string label = IsCat ? (i == 0 ? "下腰" : "弓腰") :
-                protocol == "P03" ? "放下" : "伸展";
+            string limb = phase.Region switch
+            {
+                Mask.LeftArm => "左手", Mask.RightArm => "右手",
+                Mask.LeftLeg => "左腿", Mask.RightLeg => "右腿", _ => ""
+            };
+            string label = IsRelax ? "双手抱膝，靠近胸前" : IsCat ? (i == 0 ? "下腰" : "弓腰") :
+                limb + (protocol == "P03" ? "伸直放下" : protocol == "P05" ? "向前伸" : "向后伸");
+            string returnLabel = IsRelax ? "松开双手，双脚放回" : IsCat ? (i == 0 ? "经过中立位" : "回位") : limb + "缓慢收回";
             segments[1 + i * 2] = Segment(label, move, phase.Region);
-            segments[2 + i * 2] = Segment(IsCat && i == 0 ? "经过中立位" : "回位", back, Mask.None);
+            segments[2 + i * 2] = Segment(returnLabel, back, Mask.None);
         }
-        segments[5] = Segment("完成", new[] { Copy(ready, 0) }, Mask.None);
+        segments[segments.Length - 1] = Segment("完成", new[] { Copy(ready, 0) }, Mask.None);
         return new CoachMotionPackage
         {
-            actionId = IsCat ? "cat_camel" : protocol == "P03" ? "dead_bug" : "bird_dog",
+            actionId = IsRelax ? "spine_relax" : IsCat ? "cat_camel" : protocol == "P03" ? "dead_bug" : "bird_dog",
             packageId = VoiceKey, packageVersion = recording.packageVersion, sourceClipName = recording.sourceClipName,
             displayName = recording.displayName, fps = recording.fps, libraryFirstFrame = frames[0], libraryPreparationFrame = ready,
             segments = segments, lesson = this

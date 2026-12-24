@@ -240,6 +240,7 @@ public class KeyframeCoachMotionBackend : ICoachMotionBackend, IDisposable
         }
 
         poseHandler.SetHumanPose(ref pose);
+        if (package.lesson?.IsRelax == true) SpineRecovery.App.RelaxPosePreview.FitRecordedGrip(animator);
     }
 
     public void Dispose()

@@ -284,9 +284,9 @@ public class SceneSwitcher : MonoBehaviour
         if (scene == PlayBackScene &&
             AppBootstrap.Instance?.GetComponent<AppShellUi>()?.IsBrowsingAuxiliaryScene == true)
             return false;
-        return (LumbarCoachMode.ForScene(scene) != null && !CoachModeNavigation.IsSupportedCoachScene(scene)) ||
-            (scene == PlayBackScene && LumbarCoachMode.ForScene(ReplaySessionContext.ReturnPracticeScene) != null &&
-             !CoachModeNavigation.IsSupportedCoachScene(ReplaySessionContext.ReturnPracticeScene));
+        string practice = scene == PlayBackScene ? ReplaySessionContext.ReturnPracticeScene : scene;
+        return TrainingActionCatalog.LessonForScene(practice) == TrainingActionCatalog.SpineRelax ||
+            (LumbarCoachMode.ForScene(practice) != null && !CoachModeNavigation.IsSupportedCoachScene(practice));
     }
 
     private static string ResolveReplayReturnScene(

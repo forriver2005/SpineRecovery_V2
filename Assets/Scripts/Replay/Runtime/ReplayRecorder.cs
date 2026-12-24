@@ -269,6 +269,7 @@ public sealed class ReplayRecorder : MonoBehaviour
     public void Cancel()
     {
         if (State == ReplayRecorderState.Idle ||
+            State == ReplayRecorderState.Committing ||
             State == ReplayRecorderState.Committed ||
             State == ReplayRecorderState.Cancelled ||
             State == ReplayRecorderState.Faulted)

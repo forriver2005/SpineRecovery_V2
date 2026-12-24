@@ -6,12 +6,14 @@ using UnityEngine;
 public partial class PoseScorer
 {
     CoachLessonEvidence lessonEvidence;
+    internal string LessonCorrection => voiceManager != null ? voiceManager.MovementCorrection : null;
     internal int CompletedLessonCycles => lessonEvidence?.CompleteCycles ?? 0;
 
     internal void ConfigureLesson(Animator coach, CoachMotionPackage package)
     {
         lessonEvidence = new CoachLessonEvidence(coach, userAnimator, package, preparationMinSupportDropTorsoRatio);
-        if (!package.lesson.IsCat)
+        if (package.lesson.IsRelax) scoringBones = lessonEvidence.ScoringBones(1);
+        else if (!package.lesson.IsCat)
         {
             var first = lessonEvidence.ScoringBones(1);
             var second = lessonEvidence.ScoringBones(3);
@@ -28,9 +30,12 @@ public partial class PoseScorer
         var info = currentSegmentInfo;
         var imu = FiveImuVmcSession.ForScene(gameObject.scene);
         bool hit = false;
-        bool valid = guidanceInputIsFresh && !HasHardPoseConstraint() &&
-            lessonEvidence.Observe(userAnimator, info.segmentIndex, coachingDifficultyKeyOverride ?? "standard",
+        bool fresh = guidanceInputIsFresh && !HasHardPoseConstraint();
+        bool valid = fresh && lessonEvidence.Observe(userAnimator, info.segmentIndex, coachingDifficultyKeyOverride ?? "standard",
                 imu?.CalibrationGeneration ?? 0, out hit);
+        bool movement = coachController != null && coachController.Lesson?.IsCat == false;
+        if (movement && info.segmentKind == TrainingSegmentKind.Preparation &&
+            ShowRecordedDeadBugAllLimbFeedback(valid)) return;
         string correction = null;
         if (valid && info.segmentKind == TrainingSegmentKind.CoreAction)
         {
@@ -49,7 +54,14 @@ public partial class PoseScorer
             }
         }
         else ResetLumbarTargetFeedback(false);
-        voiceManager?.ObserveLessonCorrection(correction, correction != null);
+        if (movement)
+        {
+            bool missed = fresh && !hit && info.segmentKind == TrainingSegmentKind.CoreAction &&
+                coachController.IsHoldingAtSegment && !coachController.IsPreparingRepetition;
+            var (hint, supportCue) = missed ? lessonEvidence.Correction(info.segmentIndex) : (null, null);
+            voiceManager?.ObserveMovementCorrection(coachController, hint, supportCue);
+        }
+        else voiceManager?.ObserveLessonCorrection(correction, correction != null);
         bodyPartFeedback?.Hide();
         if (modelBodyPartHighlighter == null) return;
         if (modelBodyPartHighlighter.TargetAnimator != userAnimator)
@@ -215,7 +227,7 @@ internal sealed class CoachTargetCriterion
             quality >= (leg ? GameDifficultyPolicy.LegHitThreshold(difficulty) : (difficulty == "simple" ? 35f : difficulty == "hard" ? 60f : 45f));
     }
 
-    internal static bool TabletopTrackerMatches(float[] trackers, BodyPart part)
+    internal static bool TabletopTrackerMatches(float[] trackers, BodyPart part, float armTolerance = 25f)
     {
         if (trackers.Length != 20) return false;
         int i = part switch
@@ -230,7 +242,7 @@ internal sealed class CoachTargetCriterion
         if (!(norm > 0.000001f) || float.IsInfinity(norm)) return false;
         // Same sensor axis as CoachCalibrationPanel and elevation tolerance as start_pose_fit.
         float angle = Vector3.Angle(q.normalized * Vector3.down, Vector3.up);
-        return Mathf.Abs(angle - (i < 8 ? 0f : 90f)) <= (i < 8 ? 25f : 45f);
+        return Mathf.Abs(angle - (i < 8 ? 0f : 90f)) <= (i < 8 ? armTolerance : 45f);
     }
 
     bool HipReached(Animator user, Reference r, string difficulty)

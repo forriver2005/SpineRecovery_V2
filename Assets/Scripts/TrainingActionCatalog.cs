@@ -62,8 +62,12 @@ public static class TrainingActionCatalog
         }
     }
 
+    internal static readonly LimbLesson SpineRelax = new LimbLesson("SpineRelaxPractice", "AppShell", null, "spine_relax",
+        "脊柱放松", "仰卧屈膝，双脚踩地，双臂放在体侧。双手抱住双膝，缓慢靠近胸前。保持自然呼吸，再松手放回双脚。");
+
     private static readonly LimbLesson[] LimbLessons =
     {
+        SpineRelax,
         new LimbLesson("BirdDogArmsOnlyPractice", "BirdDogPractice", "arms_only", "birddog_arms_only",
             "鸟狗式 · 只动手", "双手双膝撑地。跟随教练交替向前伸出一只手，再收回。双膝保持支撑。"),
         new LimbLesson("BirdDogLegsOnlyPractice", "BirdDogPractice", "legs_only", "birddog_legs_only",
@@ -79,10 +83,13 @@ public static class TrainingActionCatalog
         return null;
     }
 
+    internal static LimbLesson LessonForModelAction(string action) =>
+        Array.Find(LimbLessons, lesson => lesson.ModelAction == action);
+
     internal static LimbLesson LessonForVariant(string baseScene, string variant)
     {
         foreach (var lesson in LimbLessons)
-            if (baseScene == lesson.BaseScene && variant == lesson.Variant) return lesson;
+            if (variant != null && baseScene == lesson.BaseScene && variant == lesson.Variant) return lesson;
         return null;
     }
 

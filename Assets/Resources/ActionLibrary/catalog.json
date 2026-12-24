@@ -239,6 +239,34 @@
       "motionPath": "ActionLibrary/Motions/clip_22",
       "source": "11_深蹲双腿硬拉/1/11_v1.motion.json",
       "viewAngle": 70
+    },
+    {
+      "id": "deadbug_legs_only",
+      "displayName": "死虫 · 只动腿",
+      "motionPath": "CoachMotions/P03.motion",
+      "source": "Recordings-1225/死虫只动腿/coach.bin",
+      "viewAngle": 70
+    },
+    {
+      "id": "birddog_arms_only",
+      "displayName": "鸟狗 · 只动手",
+      "motionPath": "CoachMotions/P05.motion",
+      "source": "Recordings-1225/鸟狗只动手/coach.bin",
+      "viewAngle": 90
+    },
+    {
+      "id": "birddog_legs_only",
+      "displayName": "鸟狗 · 只动腿",
+      "motionPath": "CoachMotions/P06.motion",
+      "source": "Recordings-1225/鸟狗只动腿/coach.bin",
+      "viewAngle": 90
+    },
+    {
+      "id": "spine_relax",
+      "displayName": "脊柱放松",
+      "motionPath": "CoachMotions/P16.motion",
+      "source": "Recordings-1225/放松脊柱/coach.bin",
+      "viewAngle": 70
     }
   ]
 }

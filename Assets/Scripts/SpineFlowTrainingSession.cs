@@ -466,6 +466,9 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             return null;
         }
 
+        if (action.actionId == "spine_relax_coach")
+            return ResolveSceneForGender(TrainingActionCatalog.SpineRelax.PrescriptionScene, IsMaleMobileSession);
+
         var entry = TrainingActionCatalog.Find(action.actionId);
         if (entry != null)
         {
@@ -741,6 +744,21 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true
             ? instance?.FindPlannedAction("game")?.holdSeconds ?? -1 : -1;
 
+    // P16 uses the prescription's second slot for a measured, unscored follow-along.
+    internal static void RecordRelaxProgress(int completed, int duration)
+    {
+        var session = instance;
+        if (session == null || !session.unifiedSession || session.prescriptionGameCompleted ||
+            session.unifiedActions[session.unifiedActionOffset].actionId != "spine_relax_game") return;
+        var measurement = session.gameMeasurement ??= CreateUnavailableMeasurement("game");
+        measurement.completedRepetitions = completed;
+        measurement.durationSeconds = duration;
+        measurement.trackingQuality = "measured";
+        if (completed == GetPlannedTrainingVolume("game", 1, 1).TotalRepetitions)
+            MarkPrescriptionGameCompleted(completed);
+        else session.SaveUnifiedCheckpoint();
+    }
+
     public static void MarkPrescriptionGameCompleted(int completedRepetitions)
     {
         if (instance == null || SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription != true ||
@@ -758,7 +776,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         var measurement = mode == "coach" ? session.coachMeasurement : session.gameMeasurement;
         session.previousPrescriptionActions.Add(session.BuildActionResult(action, mode,
             measurement ?? CreateUnavailableMeasurement(mode)));
-        if (mode == "game" && measurement != null)
+        if (mode == "game" && measurement != null && action.actionId != "spine_relax_game")
             session.previousPrescriptionGames.Add(session.BuildGameResult(action, measurement));
         session.SelectPrescriptionStep(offset);
         session.prescriptionGameCompleted = false;
@@ -1404,7 +1422,7 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         var measurement = mode == "coach" ? coachMeasurement : gameMeasurement;
         if (measurement != null || mode == "game" && prescriptionGameCompleted)
             actions.Add(BuildActionResult(current, mode, measurement ?? CreateUnavailableMeasurement(mode)));
-        if (mode == "game" && gameMeasurement != null)
+        if (mode == "game" && gameMeasurement != null && current.actionId != "spine_relax_game")
             games.Add(BuildGameResult(current, gameMeasurement));
         bool finished = (prescriptionGameCompleted || prescriptionGameSkipped) && unifiedActionOffset + 1 == unifiedActions.Length;
         bool skipped = actions.Exists(action => action.trainingMode == "game" && action.prescriptionModeSkipped);
@@ -1558,6 +1576,9 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
         string mode,
         ModeMeasurement measurement)
     {
+        int planned = SafeRepetitionProduct(action.sets, action.reps);
+        bool countTargets = mode == "coach" && (action.actionId == "spine_relax_coach" ||
+            TrainingActionCatalog.LessonForVariant(TrainingActionCatalog.Find(action.actionId)?.Coach, action.movementVariant) != null);
         return new ActionResultPayload
         {
             actionId = action.actionId,
@@ -1571,9 +1592,9 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
                 coachTimelineStatus == CoachTimelineStatus.Completed : unifiedSession ? prescriptionGameCompleted :
                     measurement.finalResult != null && measurement.finalResult.Finished && !measurement.finalResult.Preview,
             prescriptionModeSkipped = mode == "coach" ? prescriptionCoachSkipped : prescriptionGameSkipped,
-            plannedRepetitions = SafeRepetitionProduct(action.sets, action.reps),
+            plannedRepetitions = planned,
             completedRepetitions = mode == "game" && prescriptionGameCompleted && action.prescriptionItemId > 0
-                ? SafeRepetitionProduct(action.sets, action.reps) : measurement.completedRepetitions,
+                ? planned : measurement.completedRepetitions,
             durationSeconds = measurement.durationSeconds,
             averageScore = measurement.averageScore,
             rawAverageScore = measurement.rawAverageScore,
@@ -1591,7 +1612,9 @@ public sealed class SpineFlowTrainingSession : MonoBehaviour
             metrics = new MetricPayload(),
             metricsAvailable = false,
             warnings = new WarningPayload[0],
-            passed = measurement.IsAcceptable,
+            // Timeline completion controls navigation. A new lesson passes only after its full dose.
+            passed = action.actionId == "spine_relax_game" ? prescriptionGameCompleted :
+                measurement.IsAcceptable && (!countTargets || measurement.completedRepetitions >= planned),
             cheatingDetected = false
         };
     }

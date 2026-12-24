@@ -106,7 +106,7 @@ namespace SpineRecovery.App
                 return;
             }
             Page("训练已暂停", calibrationRequired ? "请完成当前动作校准后继续训练" :
-                canSkip ? "跳过动作将跳过本动作剩余的教练和游戏" : "");
+                canSkip ? $"跳过动作将跳过本动作剩余的{RemainingModes}" : "");
             float y = 145;
             if (!calibrationRequired)
             {
@@ -140,7 +140,7 @@ namespace SpineRecovery.App
             page.SetText("Txt_Context", actionName + " · 游戏模式" +
                 (sets == null ? "" : $" · 第 {sets.CurrentSet} / {sets.Sets} 组"));
             page.SetText("Txt_Hint", calibrationRequired ? "请完成当前动作校准后继续训练" :
-                canSkip ? "跳过动作将跳过本动作剩余的教练和游戏" : "");
+                canSkip ? $"跳过动作将跳过本动作剩余的{RemainingModes}" : "");
             void Bind(string key, bool show, UnityEngine.Events.UnityAction action)
             {
                 var button = page.GetButton(key);
@@ -262,10 +262,13 @@ namespace SpineRecovery.App
             TutorialUI.Button(card, font, text, new Vector2(0, y), new Vector2(660, 94), action, 36);
         }
 
+        private string RemainingModes => TrainingActionCatalog.LessonForScene(gameObject.scene.name) ==
+            TrainingActionCatalog.SpineRelax ? "教练和自主跟练" : "教练和游戏";
+
         private void ShowSkip()
         {
             Page("跳过当前动作？", Training.HasNextPrescriptionItem
-                ? "跳过本动作剩余的教练和游戏，进入下一动作。"
+                ? $"跳过本动作剩余的{RemainingModes}，进入下一动作。"
                 : "这是最后一个动作。跳过后将保存已有进度并结束训练。");
             Add("确认跳过动作", 65, () => Leave(Training.SkipCurrentAction));
             Add("取消", -75, ShowPause);

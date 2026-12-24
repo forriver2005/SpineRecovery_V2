@@ -18,11 +18,12 @@ namespace SpineRecovery.App
             var content = canvas.transform;
             var title = CreateLabel(content, training.PreviewName, Vector2.zero, 36);
             title.fontStyle = FontStyle.Bold;
+            if (training.IsRelaxFollow) title.rectTransform.sizeDelta = new Vector2(840, 88);
             title.rectTransform.anchorMin = title.rectTransform.anchorMax = new Vector2(.5f, .9f);
             var caption = CreateLabel(content, "模型预览 · 不计次、不评分", Vector2.zero, 23);
             caption.color = QuestionnaireUi.Muted;
             caption.rectTransform.anchorMin = caption.rectTransform.anchorMax = new Vector2(.5f, .84f);
-            var next = CreateButton(content, training.HasNextPreviewSide ? "继续右侧" :
+            var next = CreateButton(content, training.IsRelaxFollow ? "跳过动作" : training.HasNextPreviewSide ? "继续右侧" :
                 training.HasNextPrescriptionItem ? "继续下一动作" : "结束预览",
                 Vector2.zero, training.ContinueRelaxPreview, 460, 100);
             var buttonRect = (RectTransform)next.transform;
@@ -86,8 +87,9 @@ namespace SpineRecovery.App
             var rect = (RectTransform)retry.transform;
             rect.anchorMin = rect.anchorMax = new Vector2(.5f, .19f);
             retry.gameObject.SetActive(false);
-            preview.Configure(target, camera, light, phase, hint, retry);
-            caption.text = $"v2 · {training.PreviewDose} · 不计次、不评分";
+            preview.Configure(target, camera, light, phase, hint, retry, next, training);
+            caption.text = training.IsRelaxFollow ? $"自主跟练 · {training.PreviewDose} · 不评分"
+                : $"v2 · {training.PreviewDose} · 不计次、不评分";
             if (Application.isPlaying && FindObjectOfType<AudioListener>() == null)
                 camera.gameObject.AddComponent<AudioListener>();
             input.SetActive(true);

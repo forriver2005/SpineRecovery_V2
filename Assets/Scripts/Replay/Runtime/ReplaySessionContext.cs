@@ -193,7 +193,7 @@ public static class ReplayContextResolver
                 request.returnPracticeScene,
                 request.sourceScene,
                 "ActionLibrary"),
-            returnGamingScene = LumbarCoachMode.ForAction(actionId) != null ? null : FirstNonEmpty(
+            returnGamingScene = actionId == "spine_relax" || LumbarCoachMode.ForAction(actionId) != null ? null : FirstNonEmpty(
                 request.returnGamingScene,
                 InferGamingScene(actionId)),
             avatarId = FirstNonEmpty(request.avatarId, gender),

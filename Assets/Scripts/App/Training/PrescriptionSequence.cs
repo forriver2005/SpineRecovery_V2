@@ -16,7 +16,7 @@ namespace SpineRecovery.App
 
         internal static string PreviewHint(string key) => key switch
         {
-"spine_relax" => "仰卧屈膝，双脚踩地，双臂平放体侧。完成后按下方按钮继续。",
+            "spine_relax" => "双手抱膝，缓慢将双膝靠近胸前，再放回双脚，双臂回到体侧。完成后点击下方按钮继续。",
             "curl_up_flat" => "双臂自然放在体侧，卷起上背，再缓慢躺回。",
             "dead_bug_legs_easy" => "双腿依次抬到桌面式，再依次放下，交替先抬腿。",
             "side_bridge_straight_left" => "左脚外侧撑地，抬髋至肩髋踝成线，再落髋。",
@@ -59,12 +59,15 @@ namespace SpineRecovery.App
                 if (groups[position].Key <= 0 || steps.Any(a => a.prescriptionPosition != position ||
                     a.level != steps[0].level)) return false;
                 if (!ActionThresholds.SupportsLevel(steps[0].actionId, steps[0].level)) return false;
-                // One unscored view per side occupies a coach/game pair in the receipt.
+                // The mobile plan sends the preview pair in AppShell. P16 can already be resolved to its coach.
                 string preview = PreviewKey(steps[0].actionId);
                 if (preview != null && steps[0].actionId == preview + "_coach")
                 {
                     if (!ValidPreviewSteps(steps, preview) ||
-                        steps.Any(step => step.sceneName != "AppShell" || !string.IsNullOrEmpty(step.movementVariant) ||
+                        steps.Any(step => (step.sceneName != "AppShell" &&
+                            !(step.actionId == "spine_relax_coach" &&
+                              TrainingActionCatalog.LessonForScene(step.sceneName) == TrainingActionCatalog.SpineRelax)) ||
+                            !string.IsNullOrEmpty(step.movementVariant) ||
                             step.sets < 1 || step.sets > 20 || step.reps < 1 || step.reps > 100 ||
                             step.holdSeconds != 0 || step.restSeconds < 0 || step.restSeconds > 600)) return false;
                     steps.CopyTo(sequence, offset);

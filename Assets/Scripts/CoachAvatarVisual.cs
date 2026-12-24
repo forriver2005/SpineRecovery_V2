@@ -231,6 +231,8 @@ internal sealed class CoachAvatarVisual : MonoBehaviour
             pose.bodyRotation = Quaternion.Inverse(transform.rotation) * pose.bodyRotation;
         }
         visualPose.SetHumanPose(ref pose);
+        if (TrainingActionCatalog.LessonForScene(gameObject.scene.name) == TrainingActionCatalog.SpineRelax)
+            SpineRecovery.App.RelaxPosePreview.FitRecordedGrip(visual);
 
         Vector3 up = transform.up;
         // Humanoid retargeting can skew the horizontal trunk axis on a different

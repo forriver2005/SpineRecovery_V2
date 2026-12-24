@@ -1,0 +1,28 @@
+{
+  "protocol": "P05",
+  "motionSha256": "ad22c1e842497a2c8d6e9f41a37d74b1cde3215296fa27300c7285f4426a7b4f",
+  "phases": [
+    {
+      "target": "LeftArm",
+      "start": 283,
+      "peak": 342,
+      "release": 359,
+      "end": 400,
+      "simple": 0.3,
+      "standard": 0.6,
+      "hard": 0.85,
+      "rest": 0.18
+    },
+    {
+      "target": "RightArm",
+      "start": 400,
+      "peak": 453,
+      "release": 467,
+      "end": 516,
+      "simple": 0.3,
+      "standard": 0.6,
+      "hard": 0.85,
+      "rest": 0.18
+    }
+  ]
+}

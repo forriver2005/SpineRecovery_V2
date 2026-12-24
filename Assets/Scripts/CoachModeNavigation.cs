@@ -194,6 +194,7 @@ public static class CoachModeNavigation
             }
         }
         StopCurrentPractice();
+        if (gameScene == "AppShell") SpineRecovery.App.ScreenOrientationService.SetPortrait();
         LoadScene(gameScene);
     }
 
@@ -208,7 +209,7 @@ public static class CoachModeNavigation
     {
         StopCurrentPractice();
         string current = SceneManager.GetActiveScene().name;
-        if (IsSupportedCoachScene(current))
+        if (IsSupportedCoachScene(current) || TrainingActionCatalog.LessonForScene(current) == TrainingActionCatalog.SpineRelax)
         {
             LoadScene(current);
         }
@@ -228,7 +229,8 @@ public static class CoachModeNavigation
     public static void OpenReplayFromCoach()
     {
         string coachScene = SceneManager.GetActiveScene().name;
-        if (!TryGetDefaultGameSceneForCoach(coachScene, out string gameScene))
+        if (!TryGetDefaultGameSceneForCoach(coachScene, out string gameScene) &&
+            TrainingActionCatalog.LessonForScene(coachScene) != TrainingActionCatalog.SpineRelax)
         {
             Debug.LogWarning($"[CoachModeNavigation] Replay return is unavailable for '{coachScene}'.");
             return;

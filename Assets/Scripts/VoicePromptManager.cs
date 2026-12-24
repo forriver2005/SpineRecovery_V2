@@ -331,9 +331,7 @@ public class VoicePromptManager : MonoBehaviour
     {
         phaseQueue.Clear();
         phaseCancelRequested = false;
-        pendingCorrection = null;
-        correctionCandidate = null;
-        correctionStableSeconds = 0f;
+        ClearLessonCorrection();
         phasePlaybackActive = false;
         lastGuidanceSegmentId = -1;
         StopCurrentSequence(true);
@@ -345,11 +343,38 @@ public class VoicePromptManager : MonoBehaviour
     private AudioClip pendingCorrection;
     public float LessonRestDuration => pendingCorrection != null ? pendingCorrection.length + 0.1f : 0f;
 
+    internal string MovementCorrection { get; private set; }
+    private bool movementCorrectionSpoken;
+
     public void ClearLessonCorrection()
     {
+        movementCorrectionSpoken = false;
+        MovementCorrection = null;
         pendingCorrection = null;
         correctionCandidate = null;
         correctionStableSeconds = 0f;
+    }
+
+    // Correct the current limb during its hold. A side cue after the return
+    // would conflict with the next limb, especially in autonomous practice.
+    internal void ObserveMovementCorrection(SegmentedCoachController coach, string hint, string supportCue)
+    {
+        if (correctionCandidate != hint)
+        {
+            MovementCorrection = null;
+            correctionCandidate = hint;
+            correctionStableSeconds = 0f;
+        }
+        if (hint == null) return;
+        correctionStableSeconds += Time.unscaledDeltaTime;
+        if (correctionStableSeconds < .75f) return;
+        MovementCorrection = hint;
+        if (movementCorrectionSpoken || IsBusy || coach.CurrentHoldRemaining < 1f) return;
+        string cue = supportCue != null ? "Coach_calibration_guide_feedback_" + supportCue
+            : $"Coach_{coach.Lesson.VoiceKey}_move_{coach.Lesson.TargetAt(coach.CurrentSegmentIndex)}";
+        var clip = Resources.Load<AudioClip>("CoachLessons/" + cue);
+        if (clip && clip.length < coach.CurrentHoldRemaining)
+            movementCorrectionSpoken = PlaySinglePrompt(PromptKind.FollowCoach, clip, voiceVolume);
     }
 
     public void ObserveLessonCorrection(string part, bool valid)
@@ -808,7 +833,38 @@ public class VoicePromptManager : MonoBehaviour
         {
             string prefix = $"Coach_{GetPracticeActionKey()}_";
             if (clipName.StartsWith(prefix, StringComparison.Ordinal))
-                return Resources.Load<AudioClip>($"CoachLessons/Coach_{key}_{clipName.Substring(prefix.Length)}");
+            {
+                string cue = clipName.Substring(prefix.Length);
+                // Share only lines that make sense for one moving limb. The original
+                // bird dog setup and side cues ask for the opposite arm and leg together.
+                if (course != null)
+                {
+                    if (course == TrainingActionCatalog.SpineRelax)
+                    {
+                        string line = cue switch
+                        {
+                            "lesson" => "Coach_curlup_setup",
+                            "lesson_second" => "Coach_deadbug_recorded_lesson",
+                            "hold" => "Coach_birddog_hold",
+                            "return" => "Coach_self_practice_return",
+                            _ => clipName
+                        };
+                        return Resources.Load<AudioClip>("CoachLessons/" + line);
+                    }
+                    bool deadBug = course.Protocol == "P03";
+                    string shared = cue switch
+                    {
+                        "lesson" => deadBug ? "Coach_deadbug_recorded_lesson" : "Coach_birddog_single_lesson",
+                        "recorded_prepare" => deadBug ? clipName : "Coach_birddog_single_recorded_prepare",
+                        "recorded_lie_down" when deadBug => clipName,
+                        "lesson_second" or "hold" or "return" => clipName,
+                        _ when cue.StartsWith("adjust_", StringComparison.Ordinal) => $"Coach_{key}_move_{cue.Substring(7)}",
+                        _ => null
+                    };
+                    if (shared != null) return Resources.Load<AudioClip>("CoachLessons/" + shared);
+                }
+                return Resources.Load<AudioClip>($"CoachLessons/Coach_{key}_{cue}");
+            }
         }
         if (RecordedAlternatingCoachMode.IsRecordedScene(scene))
         {
@@ -824,6 +880,7 @@ public class VoicePromptManager : MonoBehaviour
     {
         string scene = UnityEngine.SceneManagement.SceneManager
             .GetActiveScene().name.ToLowerInvariant();
+        if (scene.Contains("spinerelax")) return "spine_relax";
         if (scene.Contains("deadbug")) return "deadbug";
         if (scene.Contains("birddog")) return "birddog";
         if (scene.Contains("hipthrust")) return "hipthrust";

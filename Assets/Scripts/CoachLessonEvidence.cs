@@ -12,7 +12,8 @@ internal sealed class CoachLessonEvidence
     readonly float[] progress = new float[2];
     readonly float supportRatio;
     readonly float referenceFront;
-    bool ready, firstReached, crossedNeutral, reached, counted;
+    bool ready, supported, firstReached, crossedNeutral, reached, counted;
+    string relaxHint;
     int calibration = -1;
     internal int CompleteCycles { get; private set; }
 
@@ -20,6 +21,7 @@ internal sealed class CoachLessonEvidence
     {
         lesson = package.lesson;
         this.supportRatio = supportRatio;
+        if (lesson.IsRelax) return;
         if (lesson.IsCat)
         {
             for (int i = 0; i < 2; i++)
@@ -72,7 +74,7 @@ internal sealed class CoachLessonEvidence
     }
 
     internal Bone[] ScoringBones(int segment) =>
-        segment is >= 1 and <= 4 ? lesson.phases[(segment - 1) / 2].Bones : null;
+        segment >= 1 && segment <= lesson.phases.Length * 2 ? lesson.phases[(segment - 1) / 2].Bones : null;
 
     bool HasSupport(Animator user, int segment)
     {
@@ -83,9 +85,11 @@ internal sealed class CoachLessonEvidence
         if (lesson.protocol == "P03")
         {
             var sensors = FiveImuVmcSession.DeadBugTrackers(user);
+            // During leg extension the forearms can move slightly away from calibration.
+            float armTolerance = segment == 0 ? 25f : 35f;
             if (sensors != null)
-                return CoachTargetCriterion.TabletopTrackerMatches(sensors, BodyPart.LeftArm) &&
-                    CoachTargetCriterion.TabletopTrackerMatches(sensors, BodyPart.RightArm);
+                return CoachTargetCriterion.TabletopTrackerMatches(sensors, BodyPart.LeftArm, armTolerance) &&
+                    CoachTargetCriterion.TabletopTrackerMatches(sensors, BodyPart.RightArm, armTolerance);
             return Vector3.Dot(pose.leftHand - pose.leftShoulder, pose.worldUp) >= minimum &&
                 Vector3.Dot(pose.rightHand - pose.rightShoulder, pose.worldUp) >= minimum;
         }
@@ -95,6 +99,29 @@ internal sealed class CoachLessonEvidence
             (active == PoseGuidanceRegionMask.RightArm || Vector3.Dot(pose.rightShoulder - pose.rightHand, pose.worldUp) >= minimum) &&
             (active == PoseGuidanceRegionMask.LeftLeg || Vector3.Dot(pose.leftUpperLeg - pose.leftKnee, pose.worldUp) >= minimum * .5f) &&
             (active == PoseGuidanceRegionMask.RightLeg || Vector3.Dot(pose.rightUpperLeg - pose.rightKnee, pose.worldUp) >= minimum * .5f);
+    }
+
+    internal (string hint, string supportCue) Correction(int segment)
+    {
+        if (lesson.IsRelax) return (ready ? relaxHint : "先仰卧屈膝，双脚踩地", null);
+        int side = (segment - 1) / 2;
+        string target = lesson.phases[side].Region switch
+        {
+            PoseGuidanceRegionMask.LeftArm => "左手",
+            PoseGuidanceRegionMask.RightArm => "右手",
+            PoseGuidanceRegionMask.LeftLeg => "左腿",
+            _ => "右腿"
+        };
+        if (progress[1 - side] >= lesson.phases[1 - side].simple) return ("换侧，只伸" + target, null);
+        if (!supported) return lesson.protocol switch
+        {
+            "P03" => ("双臂保持朝上", "tabletop_arms"),
+            "P05" => ("双膝保持支撑", "quadruped_shanks"),
+            _ => ("双手保持支撑", "quadruped_arms")
+        };
+        if (Mathf.Abs(progress[1 - side]) > lesson.phases[1 - side].rest) return ("保持另一侧不动", null);
+        return (target + (lesson.protocol == "P03" ? "再伸直一点" :
+            lesson.protocol == "P05" ? "再向前伸一点" : "再向后伸一点"), null);
     }
 
     internal void Reset()
@@ -108,8 +135,64 @@ internal sealed class CoachLessonEvidence
 
     internal void BeginSegment(int segment)
     {
-        if (segment == 0 || segment == 1 || (!lesson.IsCat && segment == 3))
+        if (segment == 0 || segment == 1 || (!lesson.IsCat && (segment & 1) == 1))
             DiscardPartialCycle();
+    }
+
+    // Relative to the trunk so that camera rotation and patient scale don't change the test.
+    // The three recorded cycles start near -0.8 and hug near +0.7 on this axis.
+    internal static bool MeasureRelax(Animator user, CoachLessonData.Phase phase, string level,
+        out bool hug, out bool rest, out string hint)
+    {
+        hug = rest = false;
+        hint = "仰卧屈膝，双脚踩地";
+        if (!CoachTargetCriterion.Floor(user, out float front, out float tilt) ||
+            Mathf.Abs(tilt) >= .7f || front <= .35f) return false;
+        Vector3 At(Bone bone) => user.GetBoneTransform(bone).position;
+        var hips = At(Bone.Hips);
+        var trunk = At(Bone.Head) - hips;
+        var up = user.transform.up;
+        bool lifted = true, returned = true;
+        int hands = 0;
+        for (int i = 0; i < 2; i++)
+        {
+            var knee = At(i == 0 ? Bone.LeftLowerLeg : Bone.RightLowerLeg);
+            var wrist = At(i == 0 ? Bone.LeftHand : Bone.RightHand);
+            var ankle = At(i == 0 ? Bone.LeftFoot : Bone.RightFoot);
+            if (Vector3.Dot(knee - hips, up) <= 0f) return false;
+            float flexion = Vector3.Dot((knee - hips).normalized, trunk.normalized);
+            lifted &= flexion >= phase.Threshold(level);
+            if (Vector3.Distance(wrist, knee) <= .55f * trunk.magnitude) hands |= 1 << i;
+            // Knees can return while the shins are still suspended.
+            returned &= flexion <= -.8f + phase.rest && Vector3.Dot(ankle - hips, up) <= 0f &&
+                Vector3.Dot(wrist - hips, up) < .4f * trunk.magnitude;
+        }
+        hug = lifted && hands == 3;
+        rest = returned;
+        hint = !lifted ? "双膝再靠近胸前一点" : hands switch
+        {
+            0 => "双手抱住双膝", 1 => "右手抱住右膝", 2 => "左手抱住左膝", _ => null
+        };
+        return true;
+    }
+
+    bool ObserveRelax(Animator user, int segment, string level, out bool atTarget)
+    {
+        atTarget = false;
+        int index = Mathf.Clamp((segment - 1) / 2, 0, lesson.phases.Length - 1);
+        if (!MeasureRelax(user, lesson.phases[index], level, out bool hug, out bool rest, out relaxHint)) return false;
+        if (rest) ready = true;
+        if (!ready) return false;
+        if (segment > 0 && segment <= 2 * lesson.phases.Length)
+        {
+            if ((segment & 1) == 1) atTarget = hug;
+            else if (rest && reached && !counted)
+            {
+                counted = true;
+                CompleteCycles++;
+            }
+        }
+        return true;
     }
 
     internal bool Observe(Animator user, int segment, string level, int generation, out bool atTarget)
@@ -121,6 +204,7 @@ internal sealed class CoachLessonEvidence
             ready = false;
             DiscardPartialCycle();
         }
+        if (lesson.IsRelax) return ObserveRelax(user, segment, level, out atTarget);
         if (lesson.IsCat)
         {
             if (!LyingCatPose.TryCapture(user, out var pose) || !pose.Supported) return false;
@@ -128,7 +212,8 @@ internal sealed class CoachLessonEvidence
         }
         else
         {
-            if (!HasSupport(user, segment)) return false;
+            supported = HasSupport(user, segment);
+            if (!ready && !supported) return false;
             for (int i = 0; i < 2; i++)
             {
                 current[i] = Point(user, i);
@@ -148,6 +233,8 @@ internal sealed class CoachLessonEvidence
             progress[i] = lesson.IsCat ? TorsoProgress.Flexion(delta.x, delta.y, d.x, d.y)
                 : Vector3.Dot(delta, d) / d.sqrMagnitude;
         }
+        // Still measure a lifted support limb so the coach can identify a side error.
+        if (!lesson.IsCat && !supported) return false;
         atTarget = Evaluate(segment, level, progress[0], progress[1]);
         return true;
     }

@@ -1,0 +1,28 @@
+{
+  "protocol": "P03",
+  "motionSha256": "5de31620faef0c71dd3cb3d1c7a1b4bd67a445ad4502ef39b06a580b52057722",
+  "phases": [
+    {
+      "target": "RightLeg",
+      "start": 137,
+      "peak": 221,
+      "release": 234,
+      "end": 298,
+      "simple": 0.3,
+      "standard": 0.6,
+      "hard": 0.85,
+      "rest": 0.22
+    },
+    {
+      "target": "LeftLeg",
+      "start": 308,
+      "peak": 393,
+      "release": 406,
+      "end": 467,
+      "simple": 0.3,
+      "standard": 0.6,
+      "hard": 0.85,
+      "rest": 0.22
+    }
+  ]
+}

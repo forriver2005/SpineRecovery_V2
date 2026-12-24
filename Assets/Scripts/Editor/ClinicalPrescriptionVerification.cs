@@ -116,7 +116,7 @@ public static class ClinicalPrescriptionVerification
         var offset = typeof(TrainingSessionService).GetField("actionOffset", Private);
         string[] expected = { "P16", "P16", "P05", "P05", "P06", "P06", "P03", "P03" };
         string Code(string action) => (string)protocol.Invoke(null, new object[] { action });
-        Check((string)sceneAction.Invoke(null, new object[] { "AppShell" }) == "spine_relax", "Preview selects P16");
+        Check((string)sceneAction.Invoke(null, new object[] { "AppShell" }) == "spine_relax", "Follow-along selects P16");
         foreach (var (scene, code) in new[] { ("DeadBugLegsOnlyPractice", "P03"),
             ("BirdDogArmsOnlyPractice", "P05"), ("BirdDogLegsOnlyPractice", "P06") })
         {
@@ -126,6 +126,9 @@ public static class ClinicalPrescriptionVerification
         }
         var previewStep = service.CurrentPlan.actions[0];
         var paired = service.CurrentPlan.actions[1];
+        string relaxCoach = previewStep.sceneName;
+        offset.SetValue(service, 0);
+        previewStep.sceneName = "AppShell";
         try
         {
             foreach (var route in new[] {
@@ -148,6 +151,7 @@ public static class ClinicalPrescriptionVerification
         }
         finally
         {
+            previewStep.sceneName = relaxCoach;
             previewStep.actionId = "spine_relax_coach";
             paired.actionId = "spine_relax_game";
         }
@@ -258,7 +262,11 @@ public static class ClinicalPrescriptionVerification
             Check(TrainingSessionService.PreparePrescriptionPlan(plan), "Preview and variants form a valid sequence");
             Set(service, "CurrentPlan", plan);
             Check(SpineFlowTrainingSession.BeginUnifiedTraining(plan), "Preview can start a prescription");
-            var view = new GameObject("Relax preview test");
+            string relaxScene = SpineFlowTrainingSession.ResolveSceneForGender("SpineRelaxPractice", gender == "male");
+            Check(steps[0].sceneName == relaxScene && service.AllowsPrescriptionCoach(relaxScene) &&
+                PracticeSessionController.IsCurrentCoachScene(relaxScene), "P16 uses its own practice scene");
+            typeof(TrainingSessionService).GetField("actionOffset", Private).SetValue(service, 1);
+            var view = new GameObject("Relax follow test");
             try
             {
                 typeof(AppShellUi).GetMethod("BuildRelaxPreview", Private).Invoke(null, new object[] { view.transform, service });
@@ -285,12 +293,13 @@ public static class ClinicalPrescriptionVerification
             var result = JsonUtility.FromJson<ScoreExport>(SpineFlowTrainingSession.CaptureUnifiedResult());
             Check(result.actionResults.Length == 2 && result.actionResults.All(row =>
                 row.prescriptionModeSkipped && row.completedRepetitions == 0 && !row.scoreAvailable),
-                "Model preview reports neither repetitions nor scores");
+                "Skipping both P16 stages records no repetitions or scores");
             service.ClearCurrentPlan();
             foreach (var key in new[] { "side_bridge_straight", "side_leg_lift" })
             {
                 var pair = Enumerable.Range(0, 4).Select(i => {
                     var step = JsonUtility.FromJson<TrainingAction>(JsonUtility.ToJson(steps[i % 2]));
+                    step.sceneName = "AppShell";
                     step.actionId = key + (i < 2 ? "_left" : "_right") + (i % 2 == 0 ? "_coach" : "_game");
                     if (i % 2 != 0) step.sets = 2;
                     return step;

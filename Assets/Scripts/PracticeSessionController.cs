@@ -343,6 +343,8 @@ public class PracticeSessionController : MonoBehaviour
         // Wait until every OnAllComplete listener has finished recording the coach result.
         if (prescriptionGamePending)
         {
+            // Keep the final capture and commit alive until the recorder has settled.
+            if (motionRecorder != null && motionRecorder.State is ReplayRecorderState.FinishRequested or ReplayRecorderState.Committing) return;
             var training = SpineRecovery.App.AppBootstrap.Instance?.Training;
             if (training?.CanAutoAdvance == true && training.AllowsPrescriptionCoach(gameObject.scene.name) &&
                 SpineFlowTrainingSession.CurrentPrescriptionCoachReady)
@@ -937,9 +939,7 @@ public class PracticeSessionController : MonoBehaviour
                 poseScorer != null ? poseScorer.SessionScores : null,
                 poseScorer != null ? poseScorer.MaximumUserMotionDegrees : 0f,
                 poseScorer != null ? poseScorer.MaximumCoachMotionDegrees : 0f,
-                coachActionController != null
-                    ? coachActionController.CompletedRepetitions
-                    : 0,
+                RecordedRepetitions,
                 CoachTimelineStatus.Interrupted,
                 CoachEndReason.TechnicalError);
             coachResultFinalized = true;
@@ -1230,7 +1230,7 @@ public class PracticeSessionController : MonoBehaviour
         if (voicePromptManager != null) voicePromptManager.CancelPracticeIntroduction();
         // Scene teardown can destroy the Animator/controller before this component.
         if (restoreCoachPose && coachActionController != null) coachActionController.CancelDemonstrationPreview();
-        if (flowPresentation != null) flowPresentation.ShowLessonStage(false);
+        if (restoreCoachPose && flowPresentation != null) flowPresentation.ShowLessonStage(false);
         RestoreIntroductionRendererStates();
     }
 
@@ -2031,10 +2031,14 @@ public class PracticeSessionController : MonoBehaviour
             poseScorer != null ? poseScorer.SessionScores : null,
             poseScorer != null ? poseScorer.MaximumUserMotionDegrees : 0f,
             poseScorer != null ? poseScorer.MaximumCoachMotionDegrees : 0f,
-            coachActionController != null ? coachActionController.CompletedRepetitions : 0,
+            RecordedRepetitions,
             CoachTimelineStatus.EndedEarly, CoachEndReason.UserEnded);
         StopPractice();
     }
+
+    private int RecordedRepetitions => coachActionController == null ? 0 :
+        coachActionController.Lesson?.IsCat == false && poseScorer != null
+            ? poseScorer.CompletedLessonCycles : coachActionController.CompletedRepetitions;
 
     public void StopPractice()
     {
@@ -2065,9 +2069,7 @@ public class PracticeSessionController : MonoBehaviour
                 poseScorer != null ? poseScorer.SessionScores : null,
                 poseScorer != null ? poseScorer.MaximumUserMotionDegrees : 0f,
                 poseScorer != null ? poseScorer.MaximumCoachMotionDegrees : 0f,
-                coachActionController != null
-                    ? coachActionController.CompletedRepetitions
-                    : 0,
+                RecordedRepetitions,
                 CoachTimelineStatus.EndedEarly,
                 CoachEndReason.UserEnded);
             coachResultFinalized = true;
@@ -2103,9 +2105,7 @@ public class PracticeSessionController : MonoBehaviour
             poseScorer != null ? poseScorer.SessionScores : null,
             poseScorer != null ? poseScorer.MaximumUserMotionDegrees : 0f,
             poseScorer != null ? poseScorer.MaximumCoachMotionDegrees : 0f,
-            coachActionController != null
-                ? coachActionController.CompletedRepetitions
-                : 0);
+            RecordedRepetitions);
         coachResultFinalized = true;
         prescriptionGamePending = prescribed;
     }
@@ -2135,9 +2135,7 @@ public class PracticeSessionController : MonoBehaviour
             poseScorer != null ? poseScorer.SessionScores : null,
             poseScorer != null ? poseScorer.MaximumUserMotionDegrees : 0f,
             poseScorer != null ? poseScorer.MaximumCoachMotionDegrees : 0f,
-            coachActionController != null
-                ? coachActionController.CompletedRepetitions
-                : 0,
+            RecordedRepetitions,
             status,
             reason);
         coachResultFinalized = true;

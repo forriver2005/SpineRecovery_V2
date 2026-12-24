@@ -263,7 +263,8 @@ namespace SpineRecovery.App
                 if (action.arTaskType == "coach_training")
                 {
                     string baseScene = TrainingActionCatalog.ForCoach(action.sceneName)?.Coach ?? action.sceneName;
-                    var lesson = TrainingActionCatalog.LessonForVariant(baseScene, action.movementVariant);
+                    var lesson = action.actionId == "spine_relax_coach" ? TrainingActionCatalog.SpineRelax
+                        : TrainingActionCatalog.LessonForVariant(baseScene, action.movementVariant);
                     action.sceneName = SpineFlowTrainingSession.ResolveSceneForGender(lesson?.PrescriptionScene ?? action.sceneName, plan.gender == "male");
                 }
             return true;
@@ -278,12 +279,17 @@ namespace SpineRecovery.App
 
         internal bool ShowingRelaxPreview => IsV2Prescription && !openingSurvey && !HasPendingFeedback &&
             SpineFlowTrainingSession.HasMobileSession && PreviewAction != null;
-        internal string PreviewAction => IsV2Prescription && CurrentStep.actionId.EndsWith("_coach", StringComparison.Ordinal)
-            ? PrescriptionSequence.PreviewKey(CurrentStep.actionId) : null;
+        internal bool IsRelaxFollow => IsV2Prescription && CurrentStep.actionId == "spine_relax_game" &&
+            actionOffset > 0 && TrainingActionCatalog.LessonForScene(CurrentPlan.actions[actionOffset - 1].sceneName) ==
+                TrainingActionCatalog.SpineRelax;
+        internal string PreviewAction => IsRelaxFollow ? "spine_relax" :
+            IsV2Prescription && CurrentStep.sceneName == "AppShell" && CurrentStep.actionId.EndsWith("_coach", StringComparison.Ordinal)
+                ? PrescriptionSequence.PreviewKey(CurrentStep.actionId) : null;
         internal string PreviewName => CurrentStep.actionName;
-        internal string PreviewDose => $"{CurrentPlan.actions[actionOffset + 1].sets} 组 × {CurrentPlan.actions[actionOffset + 1].reps} 次";
+        private TrainingAction PreviewVolume => IsRelaxFollow ? CurrentStep : CurrentPlan.actions[actionOffset + 1];
+        internal string PreviewDose => $"{PreviewVolume.sets} 组 × {PreviewVolume.reps} 次";
 
-        internal bool HasNextPreviewSide => actionOffset + 2 < CurrentPlan.actions.Length &&
+        internal bool HasNextPreviewSide => !IsRelaxFollow && actionOffset + 2 < CurrentPlan.actions.Length &&
             CurrentPlan.actions[actionOffset + 2].prescriptionItemId == CurrentStep.prescriptionItemId;
 
         // Only consume this side's two unscored modes. A second side belongs to the same item.
@@ -298,6 +304,12 @@ namespace SpineRecovery.App
         internal void ContinueRelaxPreview()
         {
             if (!ShowingRelaxPreview) return;
+            if (IsRelaxFollow)
+            {
+                if (SpineFlowTrainingSession.CurrentPrescriptionGameCompleted) ContinuePrescription();
+                else SkipCurrentAction();
+                return;
+            }
             var next = AdvancePreview();
             if (next != null) LoadPrescriptionScene(next);
             else FinishAndReturn();

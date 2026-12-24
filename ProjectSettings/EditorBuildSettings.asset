@@ -140,4 +140,10 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/maleDeadBugLegsOnlyPractice.unity
     guid: d57921ed8e22402dbaa384dd08564e95
+  - enabled: 1
+    path: Assets/Scenes/SpineRelaxPractice.unity
+    guid: 1e956a2f8508418e93b18436bedb2686
+  - enabled: 1
+    path: Assets/Scenes/maleSpineRelaxPractice.unity
+    guid: cb2101b2987649d4b2513e3001ba8f9b
   m_configObjects: {}

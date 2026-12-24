@@ -156,6 +156,16 @@ namespace SpineRecovery.App
                 value.holdRemaining = controller.IsHoldingAtSegment ? Mathf.CeilToInt(controller.CurrentHoldRemaining) : 0;
                 value.state = controller.IsComplete ? "resting" : controller.IsPaused ? "paused" : controller.HasStarted ? "training" : "preparing";
                 if (controller.IsComplete) value.completedReps = value.targetReps;
+                if (controller.Lesson?.IsCat == false)
+                {
+                    int cycles = UnityEngine.Object.FindObjectOfType<PoseScorer>()?.CompletedLessonCycles ?? 0;
+                    value.completedReps = cycles - value.setIndex * value.targetReps;
+                }
+                return;
+            }
+            if (value.sceneName == "AppShell" && AppBootstrap.Instance?.Training.IsRelaxFollow == true)
+            {
+                UnityEngine.Object.FindObjectOfType<RelaxPosePreview>()?.ReadProgress(value);
                 return;
             }
             var prescribed = UnityEngine.Object.FindObjectOfType<PrescriptionGameSets>();

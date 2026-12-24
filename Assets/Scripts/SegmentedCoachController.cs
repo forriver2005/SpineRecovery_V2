@@ -951,16 +951,17 @@ public class SegmentedCoachController : MonoBehaviour
         int segmentCount = motionBackend.SegmentCount;
         string action = VoicePromptManager.GetPracticeActionKey();
         bool alternating = action == "deadbug" || action == "birddog";
-        // Two continuous recorded repetitions: opposite sides for alternating
-        // exercises, or the same up/down pair twice for the other exercises.
-        for (int repetition = 0; repetition < 2; repetition++)
+        var subtitles = Lesson?.IsCat == false ? FindObjectOfType<CoachSetProgressUI>() : null;
+        int demos = Lesson?.IsRelax == true ? Lesson.phases.Length : 2;
+        for (int repetition = 0; repetition < demos; repetition++)
         {
             if (repetition == 1) secondRepetition?.Invoke();
-            int firstSegment = alternating && segmentCount >= 6 ? 1 + repetition * 2 : 1;
+            int firstSegment = (alternating || Lesson?.IsRelax == true) && segmentCount >= 6 ? 1 + repetition * 2 : 1;
             int lastSegment = Lesson?.IsCat == true ? 4 : firstSegment + 1;
             for (int i = firstSegment; i <= lastSegment && i < segmentCount - 1; i++)
             {
                 if (generation != lessonGeneration) yield break;
+                subtitles?.ShowLessonStage(GetSegmentLabel(i));
                 motionBackend.PlaySegment(i);
                 while (!motionBackend.HasReachedSegmentEnd())
                 {

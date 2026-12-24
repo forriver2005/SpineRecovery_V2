@@ -1288,6 +1288,7 @@ public partial class PoseScorer : MonoBehaviour
             scoringEngine = new RobustPoseScoringEngine(robustScoring);
         }
 
+        scoringEngine.CompareArmDirections = coachController != null && coachController.Lesson?.protocol is "P05" or "P16";
         lastFrameResult = scoringEngine.Evaluate(
             userAnimator,
             coachAnimator,
@@ -1647,7 +1648,7 @@ public partial class PoseScorer : MonoBehaviour
         if (RecordedAlternatingCoachMode.IsRecordedScene(gameObject.scene.name) && recordedDeadBugAllLimbFeedbackLatched &&
             !recordedDeadBugAllLimbFeedbackCompleted)
         {
-            if (UsesCoachTargetCriterion &&
+            if ((UsesCoachTargetCriterion || lessonEvidence != null) &&
                 AllGuidanceParts.Any(part => part != BodyPart.Torso && !hapticFeedback.HasValidTracking(part)))
                 return;
 
@@ -2182,7 +2183,7 @@ public partial class PoseScorer : MonoBehaviour
         }
     }
 
-    private bool ShowRecordedDeadBugAllLimbFeedback()
+    private bool ShowRecordedDeadBugAllLimbFeedback(bool lessonReady = false)
     {
         if (!RecordedAlternatingCoachMode.IsRecordedScene(gameObject.scene.name) ||
             currentSegmentInfo.segmentKind != TrainingSegmentKind.Preparation ||
@@ -2202,7 +2203,7 @@ public partial class PoseScorer : MonoBehaviour
 
         if (!recordedDeadBugAllLimbFeedbackLatched &&
             !recordedDeadBugAllLimbFeedbackSent &&
-            (UsesCoachTargetCriterion ? IsCoachPreparationReached() : IsRecordedDeadBugAllLimbsRaised()))
+            (lessonEvidence != null ? lessonReady : UsesCoachTargetCriterion ? IsCoachPreparationReached() : IsRecordedDeadBugAllLimbsRaised()))
         {
             recordedDeadBugAllLimbFeedbackLatched = true;
             recordedDeadBugAllLimbFeedbackSent = true;

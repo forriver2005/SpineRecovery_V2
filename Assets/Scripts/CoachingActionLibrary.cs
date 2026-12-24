@@ -175,6 +175,8 @@ public sealed class CoachingActionLibrary : MonoBehaviour
         else
         {
             player.Tick(Time.deltaTime);
+            if (entries[selectedIndex].id == "spine_relax")
+                SpineRecovery.App.RelaxPosePreview.FitRecordedGrip(coachAnimator);
         }
     }
 
@@ -326,6 +328,8 @@ public sealed class CoachingActionLibrary : MonoBehaviour
     private static string GetPracticeScene(Entry entry)
     {
         if (entry == null) return null;
+        var lesson = TrainingActionCatalog.LessonForModelAction(entry.id);
+        if (lesson != null) return lesson.Scene;
         var training = TrainingActionCatalog.Find(entry.id);
         if (training != null) return training.Coach;
 
@@ -460,6 +464,9 @@ public sealed class CoachingActionLibrary : MonoBehaviour
     {
         if (!TryGetLibraryFrame(coachAnimator, entries[selectedIndex].viewAngle,
                 out Vector3 target, out Vector3 direction, out float distance)) return;
+        // The first frame has the limbs tucked in. Leave space for full reach.
+        if (TrainingActionCatalog.LessonForModelAction(entries[selectedIndex].id) != null)
+            distance *= 1.16f;
         Transform root = coachAnimator.transform;
         previewTarget = root.TransformPoint(target);
         previewBaseDirection = root.TransformDirection(direction);

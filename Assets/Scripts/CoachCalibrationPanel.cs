@@ -38,6 +38,7 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     private TMP_Text message, phase;
     private Action<Action> setRetry;
     private bool IsSideBridge => action == "sidebridge_left" || action == "sidebridge_right";
+    private static bool IsCatCoach => VoicePromptManager.GetPracticeActionKey() == "catcamel";
     private AudioSource calibrationVoice;
     private Action completed;
     private CoachFlowPresentation guide;
@@ -144,7 +145,8 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
                 break;
             case "lyingcat":
                 pose = "quadruped";
-                preparationHint = "双手双膝撑地，背部平直，先不拱背。";
+                preparationHint = IsCatCoach ? "双手双膝撑地，腰部自然放松。" :
+                    "双手双膝撑地，背部平直，先不拱背。";
                 break;
             case "crunch":
                 pose = "supine";
@@ -179,8 +181,9 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
     {
         if (!calibrationVoice.isActiveAndEnabled) return 0f;
         StopCalibrationVoice();
-        const string prefix = "Coach_calibration_guide_";
-        calibrationVoice.clip = VoicePromptManager.LoadCoachClip(prefix + cue);
+        string clipName = cue == "lyingcat" && IsCatCoach
+            ? "Coach_catcamel_setup" : "Coach_calibration_guide_" + cue;
+        calibrationVoice.clip = VoicePromptManager.LoadCoachClip(clipName);
         if (calibrationVoice.clip == null) return 0f;
         calibrationVoice.Play();
         return calibrationVoice.clip.length;

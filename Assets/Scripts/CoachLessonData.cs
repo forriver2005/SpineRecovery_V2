@@ -166,7 +166,7 @@ internal sealed class CoachLessonData
                 Mask.LeftArm => "左手", Mask.RightArm => "右手",
                 Mask.LeftLeg => "左腿", Mask.RightLeg => "右腿", _ => ""
             };
-            string label = IsRelax ? "双手抱膝，靠近胸前" : IsCat ? (i == 0 ? "下腰" : "弓腰") :
+            string label = IsRelax ? "双手抱膝，靠近胸前" : IsCat ? (i == 0 ? "下腰" : "拱腰") :
                 limb + (protocol == "P03" ? "伸直放下" : protocol == "P05" ? "向前伸" : "向后伸");
             string returnLabel = IsRelax ? "松开双手，双脚放回" : IsCat ? (i == 0 ? "经过中立位" : "回位") : limb + "缓慢收回";
             segments[1 + i * 2] = Segment(label, move, phase.Region);

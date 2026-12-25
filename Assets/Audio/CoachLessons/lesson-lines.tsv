@@ -19,8 +19,8 @@ hipthrust,setup,仰卧屈膝，双脚与髋同宽，脚掌均匀着地。
 hipthrust,hold,保持，呼吸。
 hipthrust,return,缓慢放下。
 hipthrust,adjust,请减小抬起高度，优先保持腹部和臀部控制。
-catcamel,setup,双手在肩部下方，膝盖在髋部下方，保持四点支撑。
-catcamel,return,回到中立。
+catcamel,setup,双手双膝撑地，腰部自然放松。
+catcamel,return,慢慢回到起始姿势。
 catcamel,adjust,请减小脊柱活动幅度，保持动作连续舒适。
 sidebridge,setup,按教练示范侧卧，支撑侧前臂放在肩部正下方，双腿保持舒适。
 sidebridge,hold,保持，呼吸。
@@ -48,8 +48,8 @@ hipthrust,count1,第一次，准备。
 hipthrust,count2,第二次，准备。
 hipthrust,count3,第三次，准备。
 hipthrust,count4,第四次，准备。
-catcamel,lesson,四点支撑，缓慢拱背。
-catcamel,move,缓慢拱背。
+catcamel,lesson,双手双膝撑地，腰部自然放松。慢慢向上拱腰。
+catcamel,move,慢慢向上拱腰。
 catcamel,hold,保持，呼吸。
 catcamel,count1,第一次，准备。
 catcamel,count2,第二次，准备。
@@ -87,7 +87,7 @@ deadbug,lesson_second,轻收腹部，腰背稳定。
 birddog,lesson_second,保持躯干和骨盆稳定。
 hipthrust,lesson_second,抬起骨盆，缓慢回落。
 sidebridge,lesson_second,抬起骨盆，保持稳定。
-catcamel,lesson_second,随呼吸回到中立。
+catcamel,lesson_second,慢慢向上拱腰。保持，呼吸。慢慢回到起始姿势。
 curlup,lesson_second,小幅卷起，颈部放松。
 calibration,deadbug,请仰卧，双臂伸向上方。抬起双腿，膝盖弯成直角，大腿竖直，小腿放平。准备好后，点击开始校准。
 calibration,birddog,请双手双膝撑地，手在肩下，膝在髋下。背部保持自然平直，先不抬手脚。准备好后，点击开始校准。

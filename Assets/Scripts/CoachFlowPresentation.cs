@@ -19,7 +19,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
             { "deadbug", "死虫式在仰卧位训练躯干抗伸展控制和对侧肢体协调。腹部轻收，保持腰背稳定；缓慢伸展对侧手臂和腿，回位时避免骨盆晃动。主要由腹横肌、腹直肌等躯干稳定肌群控制，并要求髋部协调发力。" },
             { "birddog", "鸟狗式在四点支撑位训练躯干抗旋转能力、髋部控制和对侧肩髋协调。腹部收紧，脊柱保持中立；缓慢伸展对侧手臂和腿，避免塌腰或骨盆旋转。动作中由臀大肌、背部伸肌及肩胛稳定肌群共同参与。" },
             { "hipthrust", "臀桥训练髋关节伸展和臀大肌发力，同时练习躯干稳定。双脚稳定压地，腹部轻收，由臀部抬起骨盆；避免用腰椎过度后仰代替髋伸展。回落时保持控制，主要感受臀大肌和腘绳肌的协同发力。" },
-            { "catcamel", "卧位猫式通过小幅脊柱屈伸改善胸腰椎活动度，练习背部和腹部肌群的协调控制。四点支撑下随呼吸缓慢拱背，再回到中立位；动作范围以舒适为准，不追求极限弯曲或塌腰。" },
+            { "catcamel", "双手双膝撑地，腰部自然放松。慢慢向上拱腰。保持，呼吸。慢慢回到起始姿势。" },
             { "sidebridge", "侧桥训练躯干抗侧屈能力和髋部侧向稳定。保持肩部、躯干和骨盆成线，由支撑侧躯干抬起骨盆并受控回落。主要训练腹斜肌、腹横肌、腰方肌和竖脊肌，同时要求髋部外侧稳定。" },
             { "curlup", "改良卷腹强调上背部小幅离地，用于训练腹直肌和腹部抗伸展控制，同时减少腰椎屈曲和颈部代偿。保持颈部放松，收紧腹部后抬起肩胛下角，再缓慢回落，避免用手拉颈部。" }
         };
@@ -136,7 +136,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
         {
             var lesson = TrainingActionCatalog.LessonForScene(gameObject.scene.name);
             lessonText.text = lesson != null ? lesson.Introduction :
-                coach?.Lesson?.IsCat == true ? "保持双手双膝支撑。跟随教练先下腰，经过中立位后向上弓腰，再回到中立位。这样为一次。" :
+                coach?.Lesson?.IsCat == true ? "保持双手双膝支撑。跟随教练先下腰，经过中立位后向上拱腰，再回到中立位。这样为一次。" :
                 TechniqueCards.TryGetValue(action ?? string.Empty, out string tips)
                 ? tips
                 : "请按教练示范完成动作，保持呼吸自然并在舒适范围内控制幅度。";

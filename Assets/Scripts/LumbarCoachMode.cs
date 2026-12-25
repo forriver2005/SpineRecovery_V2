@@ -57,9 +57,9 @@ public static class LumbarCoachMode
         {
             actionId = "cat_camel", displayName = "卧位猫", sceneName = "CatCamelPractice", clip = 23,
             from = 10f, peak = 14.5f, returnFrom = 16f, to = 20f,
-            preparation = "四点支撑准备，双手在肩下，双膝在髋下，保持脊柱中立",
-            instruction = "缓慢拱起胸腰背部，收紧腹部并随呼吸活动脊柱，不追求极限幅度",
-            recovery = "缓慢回到中立支撑位，保持颈部放松，短暂休息",
+            preparation = "双手双膝撑地，腰部自然放松",
+            instruction = "慢慢向上拱腰",
+            recovery = "慢慢回到起始姿势",
             active = PoseGuidanceRegionMask.Torso, support = BothLegs | BothArms,
             torsoHighlightArea = TorsoHighlightArea.Back,
             targetHapticLocations = new[] { TrackerWearLocation.Abdomen },

@@ -102,7 +102,7 @@ public class CoachSetProgressUI : MonoBehaviour
             action == "hipthrust" ? "臀桥" : action == "catcamel" ? "卧位猫式" :
             action == "sidebridge" ? GetLessonActionTitle(action) : action == "curlup" ? "卷腹" : "动作课程";
         var title = TrainingActionCatalog.LessonForScene(gameObject.scene.name)?.Title ??
-            (coachController?.Lesson?.IsCat == true ? "卧位猫式 · 下腰与弓腰" : null);
+            (coachController?.Lesson?.IsCat == true ? "卧位猫式 · 下腰与拱腰" : null);
         progressText.text = coachController?.Lesson?.IsCat == false && stage != "动作讲解"
             ? $"{title}\n{stage}"
             : stage == "动作讲解"
@@ -155,15 +155,18 @@ public class CoachSetProgressUI : MonoBehaviour
             coachController.CurrentRepeat + 1,
             1,
             safeRepetitions);
+        string action = VoicePromptManager.GetPracticeActionKey();
+        bool cat = action == "catcamel";
         string phaseLabel = coachController.IsPreparingRepetition ? "准备" :
             coachController.Lesson != null ? coachController.CurrentSegmentLabel :
             coachController.CurrentSegmentKind == TrainingSegmentKind.Finish ? "完成" :
+            cat ? (coachController.CurrentSegmentKind == TrainingSegmentKind.CoreAction && coachController.IsHoldingAtSegment
+                ? "保持，呼吸" : coachController.CurrentSegmentLabel) :
             coachController.CurrentSegmentKind == TrainingSegmentKind.Preparation ? "准备" :
             coachController.CurrentSegmentKind == TrainingSegmentKind.ReturnTransition ? "回位" :
             coachController.IsHoldingAtSegment ? "保持" :
-            VoicePromptManager.GetPracticeActionKey() == "catcamel" ? "向上拱背" :
-            VoicePromptManager.GetPracticeActionKey() == "curlup" ? "卷起" :
-            VoicePromptManager.GetPracticeActionKey() == "birddog" ? "伸展" : "抬起";
+            action == "curlup" ? "卷起" :
+            action == "birddog" ? "伸展" : "抬起";
         if (guidanceLimbs == CoachGuidanceLimb.None) guidanceLimbs = coachController.CurrentRepetitionTarget;
         string target = coachController.Lesson == null ? FormatTarget(guidanceLimbs) : "";
         if (coachController.Lesson != null)
@@ -193,7 +196,6 @@ public class CoachSetProgressUI : MonoBehaviour
             switch (VoicePromptManager.GetPracticeActionKey())
             {
                 case "hipthrust": return " · 臀部";
-                case "catcamel": return " · 背部";
                 case "sidebridge": return " · 左侧支撑 · 躯干";
                 case "curlup": return " · 上背";
                 default: return string.Empty;

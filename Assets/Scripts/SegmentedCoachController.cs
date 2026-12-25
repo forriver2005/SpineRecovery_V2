@@ -535,8 +535,11 @@ public class SegmentedCoachController : MonoBehaviour
         if (CurrentSegmentKind == TrainingSegmentKind.ReturnTransition)
         {
             bool lastRepetition = completedRepetitionCount >= TotalRepetitions;
-            float restDuration = lastRepetition ? 0f : Mathf.Max(0.5f,
-                FindObjectOfType<VoicePromptManager>()?.LessonRestDuration ?? 0f);
+            float restDuration = lastRepetition ? 0f : 0.5f;
+            float lessonCueDuration = !lastRepetition && !skipRequested && Lesson?.IsCat == true
+                ? FindObjectOfType<VoicePromptManager>()?.LessonRestDuration ?? 0f
+                : 0f;
+            restDuration = Mathf.Max(restDuration, lessonCueDuration);
             CoachSegmentEvent restEvent = new CoachSegmentEvent(
                 currentSegmentIndex,
                 currentSetIndex,
@@ -544,7 +547,7 @@ public class SegmentedCoachController : MonoBehaviour
                 CurrentSegmentKind,
                 GetSegmentLabel(currentSegmentIndex));
             CoachEventBus.PublishRestStarted(restEvent, restDuration);
-            if (!skipRequested && !lastRepetition)
+            if (lessonCueDuration > 0f)
             {
                 RequestVoicePhase(restEvent, CoachVoicePhase.RestGuidance);
             }

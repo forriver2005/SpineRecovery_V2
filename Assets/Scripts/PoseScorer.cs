@@ -569,7 +569,6 @@ public partial class PoseScorer : MonoBehaviour
         BodyPart.RightLeg,
         BodyPart.Torso
     };
-    private readonly List<BodyPart> guidanceCandidateParts = new List<BodyPart>(5);
     private readonly List<BodyPart> guidancePartsToHighlight = new List<BodyPart>(5);
     private readonly Dictionary<BodyPart, Color> guidancePartColors =
         new Dictionary<BodyPart, Color>();
@@ -2082,7 +2081,6 @@ public partial class PoseScorer : MonoBehaviour
                 Time.deltaTime);
         }
 
-        guidanceCandidateParts.Clear();
         UpdateGuidancePart(BodyPart.LeftArm, FilterLumbarHighlightRegion(
             BodyPart.LeftArm, diagnostics.leftArm));
         UpdateGuidancePart(BodyPart.RightArm, FilterLumbarHighlightRegion(
@@ -2094,25 +2092,8 @@ public partial class PoseScorer : MonoBehaviour
         UpdateGuidancePart(BodyPart.Torso, FilterLumbarHighlightRegion(
             BodyPart.Torso, diagnostics.torso));
         UpdateConfirmedGuidanceParts(Time.deltaTime);
-        string correctionPart = null;
-        foreach (BodyPart part in AllGuidanceParts)
-        {
-            if (currentSegmentInfo.poseGuidanceRule.GetRole(part) != PoseGuidanceRegionRole.Active)
-                continue;
-            bool needsCorrection = UsesCoachTargetCriterion ? !IsCoachTargetReached(part) :
-                guidanceCandidateParts.Contains(part) && guidancePartValidity[part];
-            if (part == BodyPart.Torso && lumbarTeachingProfile?.UsesTrunkFlexion == true &&
-                lumbarTeachingEvidence.TryGetProgress(userAnimator, out float catProgress))
-                needsCorrection = catProgress < LyingCatThresholds.Target;
-            if (needsCorrection && HasPositiveTargetTracking(part))
-            { correctionPart = part.ToString(); break; }
-        }
-        voiceManager?.ObserveLessonCorrection(correctionPart,
-            guidanceInputIsFresh && correctionPart != null);
 
-        // Patient-facing guidance is positive-only. Keep the existing
-        // diagnostics for corrective voice and haptic routing, but never
-        // expose mismatch regions as red highlights or an error list.
+        // Missing a target does not imply excessive range. Only signal confirmed hits.
         guidancePartsToHighlight.Clear();
         foreach (BodyPart part in AllGuidanceParts)
         {
@@ -2718,10 +2699,6 @@ public partial class PoseScorer : MonoBehaviour
         guidancePartRawScores[part] = compatibilityScore;
         guidancePartScores[part] = compatibilityScore;
         guidancePartThresholds[part] = 70f;
-        if (UsesHipThrustTeaching ? diagnostic.shouldClear : diagnostic.shouldActivate)
-        {
-            guidanceCandidateParts.Add(part);
-        }
     }
 
     private void UpdateConfirmedGuidanceParts(float deltaTime)
@@ -2944,7 +2921,6 @@ public partial class PoseScorer : MonoBehaviour
 
     private void ResetVisualGuidanceEvidence()
     {
-        guidanceCandidateParts.Clear();
         guidancePartColors.Clear();
         ResetGuidanceLatchState();
         EnsureGuidanceState();

@@ -291,19 +291,16 @@ public class VoicePromptManager : MonoBehaviour
         return PlayFollowCoach();
     }
 
+    private AudioClip FollowCoachClip => (GetPracticeActionKey() == null ||
+        TrainingActionCatalog.LessonForScene(gameObject.scene.name) != null) ? adjustPose : null;
+
     /// <summary>
     /// Announces the user-following phase once. Per-frame repeats are rejected
     /// by the active and repeat guards.
     /// </summary>
     public bool PlayFollowCoach()
     {
-        AudioClip practiceAdjust = GetPracticeActionKey() == null
-            ? null
-            : LoadCoachClip($"Coach_{GetPracticeActionKey()}_adjust");
-        bool started = PlaySinglePrompt(
-            PromptKind.FollowCoach,
-            practiceAdjust != null ? practiceAdjust : adjustPose,
-            voiceVolume);
+        bool started = PlaySinglePrompt(PromptKind.FollowCoach, FollowCoachClip, voiceVolume);
         followCoachAnnounced |= started;
         return started;
     }
@@ -380,7 +377,7 @@ public class VoicePromptManager : MonoBehaviour
     public void ObserveLessonCorrection(string part, bool valid)
     {
         var coach = FindObjectOfType<SegmentedCoachController>();
-        if (!valid || coach == null || !coach.HasStarted || coach.IsPreparingRepetition ||
+        if (!valid || coach == null || coach.Lesson == null || !coach.HasStarted || coach.IsPreparingRepetition ||
             coach.CurrentSegmentKind != TrainingSegmentKind.CoreAction)
         {
             if (coach != null && coach.CurrentSegmentKind == TrainingSegmentKind.CoreAction)
@@ -393,10 +390,7 @@ public class VoicePromptManager : MonoBehaviour
         correctionStableSeconds += Time.deltaTime;
         if (correctionStableSeconds >= 1f)
         {
-            string action = GetPracticeActionKey();
-            string suffix = coach.Lesson != null ? "adjust_" + coach.Lesson.TargetAt(coach.CurrentSegmentIndex) :
-                action == "deadbug" || action == "birddog" ? "adjust_" + part : "adjust";
-            pendingCorrection = LoadPracticeLessonClip(suffix);
+            pendingCorrection = LoadPracticeLessonClip("adjust_" + coach.Lesson.TargetAt(coach.CurrentSegmentIndex));
         }
     }
 
@@ -482,6 +476,8 @@ public class VoicePromptManager : MonoBehaviour
                         this);
                     break;
                 }
+                // Imported segments can reference a clip directly, bypassing LoadCoachClip.
+                if (IsRangeCorrection(segmentClip.name)) break;
                 yield return PlayAndWait(
                     voiceSource,
                     segmentClip,
@@ -769,10 +765,7 @@ public class VoicePromptManager : MonoBehaviour
 
     private IEnumerator FollowingGuidanceSequenceBody(bool includeFollowPrompt)
     {
-        AudioClip practiceAdjust = GetPracticeActionKey() == null
-            ? null
-            : LoadCoachClip($"Coach_{GetPracticeActionKey()}_adjust");
-        AudioClip guidanceClip = practiceAdjust != null ? practiceAdjust : adjustPose;
+        AudioClip guidanceClip = FollowCoachClip;
         if (includeFollowPrompt && guidanceClip != null)
         {
             followCoachAnnounced = true;
@@ -821,8 +814,15 @@ public class VoicePromptManager : MonoBehaviour
         }
     }
 
+    private static bool IsRangeCorrection(string clipName) =>
+        clipName is "Coach_deadbug_adjust" or "Coach_birddog_adjust" or "Coach_hipthrust_adjust" or
+            "Coach_sidebridge_adjust" or "Coach_catcamel_adjust" or "Coach_curlup_adjust" ||
+        clipName.StartsWith("Coach_deadbug_adjust_", StringComparison.Ordinal) ||
+        clipName.StartsWith("Coach_birddog_adjust_", StringComparison.Ordinal);
+
     public static AudioClip LoadCoachClip(string clipName)
     {
+        if (IsRangeCorrection(clipName)) return null;
         string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
         var course = TrainingActionCatalog.LessonForScene(scene);
         string key = course?.ModelAction;
@@ -858,7 +858,6 @@ public class VoicePromptManager : MonoBehaviour
                         "recorded_prepare" => deadBug ? clipName : "Coach_birddog_single_recorded_prepare",
                         "recorded_lie_down" when deadBug => clipName,
                         "lesson_second" or "hold" or "return" => clipName,
-                        _ when cue.StartsWith("adjust_", StringComparison.Ordinal) => $"Coach_{key}_move_{cue.Substring(7)}",
                         _ => null
                     };
                     if (shared != null) return Resources.Load<AudioClip>("CoachLessons/" + shared);

@@ -862,16 +862,23 @@ public partial class PoseScorer : MonoBehaviour
         continuousFeedbackCooldown = Mathf.Max(
             0f,
             continuousFeedbackCooldown - Time.unscaledDeltaTime);
+        bool countForScore = IsScoringWindow();
         if (!CanSampleCurrentPose())
         {
             lessonEvidence?.DiscardPartialCycle();
             voiceManager?.ClearLessonCorrection();
-            continuousUnavailableSamples++;
+            if (countForScore) continuousUnavailableSamples++;
             return;
         }
 
-        continuousValidSamples++;
-        float score = CaptureScoringSample(Time.unscaledDeltaTime);
+        // Keep live guidance running even when the timeline is waiting.
+        float score = ScoreCurrentPose(Time.unscaledDeltaTime);
+        if (countForScore)
+        {
+            continuousValidSamples++;
+            frameScores.Add(score);
+            frameWorstRegions.Add(lastFrameResult.worstRegion);
+        }
         if (continuousFeedbackCooldown <= 0f && score < guidanceHighlightBelowScore)
         {
             voiceManager?.PlayAdjustPose();
@@ -1021,13 +1028,16 @@ public partial class PoseScorer : MonoBehaviour
 
 
 
-    private float CaptureScoringSample(float sampleDeltaTime)
+    private bool IsScoringWindow()
     {
-        float score = ScoreCurrentPose(sampleDeltaTime);
-        // Final statistics intentionally use the exact score shown in the UI.
-        frameScores.Add(score);
-        frameWorstRegions.Add(lastFrameResult.worstRegion);
-        return score;
+        if (coachController == null || !coachController.HasStarted || coachController.IsComplete ||
+            coachController.IsPaused || coachController.IsPreparingRepetition)
+            return false;
+
+        // Core holds are prescribed work. Once the return freezes, all remaining time is rest.
+        TrainingSegmentKind kind = coachController.CurrentSegmentKind;
+        return kind == TrainingSegmentKind.CoreAction ||
+            (kind == TrainingSegmentKind.ReturnTransition && !coachController.IsHoldingAtSegment);
     }
 
 
@@ -1390,6 +1400,8 @@ public partial class PoseScorer : MonoBehaviour
         if (scoreText != null) scoreText.text = string.Empty;
         initialFollowInstructionAnnouncedEarly = false;
         sessionScores.Clear();
+        frameScores.Clear();
+        frameWorstRegions.Clear();
         continuousValidSamples = 0;
         continuousUnavailableSamples = 0;
         continuousFeedbackCooldown = 0f;

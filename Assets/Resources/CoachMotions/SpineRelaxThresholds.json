@@ -1,0 +1,92 @@
+{
+    "schemaVersion": 2,
+    "coachType": "smplx.stable.v1",
+    "scaleRule": "pelvis-neck + mean(hip-knee-ankle), start of clip, metres",
+    "bodyScale": 1.1621726751327515,
+    "sourceStart": 0,
+    "actionId": "smplx_eb9452954f1b9c38e1710a3d",
+    "motionSha256": "e68390459c99594b1c24b964c23e9df09cdcc4a43525147bd2568937bb87112b",
+    "actionClass": "ab",
+    "actionName": "放松脊柱",
+    "actionVersion": 1,
+    "segmentIndex": 0,
+    "startFrame": 173,
+    "parts": [
+        "RightLowerLeg",
+        "LeftLowerLeg"
+    ],
+    "levels": [
+        {
+            "name": "简单",
+            "frame": 198,
+            "time": 6.599999904632568,
+            "targets": [
+                {
+                    "part": "RightLowerLeg",
+                    "displacement": {
+                        "x": -0.04059591144323349,
+                        "y": 0.04355473443865776,
+                        "z": -0.1507885903120041
+                    }
+                },
+                {
+                    "part": "LeftLowerLeg",
+                    "displacement": {
+                        "x": -0.03407583385705948,
+                        "y": 0.03371194005012512,
+                        "z": -0.21302078664302827
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        },
+        {
+            "name": "标准",
+            "frame": 208,
+            "time": 6.933332920074463,
+            "targets": [
+                {
+                    "part": "RightLowerLeg",
+                    "displacement": {
+                        "x": 0.003132144222036004,
+                        "y": -0.06040805205702782,
+                        "z": -0.37271633744239809
+                    }
+                },
+                {
+                    "part": "LeftLowerLeg",
+                    "displacement": {
+                        "x": -0.0007219199906103313,
+                        "y": -0.0420747734606266,
+                        "z": -0.3881700038909912
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        },
+        {
+            "name": "困难",
+            "frame": 217,
+            "time": 7.2333221435546879,
+            "targets": [
+                {
+                    "part": "RightLowerLeg",
+                    "displacement": {
+                        "x": -0.012540575116872788,
+                        "y": -0.1681029498577118,
+                        "z": -0.45143312215805056
+                    }
+                },
+                {
+                    "part": "LeftLowerLeg",
+                    "displacement": {
+                        "x": -0.003701395820826292,
+                        "y": -0.15078963339328767,
+                        "z": -0.472273588180542
+                    }
+                }
+            ],
+            "mirrorTargets": []
+        }
+    ]
+}

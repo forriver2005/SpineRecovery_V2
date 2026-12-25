@@ -1,11 +1,12 @@
 using UnityEngine;
 using Bone = UnityEngine.HumanBodyBones;
 
-// Only the new courses use this reference. Sample the two endpoints on the
-// patient's proportions, then compare live excursions from their own neutral.
+// The admin recording defines reach. The lesson's own range still defines
+// neutral, opposite-side control and correction cues.
 internal sealed class CoachLessonEvidence
 {
     readonly CoachLessonData lesson;
+    readonly RecordedThresholdPose targets;
     readonly Vector3[] range = new Vector3[2];
     readonly Vector3[] neutral = new Vector3[2];
     readonly Vector3[] current = new Vector3[2];
@@ -21,6 +22,7 @@ internal sealed class CoachLessonEvidence
     {
         lesson = package.lesson;
         this.supportRatio = supportRatio;
+        if (!lesson.IsCat) targets = new RecordedThresholdPose(lesson.protocol);
         if (lesson.IsRelax) return;
         if (lesson.IsCat)
         {
@@ -126,6 +128,7 @@ internal sealed class CoachLessonEvidence
 
     internal void Reset()
     {
+        targets?.Reset();
         ready = false;
         CompleteCycles = 0;
         DiscardPartialCycle();
@@ -142,7 +145,7 @@ internal sealed class CoachLessonEvidence
     // Relative to the trunk so that camera rotation and patient scale don't change the test.
     // The three recorded cycles start near -0.8 and hug near +0.7 on this axis.
     internal static bool MeasureRelax(Animator user, CoachLessonData.Phase phase, string level,
-        out bool hug, out bool rest, out string hint)
+        RecordedThresholdPose targets, out bool hug, out bool rest, out string hint)
     {
         hug = rest = false;
         hint = "仰卧屈膝，双脚踩地";
@@ -152,7 +155,7 @@ internal sealed class CoachLessonEvidence
         var hips = At(Bone.Hips);
         var trunk = At(Bone.Head) - hips;
         var up = user.transform.up;
-        bool lifted = true, returned = true;
+        bool returned = true;
         int hands = 0;
         for (int i = 0; i < 2; i++)
         {
@@ -161,14 +164,16 @@ internal sealed class CoachLessonEvidence
             var ankle = At(i == 0 ? Bone.LeftFoot : Bone.RightFoot);
             if (Vector3.Dot(knee - hips, up) <= 0f) return false;
             float flexion = Vector3.Dot((knee - hips).normalized, trunk.normalized);
-            lifted &= flexion >= phase.Threshold(level);
             if (Vector3.Distance(wrist, knee) <= .55f * trunk.magnitude) hands |= 1 << i;
             // Knees can return while the shins are still suspended.
             returned &= flexion <= -.8f + phase.rest && Vector3.Dot(ankle - hips, up) <= 0f &&
                 Vector3.Dot(wrist - hips, up) < .4f * trunk.magnitude;
         }
-        hug = lifted && hands == 3;
+        if (returned && !targets.Ready && !targets.Capture(user)) return false;
         rest = returned;
+        bool lifted = !rest && targets.Hit(user, level, RhythmBodyTarget.LeftFoot, out _) &&
+            targets.Hit(user, level, RhythmBodyTarget.RightFoot, out _);
+        hug = lifted && hands == 3;
         hint = !lifted ? "双膝再靠近胸前一点" : hands switch
         {
             0 => "双手抱住双膝", 1 => "右手抱住右膝", 2 => "左手抱住左膝", _ => null
@@ -180,7 +185,7 @@ internal sealed class CoachLessonEvidence
     {
         atTarget = false;
         int index = Mathf.Clamp((segment - 1) / 2, 0, lesson.phases.Length - 1);
-        if (!MeasureRelax(user, lesson.phases[index], level, out bool hug, out bool rest, out relaxHint)) return false;
+        if (!MeasureRelax(user, lesson.phases[index], level, targets, out bool hug, out bool rest, out relaxHint)) return false;
         if (rest) ready = true;
         if (!ready) return false;
         if (segment > 0 && segment <= 2 * lesson.phases.Length)
@@ -201,6 +206,7 @@ internal sealed class CoachLessonEvidence
         if (generation != calibration)
         {
             calibration = generation;
+            targets?.Reset();
             ready = false;
             DiscardPartialCycle();
         }
@@ -222,6 +228,7 @@ internal sealed class CoachLessonEvidence
         }
         if (!ready)
         {
+            if (!lesson.IsCat && !targets.Capture(user)) return false;
             current.CopyTo(neutral, 0);
             ready = true;
         }
@@ -235,21 +242,36 @@ internal sealed class CoachLessonEvidence
         }
         // Still measure a lifted support limb so the coach can identify a side error.
         if (!lesson.IsCat && !supported) return false;
-        atTarget = Evaluate(segment, level, progress[0], progress[1]);
+        atTarget = Evaluate(user, segment, level);
         return true;
     }
 
-    internal bool Evaluate(int segment, string level, float first, float second)
+    bool Evaluate(Animator user, int segment, string level)
     {
+        if (!lesson.IsCat && (segment == 1 || segment == 3))
+        {
+            int side = (segment - 1) / 2;
+            var limb = lesson.phases[side].Region switch
+            {
+                PoseGuidanceRegionMask.LeftArm => RhythmBodyTarget.LeftHand,
+                PoseGuidanceRegionMask.RightArm => RhythmBodyTarget.RightHand,
+                PoseGuidanceRegionMask.LeftLeg => RhythmBodyTarget.LeftFoot,
+                PoseGuidanceRegionMask.RightLeg => RhythmBodyTarget.RightFoot,
+                _ => RhythmBodyTarget.Waist
+            };
+            return Mathf.Abs(progress[1 - side]) <= lesson.phases[1 - side].rest &&
+                targets.Hit(user, level, limb, out _);
+        }
+        float first = progress[0], second = progress[1];
         var a = lesson.phases[0];
         var b = lesson.phases[1];
         bool neutralPose = Mathf.Abs(first) <= a.rest && Mathf.Abs(second) <= b.rest;
         if (segment == 1)
-            return first >= a.Threshold(level) && (lesson.IsCat ? first > second : Mathf.Abs(second) <= b.rest);
+            return first >= a.Threshold(level) && first > second;
         if (lesson.IsCat && firstReached && (segment == 2 || segment == 3) && neutralPose)
             crossedNeutral = true;
         if (segment == 3)
-            return second >= b.Threshold(level) && (lesson.IsCat ? second > first : Mathf.Abs(first) <= a.rest);
+            return second >= b.Threshold(level) && second > first;
         if ((segment == 4 || segment == 2 && !lesson.IsCat) && neutralPose && reached && !counted)
         {
             counted = true;

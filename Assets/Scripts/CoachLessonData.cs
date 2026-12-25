@@ -6,7 +6,7 @@ using Bone = UnityEngine.HumanBodyBones;
 using Mask = PoseGuidanceRegionMask;
 
 // A lesson index belongs to one exact HumanPose recording. Frame indices are
-// inclusive. Thresholds are fractions of each target's own recorded excursion.
+// inclusive. Rest and side cues use this recording. Limb and hug reach use ActionThresholds.
 [Serializable]
 internal sealed class CoachLessonData
 {

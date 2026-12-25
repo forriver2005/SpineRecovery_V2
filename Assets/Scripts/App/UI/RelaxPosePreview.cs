@@ -16,6 +16,7 @@ namespace SpineRecovery.App
         private TrainingSessionService training;
         private CoachLessonData.Phase followTarget;
         private SpineFlowTrainingVolume volume;
+        private readonly RecordedThresholdPose followPose = new RecordedThresholdPose(ActionThresholds.Relax);
         private bool framed, ready, hugging;
         private int completed;
         private float elapsed, restRemaining;
@@ -251,8 +252,9 @@ namespace SpineRecovery.App
                 return;
             }
             elapsed += Time.deltaTime;
+            if (!ready) followPose.Reset();
             if (!CoachLessonEvidence.MeasureRelax(avatar, followTarget, training.CurrentPrescriptionDifficulty,
-                    out bool hug, out bool rest, out string correction))
+                    followPose, out bool hug, out bool rest, out string correction))
                 ready = hugging = false;
             if (rest)
             {

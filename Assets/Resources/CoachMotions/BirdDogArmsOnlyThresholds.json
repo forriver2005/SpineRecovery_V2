@@ -1,0 +1,94 @@
+{
+    "schemaVersion": 2,
+    "coachType": "smplx.stable.v1",
+    "scaleRule": "pelvis-neck + mean(hip-knee-ankle), start of clip, metres",
+    "bodyScale": 1.1538503170013428,
+    "sourceStart": 0,
+    "actionId": "smplx_2fe26b5d2e090cb46763fa3c",
+    "motionSha256": "aa36d24490a497e4eb5a68978f616aa278e14a7bea48dcbd38f03b8db26d4638",
+    "actionClass": "abb",
+    "actionName": "鸟狗只动手",
+    "actionVersion": 1,
+    "segmentIndex": 0,
+    "startFrame": 130,
+    "parts": [
+        "LeftHand"
+    ],
+    "levels": [
+        {
+            "name": "简单",
+            "frame": 138,
+            "time": 4.599999904632568,
+            "targets": [
+                {
+                    "part": "LeftHand",
+                    "displacement": {
+                        "x": -0.0004648050817195326,
+                        "y": 0.09877321869134903,
+                        "z": 0.1091904267668724
+                    }
+                }
+            ],
+            "mirrorTargets": [
+                {
+                    "part": "RightHand",
+                    "displacement": {
+                        "x": 0.0004648050817195326,
+                        "y": 0.09877321869134903,
+                        "z": 0.1091904267668724
+                    }
+                }
+            ]
+        },
+        {
+            "name": "标准",
+            "frame": 143,
+            "time": 4.766655921936035,
+            "targets": [
+                {
+                    "part": "LeftHand",
+                    "displacement": {
+                        "x": -0.01284679863601923,
+                        "y": 0.25732067227363589,
+                        "z": 0.2119453400373459
+                    }
+                }
+            ],
+            "mirrorTargets": [
+                {
+                    "part": "RightHand",
+                    "displacement": {
+                        "x": 0.01284679863601923,
+                        "y": 0.25732067227363589,
+                        "z": 0.2119453400373459
+                    }
+                }
+            ]
+        },
+        {
+            "name": "困难",
+            "frame": 150,
+            "time": 5.0,
+            "targets": [
+                {
+                    "part": "LeftHand",
+                    "displacement": {
+                        "x": -0.04651216045022011,
+                        "y": 0.44824475049972536,
+                        "z": 0.2556288540363312
+                    }
+                }
+            ],
+            "mirrorTargets": [
+                {
+                    "part": "RightHand",
+                    "displacement": {
+                        "x": 0.04651216045022011,
+                        "y": 0.44824475049972536,
+                        "z": 0.2556288540363312
+                    }
+                }
+            ]
+        }
+    ]
+}

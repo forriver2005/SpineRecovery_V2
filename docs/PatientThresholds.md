@@ -1,12 +1,12 @@
 # 患者端动作阈值
 
-六个基础动作各自使用一份 `ActionThresholds.Profile`，教练和对应游戏按同一难度 ID 读取目标。每个测量器独立保存患者起始姿态、坐标变换和尺度。动作幅度按归一化位移在目标向量上的投影判断。卧位猫保留原有的 0.0002 浮点误差修正，鸟狗保留对侧肢体比较。节奏、保持时长、追踪质量、姿态约束和计分仍由各自的流程处理。
+六个基础动作和四项独立课程各自使用一份 `ActionThresholds.Profile`，教练和对应游戏按同一难度 ID 读取目标。每个测量器独立保存患者起始姿态、坐标变换和尺度。动作幅度按归一化位移在目标向量上的投影判断。卧位猫保留原有的 0.0002 浮点误差修正，鸟狗保留对侧肢体比较。节奏、保持时长、追踪质量、姿态约束和计分仍由各自的流程处理。
 
 ## 更新已支持动作
 
 在患者端停止运行时，把管理员导出的完整 JSON 复制到 `Application.persistentDataPath/Thresholds/`，按表重命名。每个动作独立更新。无需编辑 Unity 场景或修改管理员工程。
 
-| 文件名 | 管理员动作 | 患者端内置资源 | 适用游戏 |
+| 文件名 | 管理员动作 | 患者端内置资源 | 适用场景 |
 | --- | --- | --- | --- |
 | bird_dog.json | smplx_p04，v1 左手右腿为主（兼容 v2 右手左腿为主），起始帧 123 | CoachMotions/BirdDogThresholds | 普通、星轨保持、三段保持 |
 | cat_camel.json | smplx_p07，v2，起始帧 139 | CoachMotions/LyingCatThresholds | 星轨敲鼓、保持 |
@@ -14,8 +14,14 @@
 | hip_thrust.json | smplx_p11，v2，起始帧 138 | CoachMotions/HipThrustThresholds | 曲线跟随、保持 |
 | curl_up.json | smplx_p10，v2，起始帧 136 | CoachMotions/CrunchThresholds | 星轨敲鼓、保持 |
 | dead_bug.json | smplx_p01，v2，起始帧 116 | CoachMotions/DeadBugThresholds | 普通、星轨保持、三段保持 |
+| spine_relax.json | 放松脊柱 P16，v1，起始帧 173 | CoachMotions/SpineRelaxThresholds | 教练、AppShell 自主跟练 |
+| bird_dog_arms_only.json | 鸟狗只动手 P05，v1，起始帧 130 | CoachMotions/BirdDogArmsOnlyThresholds | 单手教练 |
+| bird_dog_legs_only.json | 鸟狗只动腿 P06，v1，起始帧 153 | CoachMotions/BirdDogLegsOnlyThresholds | 单腿教练 |
+| dead_bug_legs_only.json | 死虫只动腿 P03，v1，起始帧 162 | CoachMotions/DeadBugLegsOnlyThresholds | 单腿教练 |
 
-六个动作均采用 SMPL-X，阈值格式 schemaVersion 为 2。鸟狗按 actionVersion 校验主侧，两个版本使用同一录制哈希，按部位名称读取向量。患者端以准备姿态的骨盆至颈部距离加双腿平均骨长归一化，并将目标部位运动转换至录制起始姿态的坐标系。模型未映射颈骨时，以左右上臂根部的中点估算颈部位置。其他五项的 actionVersion 必须为 2。鸟狗和死虫的手相对髋部测量，腿部取膝至脚的 70% 位置。卷腹和卧位猫测量胸部相对髋部的位移，臀桥和侧桥测量髋部相对胸部的位移。右侧桥在身体坐标系内镜像后使用左侧目标。侧桥的阈值来自管理员左侧桥 P08 录制，与旧游戏示范片段不同。旧片段部分循环的幅度不足以达到新困难档，不能据此推定示范回放一定满分。曲线跟随在保持段同时检查高度目标和轨道命中。
+四项课程使用独立的 v1 录制。P05 测量腕点，P03、P06 和 P16 测量膝点（LowerLeg），都相对髋部。P05 先左手，P03、P06 先右腿，第二侧读取镜像目标。P16 两膝分别读取各自的目标，还需双手抱膝。准备位、支撑、对侧稳定和回位计次的要求见[课程说明](coach-mode-redesign/21-coach-motion-integration.md)。单肢变式的配套游戏仍使用基础动作阈值。
+
+十项均采用 SMPL-X，阈值格式 schemaVersion 为 2。鸟狗按 actionVersion 校验主侧，两个版本使用同一录制哈希，按部位名称读取向量。患者端以准备姿态的骨盆至颈部距离加双腿平均骨长归一化，并将目标部位运动转换至录制起始姿态的坐标系。模型未映射颈骨时，以左右上臂根部的中点估算颈部位置。其余五个基础动作的 actionVersion 必须为 2。组合鸟狗和死虫的手相对髋部测量，腿部取膝至脚的 70% 位置。卷腹和卧位猫测量胸部相对髋部的位移，臀桥和侧桥测量髋部相对胸部的位移。右侧桥在身体坐标系内镜像后使用左侧目标。侧桥的阈值来自管理员左侧桥 P08 录制，与旧游戏示范片段不同。旧片段部分循环的幅度不足以达到新困难档，不能据此推定示范回放一定满分。曲线跟随在保持段同时检查高度目标和轨道命中。
 
 只调整同一录制的目标向量或新增档位时只需替换对应 JSON。切换录制、起始姿态、部位或测量方式时，需要重新验证并登记对应的坐标和骨骼绑定。
 
@@ -39,4 +45,4 @@
 & $unityEditor -batchmode -quit -projectPath $PWD -executeMethod UnifiedThresholdVerification.Run -logFile "$PWD/output/unified-check.log"
 ```
 
-日志应包含 `UNIFIED THRESHOLDS PASS`、`BIRDSIM PASS` 和 `CATSIM PASS`。设置 `MOTION_LIBRARY` 可追加六份录制的骨骼向量校验。每个动作按表中 ID 和阈值文件中的 actionVersion 读取 `<ID>/<actionVersion>/motion.json` 和 `<ID>/<actionVersion>/coach.bin`。场景边界测试另用原有 Unity 录制库中的死虫、臀桥和卷腹起始姿态，按新目标向量验证达标判定。
+日志应包含 `UNIFIED THRESHOLDS PASS`、`BIRDSIM PASS` 和 `CATSIM PASS`。八个男女课程场景应各输出一次 `LESSON THRESHOLDS PASS`。设置 `MOTION_LIBRARY` 可追加十份录制的骨骼向量校验。若只校验新增四份录制，设置该变量后单独执行 `ThresholdSourceVerification.VerifyLessonBakes`。每个动作按阈值文件中的 actionId 和 actionVersion 读取 `<ID>/<actionVersion>/motion.json` 和 `<ID>/<actionVersion>/coach.bin`。场景边界测试另用原有 Unity 录制库中的死虫、臀桥和卷腹起始姿态，按新目标向量验证达标判定。

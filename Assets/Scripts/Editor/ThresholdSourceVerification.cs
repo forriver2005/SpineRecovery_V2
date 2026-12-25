@@ -59,6 +59,7 @@ public static class ThresholdSourceVerification
             Vector3 J(int n)=>Joint(f,n);
             return (part switch {
                 "Hips"=>J(0)-J(6), "Chest"=>J(6)-J(0),
+                "LeftLowerLeg"=>J(4)-J(0), "RightLowerLeg"=>J(5)-J(0),
                 "LeftHand"=>J(20)-J(0), "RightUpperLeg"=>Vector3.Lerp(J(5),J(8),.7f)-J(0),
                 "RightHand"=>J(21)-J(0), "LeftUpperLeg"=>Vector3.Lerp(J(4),J(7),.7f)-J(0),
                 _=>throw new Exception(part)
@@ -296,8 +297,17 @@ public static class ThresholdSourceVerification
         }
     }
 
+    public static void VerifyLessonBakes()
+    {
+        VerifyBake(ActionThresholds.Relax,"SpineRelax");
+        VerifyBake(ActionThresholds.BirdArms,"BirdDogArmsOnly");
+        VerifyBake(ActionThresholds.BirdLegs,"BirdDogLegsOnly");
+        VerifyBake(ActionThresholds.DeadLegs,"DeadBugLegsOnly");
+    }
+
     public static void Run()
     {
+        VerifyLessonBakes();
         VerifyBake(ActionThresholds.Cat,"LyingCat");
         VerifyBake(ActionThresholds.Bird,"BirdDog");
         VerifyBake(ActionThresholds.Dead,"DeadBug");

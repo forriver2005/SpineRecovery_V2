@@ -1,0 +1,94 @@
+{
+    "schemaVersion": 2,
+    "coachType": "smplx.stable.v1",
+    "scaleRule": "pelvis-neck + mean(hip-knee-ankle), start of clip, metres",
+    "bodyScale": 1.1912508010864258,
+    "sourceStart": 0,
+    "actionId": "smplx_ef1435e1de9e4263e6b6697d",
+    "motionSha256": "77e00caf81bfef619939d2186787620b6199bc5e23e7c9cf8ed79977cd6791b2",
+    "actionClass": "abb",
+    "actionName": "死虫只动腿",
+    "actionVersion": 1,
+    "segmentIndex": 0,
+    "startFrame": 162,
+    "parts": [
+        "RightLowerLeg"
+    ],
+    "levels": [
+        {
+            "name": "简单",
+            "frame": 175,
+            "time": 5.8333330154418949,
+            "targets": [
+                {
+                    "part": "RightLowerLeg",
+                    "displacement": {
+                        "x": 0.006398206111043692,
+                        "y": 0.009715063497424126,
+                        "z": 0.12645892798900605
+                    }
+                }
+            ],
+            "mirrorTargets": [
+                {
+                    "part": "LeftLowerLeg",
+                    "displacement": {
+                        "x": -0.006398206111043692,
+                        "y": 0.009715063497424126,
+                        "z": 0.12645892798900605
+                    }
+                }
+            ]
+        },
+        {
+            "name": "标准",
+            "frame": 182,
+            "time": 6.066666126251221,
+            "targets": [
+                {
+                    "part": "RightLowerLeg",
+                    "displacement": {
+                        "x": 0.018571345135569574,
+                        "y": -0.008482454344630242,
+                        "z": 0.21409332752227784
+                    }
+                }
+            ],
+            "mirrorTargets": [
+                {
+                    "part": "LeftLowerLeg",
+                    "displacement": {
+                        "x": -0.018571345135569574,
+                        "y": -0.008482454344630242,
+                        "z": 0.21409332752227784
+                    }
+                }
+            ]
+        },
+        {
+            "name": "困难",
+            "frame": 192,
+            "time": 6.400000095367432,
+            "targets": [
+                {
+                    "part": "RightLowerLeg",
+                    "displacement": {
+                        "x": 0.02687961980700493,
+                        "y": -0.05501437559723854,
+                        "z": 0.2955862283706665
+                    }
+                }
+            ],
+            "mirrorTargets": [
+                {
+                    "part": "LeftLowerLeg",
+                    "displacement": {
+                        "x": -0.02687961980700493,
+                        "y": -0.05501437559723854,
+                        "z": 0.2955862283706665
+                    }
+                }
+            ]
+        }
+    ]
+}

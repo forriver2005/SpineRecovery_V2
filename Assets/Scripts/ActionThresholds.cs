@@ -9,13 +9,15 @@ public static class ActionThresholds
 {
     public const string Bird = "bird_dog", Cat = "cat_camel";
     public const string Side = "side_bridge", Hip = "hip_thrust", Crunch = "curl_up", Dead = "dead_bug";
+    public const string Relax = "spine_relax", DeadLegs = "dead_bug_legs_only";
+    public const string BirdArms = "bird_dog_arms_only", BirdLegs = "bird_dog_legs_only";
     public const string CatResource = "CoachMotions/LyingCatThresholds";
     public const float Target = 1f;
 
     sealed class Binding
     {
         public string sourceId, resource, motion, kind;
-        public int start;
+        public int start, version = 2;
         // Unit axes from the registered SMPL-X bake at startFrame.
         public Vector3 lateral, trunk;
         public float scale;
@@ -28,6 +30,42 @@ public static class ActionThresholds
 
     static readonly Dictionary<string, Binding> Registry = new Dictionary<string, Binding>
     {
+        [Relax] = new Binding {
+            sourceId = "smplx_eb9452954f1b9c38e1710a3d", resource = "CoachMotions/SpineRelaxThresholds",
+            kind = "ab", version = 1, start = 173, scale = 1.1621726594f, snap = .0002f,
+            motion = "e68390459c99594b1c24b964c23e9df09cdcc4a43525147bd2568937bb87112b",
+            lateral = new Vector3(0.7356625070f,-0.2235910457f,-0.6393807317f),
+            trunk = new Vector3(-0.7527301583f,-0.4061468313f,-0.5181139453f),
+            parts = new[] { "RightLowerLeg", "LeftLowerLeg" }, mirrors = Array.Empty<string>(),
+            variants = new[] { "P16" }
+        },
+        [BirdArms] = new Binding {
+            sourceId = "smplx_2fe26b5d2e090cb46763fa3c", resource = "CoachMotions/BirdDogArmsOnlyThresholds",
+            kind = "abb", version = 1, start = 130, scale = 1.1538503729f, snap = .0002f,
+            motion = "aa36d24490a497e4eb5a68978f616aa278e14a7bea48dcbd38f03b8db26d4638",
+            lateral = new Vector3(-0.4013559683f,0.3729115347f,0.8365706031f),
+            trunk = new Vector3(-0.8227598810f,0.2193485324f,-0.5243590370f),
+            parts = new[] { "LeftHand" }, mirrors = new[] { "RightHand" },
+            variants = new[] { "P05", "birddog_arms_only" }
+        },
+        [BirdLegs] = new Binding {
+            sourceId = "smplx_17368faecf470e7c31ab139c", resource = "CoachMotions/BirdDogLegsOnlyThresholds",
+            kind = "abb", version = 1, start = 153, scale = 1.1459410325f, snap = .0002f,
+            motion = "4493cc42b410f86943508d4c53b657224de3153aa65d8aa2cb3a3ba4335bae91",
+            lateral = new Vector3(0.7024510679f,-0.3940663553f,-0.5926838996f),
+            trunk = new Vector3(0.6640580437f,0.5535608411f,0.5025905985f),
+            parts = new[] { "RightLowerLeg" }, mirrors = new[] { "LeftLowerLeg" },
+            variants = new[] { "P06", "birddog_legs_only" }
+        },
+        [DeadLegs] = new Binding {
+            sourceId = "smplx_ef1435e1de9e4263e6b6697d", resource = "CoachMotions/DeadBugLegsOnlyThresholds",
+            kind = "abb", version = 1, start = 162, scale = 1.1912507740f, snap = .0002f,
+            motion = "77e00caf81bfef619939d2186787620b6199bc5e23e7c9cf8ed79977cd6791b2",
+            lateral = new Vector3(-0.8408328432f,0.2264646382f,0.4916440759f),
+            trunk = new Vector3(0.6165029078f,0.0711141058f,0.7841345220f),
+            parts = new[] { "RightLowerLeg" }, mirrors = new[] { "LeftLowerLeg" },
+            variants = new[] { "P03", "deadbug_legs_only" }
+        },
         [Side] = new Binding {
             sourceId = "smplx_p08", resource = "CoachMotions/SideBridgeThresholds", kind = "ab", start = 142,
             motion = "5c6c8d187727164baf2bddb312251e6eeb2bc6e88f3da8dacc71a2ca94d388d8", scale = 1.13946497f,
@@ -84,7 +122,9 @@ public static class ActionThresholds
     {
         if (string.IsNullOrEmpty(action)) return null;
         if (Registry.ContainsKey(action)) return action;
-        string key = TrainingActionCatalog.Find(action)?.Key;
+        string key = TrainingActionCatalog.Find(action)?.Key ?? TrainingActionCatalog.LessonForScene(action)?.ModelAction ?? action;
+        if (key.EndsWith("_coach", StringComparison.Ordinal)) key = key.Substring(0, key.Length - 6);
+        else if (key.EndsWith("_game", StringComparison.Ordinal)) key = key.Substring(0, key.Length - 5);
         foreach (var item in Registry)
             if (key == item.Key || Array.IndexOf(item.Value.variants, key) >= 0) return item.Key;
         return null;
@@ -192,7 +232,7 @@ public static class ActionThresholds
         var primary = leftFirst ? b.mirrors : b.parts;
         var opposite = leftFirst ? b.parts : b.mirrors;
         if (doc == null || doc.schemaVersion != 2 || doc.actionId != b.sourceId ||
-            (!leftFirst && doc.actionVersion != 2) || doc.actionClass != b.kind || doc.motionSha256 != b.motion ||
+            (!leftFirst && doc.actionVersion != b.version) || doc.actionClass != b.kind || doc.motionSha256 != b.motion ||
             doc.startFrame != b.start || doc.segmentIndex != 0 || doc.levels == null || doc.levels.Length == 0 ||
             doc.parts?.Length != primary.Length || !new HashSet<string>(doc.parts).SetEquals(primary))
             throw new InvalidDataException("Incompatible recording or layout: " + key);

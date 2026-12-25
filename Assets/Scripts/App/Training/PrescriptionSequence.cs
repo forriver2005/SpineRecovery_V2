@@ -81,6 +81,10 @@ namespace SpineRecovery.App
                 if (!string.IsNullOrEmpty(movement) &&
                     ((first.Coach != "DeadBugPractice" && first.Coach != "BirdDogPractice") ||
                      (movement != "arms_only" && movement != "legs_only" && movement != "combined"))) return false;
+                // A custom level must exist in both the prescribed game and its independent lesson.
+                var variant = TrainingActionCatalog.LessonForVariant(first.Coach, movement);
+                if (variant != null && variant.PrescriptionScene == variant.Scene &&
+                    !ActionThresholds.SupportsLevel(variant.ModelAction, steps[0].level)) return false;
                 bool bilateral = first.Key == "side_bridge" || first.Key == "side_bridge_hold30";
                 if (bilateral ? steps.Length < 4 || steps.Length > 42 || steps.Length % 2 != 0 : steps.Length != 2) return false;
                 // Older plans put both coaches first, then alternate left/right games.

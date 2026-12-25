@@ -66,7 +66,7 @@ public static class UnifiedThresholdVerification
             && value == 1 && extended.Measure("simple", first.part, first.displacement, out value) && value == 2
             && !profile.Supports("advanced") && !extended.Measure("missing", first.part, first.displacement, out _),
             "Level isolation " + action);
-        VerifyPlan(action, extended);
+        if (games.Length > 0) VerifyPlan(action, extended);
         extra.levelId = "standard";
         Reject(action, doc);
         extra.levelId = "advanced";
@@ -80,6 +80,9 @@ public static class UnifiedThresholdVerification
             Reject(action, invalid);
             invalid = JsonUtility.FromJson<Document>(json);
         }
+        invalid.actionVersion = 99;
+        Reject(action, invalid);
+        invalid = JsonUtility.FromJson<Document>(json);
         invalid.motionSha256 = "wrong recording";
         Reject(action, invalid);
         if (action == ActionThresholds.Bird)
@@ -132,6 +135,12 @@ public static class UnifiedThresholdVerification
             }
             Check(PrescriptionSequence.TryGetOrderedSteps(plan, out _), "Fourth level prescription " + action);
             Check(ReferenceEquals(extended, ActionThresholds.Get(game.actionId)), "Wrong variant profile");
+            if (action == ActionThresholds.Bird || action == ActionThresholds.Dead)
+            {
+                coach.movementVariant = game.movementVariant = "legs_only";
+                Check(!PrescriptionSequence.TryGetOrderedSteps(plan, out _), "Missing leg lesson level " + action);
+                coach.movementVariant = game.movementVariant = null;
+            }
             CheckLevelSelection(action);
             game.level = "standard";
             Check(!PrescriptionSequence.TryGetOrderedSteps(plan, out _), "Mixed level prescription");
@@ -143,7 +152,7 @@ public static class UnifiedThresholdVerification
                 ActionThresholds.Crunch => "crunch", _ => "lyingcat" },
                 difficulty = "advanced", reps = 2 };
             var workout = new GameWorkoutPlan { actions = new[] { item } }.ValidatedCopy();
-            Check(workout.actions[0].difficulty == "advanced" && !ActionThresholds.SupportsLevel("spine_relax_coach","advanced"),
+            Check(workout.actions[0].difficulty == "advanced" && !ActionThresholds.SupportsLevel("dead_bug_legs_easy_coach","advanced"),
                 "Workout isolation");
         }
         finally { field.SetValue(binding, original); }
@@ -186,17 +195,128 @@ public static class UnifiedThresholdVerification
         finally { UnityEngine.Object.DestroyImmediate(host); }
     }
 
+    // Start with the lesson's actual preparation pose. Inject just the measured
+    // displacements so animation retargeting cannot change a boundary case.
+    static void VerifyLesson(string key, string protocol, string asset)
+    {
+        var assembly = typeof(PoseScorer).Assembly;
+        var load = assembly.GetType("CoachLessonData").GetMethod("Load", BindingFlags.Static | BindingFlags.NonPublic);
+        var package = (CoachMotionPackage)load.Invoke(null, new object[] { protocol });
+        var type = assembly.GetType("CoachLessonEvidence");
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var doc = JsonUtility.FromJson<Document>(Resources.Load<TextAsset>("CoachMotions/" + asset + "Thresholds").text);
+        bool hug = key == ActionThresholds.Relax;
+        Check(ActionThresholds.BaseKey(protocol) == key && ActionThresholds.BaseKey(package.packageId) == key &&
+            ActionThresholds.BaseKey(key + "_coach") == key, "Lesson binding " + key);
+        foreach (string prefix in new[] { "", "male" })
+        {
+            string scene = prefix + asset + "Practice";
+            Check(ActionThresholds.BaseKey(scene) == key, scene);
+            UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/" + scene + ".unity");
+            var recorder = UnityEngine.Object.FindObjectOfType<MotionRecorder>(true);
+            var user = recorder.UserAnimator;
+            var coach = recorder.CoachAnimator;
+            foreach (var rig in new[] { user, coach })
+            {
+                rig.gameObject.SetActive(true);
+                rig.enabled = true;
+                rig.Rebind();
+                rig.Update(0);
+            }
+            using var handler = new HumanPoseHandler(user.avatar, user.transform);
+            var pose = new HumanPose();
+            package.segments[0].frames[0].ApplyTo(ref pose);
+            handler.SetHumanPose(ref pose);
+            var offset = ThresholdSourceVerification.WorldOffset(user, key);
+            var evidence = Activator.CreateInstance(type, flags, null, new object[] { coach, user, package, .15f }, null);
+            int cycles = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                string level = new[] { "simple", "standard", "hard" }[i];
+                var row = doc.levels[i];
+                void Observe(int segment, bool expected, bool requireSupport = true)
+                {
+                    object[] args = { user, segment, level, i, false };
+                    bool valid = (bool)type.GetMethod("Observe", flags).Invoke(evidence, args);
+                    Check((valid || !requireSupport) && (bool)args[4] == expected, $"{scene} {level} segment {segment} valid={valid} expected={expected}");
+                }
+                Observe(0, false);
+                for (int segment = 1; segment < package.segments.Length - 1; segment += 2)
+                {
+                    type.GetMethod("BeginSegment", flags).Invoke(evidence, new object[] { segment });
+                    var parts = hug || segment == 1 ? row.targets : row.mirrorTargets;
+                    Transform Bone(string name) => user.GetBoneTransform((HumanBodyBones)Enum.Parse(typeof(HumanBodyBones), name));
+                    var start = Array.ConvertAll(parts, t => Bone(t.part).position);
+                    var left = Bone("LeftHand").position;
+                    var right = Bone("RightHand").position;
+                    void Move(float fraction)
+                    {
+                        for (int j = 0; j < parts.Length; j++)
+                            Bone(parts[j].part).position = start[j] + offset(parts[j].displacement) * fraction;
+                    }
+                    if (!hug)
+                    {
+                        Move(1.01f);
+                        // Moving the wrong limb may also break support on that side.
+                        Observe(4 - segment, false, requireSupport: false);
+                    }
+                    Move(.99f);
+                    if (hug)
+                    {
+                        Bone("LeftHand").position = Bone("LeftLowerLeg").position;
+                        Bone("RightHand").position = Bone("RightLowerLeg").position;
+                    }
+                    Observe(segment, false);
+                    Move(1.01f);
+                    if (hug)
+                    {
+                        var knee = Bone(parts[0].part);
+                        var raised = knee.position;
+                        knee.position = start[0] + offset(parts[0].displacement) * .99f;
+                        Observe(segment, false);
+                        knee.position = raised;
+                        Bone("RightHand").position = right;
+                        Observe(segment, false);
+                        Bone("RightHand").position = Bone("RightLowerLeg").position;
+                    }
+                    Observe(segment, true);
+                    type.GetMethod("ConfirmTarget", flags).Invoke(evidence, new object[] { segment });
+                    Move(0);
+                    Bone("LeftHand").position = left;
+                    Bone("RightHand").position = right;
+                    Observe(segment + 1, false);
+                    Observe(segment + 1, false);
+                    Check((int)type.GetProperty("CompleteCycles", flags).GetValue(evidence) == ++cycles, "Return " + scene);
+                }
+            }
+            Debug.Log("LESSON THRESHOLDS PASS " + scene);
+        }
+    }
+
+    public static void RunLessons()
+    {
+        VerifyLesson(ActionThresholds.BirdArms, "P05", "BirdDogArmsOnly");
+        VerifyLesson(ActionThresholds.BirdLegs, "P06", "BirdDogLegsOnly");
+        VerifyLesson(ActionThresholds.DeadLegs, "P03", "DeadBugLegsOnly");
+        VerifyLesson(ActionThresholds.Relax, "P16", "SpineRelax");
+    }
+
     public static void Run()
     {
         Verify("bird_dog", "CoachMotions/BirdDogThresholds", "bird_dog", "bird_dog_hold30", "bird_dog_star_hold");
         Verify("cat_camel", ActionThresholds.CatResource, "cat_camel", "cat_camel_hold30");
-        Check(ActionThresholds.BaseKey("spine_relax_coach") == null, "Isolation");
+        Verify(ActionThresholds.Relax, "CoachMotions/SpineRelaxThresholds");
+        Verify(ActionThresholds.BirdArms, "CoachMotions/BirdDogArmsOnlyThresholds");
+        Verify(ActionThresholds.BirdLegs, "CoachMotions/BirdDogLegsOnlyThresholds");
+        Verify(ActionThresholds.DeadLegs, "CoachMotions/DeadBugLegsOnlyThresholds");
+        Check(ActionThresholds.BaseKey("dead_bug_legs_easy_coach") == null, "Isolation");
         Verify("dead_bug", "CoachMotions/DeadBugThresholds", "dead_bug", "dead_bug_hold30", "dead_bug_star_hold");
         Verify("curl_up", "CoachMotions/CrunchThresholds", "curl_up", "curl_up_hold30");
         Verify("hip_thrust", "CoachMotions/HipThrustThresholds", "hip_thrust_curve", "hip_thrust_hold30");
         Verify("side_bridge", "CoachMotions/SideBridgeThresholds", "side_bridge", "side_bridge_right", "side_bridge_hold30", "side_bridge_right_hold30");
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MOTION_LIBRARY")))
             ThresholdSourceVerification.Run();
+        RunLessons();
         Debug.Log("UNIFIED THRESHOLDS PASS");
         BirdDogThresholdVerification.Run();
         LyingCatThresholdVerification.Run();

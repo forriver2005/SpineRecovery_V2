@@ -17,11 +17,14 @@ public sealed class RecordedThresholdPose
 
     public RecordedThresholdPose(string key, bool rightSupport = false)
     {
-        action = key;
+        action = ActionThresholds.BaseKey(key) ?? key;
         right = rightSupport;
     }
 
-    bool LimbAction => action == ActionThresholds.Dead || action == ActionThresholds.Bird;
+    bool KneeAction => action == ActionThresholds.DeadLegs || action == ActionThresholds.BirdLegs ||
+        action == ActionThresholds.Relax;
+    bool LimbAction => KneeAction || action == ActionThresholds.BirdArms ||
+        action == ActionThresholds.Dead || action == ActionThresholds.Bird;
     bool ChestAction => action == ActionThresholds.Crunch || action == ActionThresholds.Cat;
 
     static Vector3 Local(Animator a, Bone b)
@@ -46,7 +49,8 @@ public sealed class RecordedThresholdPose
     {
         if (!LimbAction) return ChestAction ? Chest(a) : -Chest(a);
         if (i < 2) return Local(a,i == 0 ? Bone.LeftHand : Bone.RightHand);
-        return Vector3.Lerp(Local(a,i == 2 ? Bone.LeftLowerLeg : Bone.RightLowerLeg),
+        var knee = Local(a,i == 2 ? Bone.LeftLowerLeg : Bone.RightLowerLeg);
+        return KneeAction ? knee : Vector3.Lerp(knee,
             Local(a,i == 2 ? Bone.LeftFoot : Bone.RightFoot),.7f);
     }
 
@@ -87,7 +91,8 @@ public sealed class RecordedThresholdPose
         if (!a || a != owner || i < 0 || i >= 4) return false;
         var delta = toBody * ((Feature(a,i)-start[i])/scale);
         if (right) delta.y = -delta.y; // LookRotation uses the lateral direction as local up.
-        string part = LimbAction ? Limbs[i] : ChestAction ? "Chest" : "Hips";
+        string part = KneeAction && i >= 2 ? (i == 2 ? "LeftLowerLeg" : "RightLowerLeg") :
+            LimbAction ? Limbs[i] : ChestAction ? "Chest" : "Hips";
         return profile.Measure(level,part,toRecording*delta,out progress);
     }
 

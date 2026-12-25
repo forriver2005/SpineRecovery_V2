@@ -139,5 +139,53 @@
                 }
             ]
         }
+    ],
+    "actionKey": "bird_dog",
+    "measurementType": "JointDisplacement",
+    "calculation": "VectorProjection",
+    "normalization": "BodyScale",
+    "tolerance": 0.0,
+    "bindingVersion": 1,
+    "referenceFrame": {
+        "lateral": {
+            "x": -0.39055266976356509,
+            "y": 0.40668985247612,
+            "z": 0.8258764743804932
+        },
+        "trunk": {
+            "x": -0.8096928000450134,
+            "y": 0.23282545804977418,
+            "z": -0.5386927723884583
+        }
+    },
+    "measurementPoints": [
+        {
+            "part": "LeftHand",
+            "referenceJoint": "Hips",
+            "joint": "LeftHand",
+            "endJoint": "",
+            "fraction": 0.0
+        },
+        {
+            "part": "RightUpperLeg",
+            "referenceJoint": "Hips",
+            "joint": "RightLowerLeg",
+            "endJoint": "RightFoot",
+            "fraction": 0.699999988079071
+        },
+        {
+            "part": "RightHand",
+            "referenceJoint": "Hips",
+            "joint": "RightHand",
+            "endJoint": "",
+            "fraction": 0.0
+        },
+        {
+            "part": "LeftUpperLeg",
+            "referenceJoint": "Hips",
+            "joint": "LeftLowerLeg",
+            "endJoint": "LeftFoot",
+            "fraction": 0.699999988079071
+        }
     ]
 }

@@ -63,5 +63,32 @@
             ],
             "mirrorTargets": []
         }
+    ],
+    "actionKey": "curl_up",
+    "measurementType": "JointDisplacement",
+    "calculation": "VectorProjection",
+    "normalization": "BodyScale",
+    "tolerance": 0.00019999999494757503,
+    "bindingVersion": 1,
+    "referenceFrame": {
+        "lateral": {
+            "x": 0.7354313731193543,
+            "y": -0.16574333608150483,
+            "z": -0.6570159196853638
+        },
+        "trunk": {
+            "x": -0.7721574306488037,
+            "y": -0.340923935174942,
+            "z": -0.5362310409545898
+        }
+    },
+    "measurementPoints": [
+        {
+            "part": "Chest",
+            "referenceJoint": "Hips",
+            "joint": "Chest",
+            "endJoint": "",
+            "fraction": 0.0
+        }
     ]
 }

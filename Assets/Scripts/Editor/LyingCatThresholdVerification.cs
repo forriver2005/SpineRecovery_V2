@@ -33,7 +33,7 @@ public static class LyingCatThresholdVerification
 
     public static void Run()
     {
-        config=JsonUtility.FromJson<Document>(Resources.Load<TextAsset>(LyingCatThresholds.Resource).text);
+        config=JsonUtility.FromJson<Document>(UnifiedThresholdVerification.Bundled(ActionThresholds.Cat));
         Coach("CatCamelPractice");
         Coach("maleCatCamelPractice");
         Repetitions();

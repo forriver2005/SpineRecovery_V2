@@ -63,5 +63,32 @@
             ],
             "mirrorTargets": []
         }
+    ],
+    "actionKey": "side_bridge",
+    "measurementType": "JointDisplacement",
+    "calculation": "VectorProjection",
+    "normalization": "BodyScale",
+    "tolerance": 0.00019999999494757503,
+    "bindingVersion": 1,
+    "referenceFrame": {
+        "lateral": {
+            "x": -0.28271251916885378,
+            "y": 0.6395703554153442,
+            "z": -0.7148590683937073
+        },
+        "trunk": {
+            "x": 0.7331230044364929,
+            "y": 0.6033578515052795,
+            "z": 0.3138311207294464
+        }
+    },
+    "measurementPoints": [
+        {
+            "part": "Hips",
+            "referenceJoint": "Chest",
+            "joint": "Hips",
+            "endJoint": "",
+            "fraction": 0.0
+        }
     ]
 }

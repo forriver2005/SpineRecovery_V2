@@ -34,7 +34,7 @@ public static class BirdDogThresholdVerification
 
     public static void Run()
     {
-        data=JsonUtility.FromJson<Data>(Resources.Load<TextAsset>("CoachMotions/BirdDogThresholds").text);
+        data=JsonUtility.FromJson<Data>(UnifiedThresholdVerification.Bundled(ActionThresholds.Bird));
         library=RecordedAlternatingCoachMode.Build(JsonUtility.FromJson<CoachMotionPackage>(
             Resources.Load<TextAsset>("CoachMotions/BirdDogRecordedSides").text),false);
         Coach("BirdDogPractice");

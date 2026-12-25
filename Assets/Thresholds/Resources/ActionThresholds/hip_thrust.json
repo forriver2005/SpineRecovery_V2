@@ -63,5 +63,32 @@
             ],
             "mirrorTargets": []
         }
+    ],
+    "actionKey": "hip_thrust",
+    "measurementType": "JointDisplacement",
+    "calculation": "VectorProjection",
+    "normalization": "BodyScale",
+    "tolerance": 0.00019999999494757503,
+    "bindingVersion": 1,
+    "referenceFrame": {
+        "lateral": {
+            "x": 0.738447904586792,
+            "y": -0.22962389886379243,
+            "z": -0.6340091228485107
+        },
+        "trunk": {
+            "x": -0.7478888630867004,
+            "y": -0.4039677083492279,
+            "z": -0.5267563462257385
+        }
+    },
+    "measurementPoints": [
+        {
+            "part": "Hips",
+            "referenceJoint": "Chest",
+            "joint": "Hips",
+            "endJoint": "",
+            "fraction": 0.0
+        }
     ]
 }

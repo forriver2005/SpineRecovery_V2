@@ -139,5 +139,53 @@
                 }
             ]
         }
+    ],
+    "actionKey": "dead_bug",
+    "measurementType": "JointDisplacement",
+    "calculation": "VectorProjection",
+    "normalization": "BodyScale",
+    "tolerance": 0.00019999999494757503,
+    "bindingVersion": 1,
+    "referenceFrame": {
+        "lateral": {
+            "x": 0.43064722418785097,
+            "y": -0.321646511554718,
+            "z": -0.8432594537734985
+        },
+        "trunk": {
+            "x": -0.9017536640167236,
+            "y": -0.3558882772922516,
+            "z": -0.24532394111156465
+        }
+    },
+    "measurementPoints": [
+        {
+            "part": "RightHand",
+            "referenceJoint": "Hips",
+            "joint": "RightHand",
+            "endJoint": "",
+            "fraction": 0.0
+        },
+        {
+            "part": "LeftUpperLeg",
+            "referenceJoint": "Hips",
+            "joint": "LeftLowerLeg",
+            "endJoint": "LeftFoot",
+            "fraction": 0.699999988079071
+        },
+        {
+            "part": "LeftHand",
+            "referenceJoint": "Hips",
+            "joint": "LeftHand",
+            "endJoint": "",
+            "fraction": 0.0
+        },
+        {
+            "part": "RightUpperLeg",
+            "referenceJoint": "Hips",
+            "joint": "RightLowerLeg",
+            "endJoint": "RightFoot",
+            "fraction": 0.699999988079071
+        }
     ]
 }

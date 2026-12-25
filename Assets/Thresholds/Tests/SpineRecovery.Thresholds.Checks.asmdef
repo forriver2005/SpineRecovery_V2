@@ -1,0 +1,5 @@
+{
+    "name": "SpineRecovery.Thresholds.Checks",
+    "references": ["SpineRecovery.Thresholds"],
+    "includePlatforms": ["Editor"]
+}

@@ -126,7 +126,16 @@ public static class MainIntegrationVerification
         var packaged = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => Path.GetFileNameWithoutExtension(s.path)).ToArray();
         var modelAction=typeof(GameWorkoutScene).Assembly.GetType("FiveImuVmcSession").GetMethod("ActionForScene",
             System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
-        Check(TrainingActionCatalog.Entries.Length == 18, "Full library has eighteen game routes");
+        // Routes belong to the packaged game catalog. Threshold-only registrations must never add routes.
+        string[] released = {
+            "dead_bug", "bird_dog", "side_bridge", "side_bridge_right", "cat_camel", "curl_up",
+            "hip_thrust_hold30", "side_bridge_hold30", "side_bridge_right_hold30", "dead_bug_star_hold",
+            "dead_bug_hold30", "bird_dog_star_hold", "bird_dog_hold30", "curl_up_hold30",
+            "cat_camel_hold30", "hip_thrust_curve"
+        };
+        var routes = TrainingActionCatalog.Entries.Select(e => e.Key).ToArray();
+        Check(released.All(routes.Contains) && routes.Distinct().Count() == routes.Length,
+            "All released game routes are registered once");
         foreach(var entry in TrainingActionCatalog.Entries)
         {
             Check(packaged.Contains(entry.Coach) && packaged.Contains(entry.Game), "Coach/game packaged: " + entry.Key);

@@ -1,99 +1,72 @@
+using SpineRecovery.Thresholds;
 using UnityEngine;
-using Bone = UnityEngine.HumanBodyBones;
 
-// Each participant owns an A pose. Only the validated displacement table is shared.
+// Maps the existing rhythm target enum and score convention to anatomical parts.
+// All calibration, measurement and projection are shared with non-game callers.
 public sealed class RecordedThresholdPose
 {
-    readonly string action;
-    readonly bool right;
-    readonly Vector3[] start = new Vector3[4];
-    static readonly string[] Limbs = { "LeftHand", "RightHand", "LeftUpperLeg", "RightUpperLeg" };
+    readonly string key;
+    readonly bool reflect;
+    readonly PoseSnapshot pose = new();
+    ThresholdProfile profile;
+    IThresholdSession session;
     Animator owner;
-    Quaternion toBody, toRecording;
-    float scale;
-    ActionThresholds.Profile profile;
-    public bool Ready => owner != null;
-    public void Reset() => owner = null;
+    public bool Ready => owner != null && session.IsReady;
 
     public RecordedThresholdPose(string key, bool rightSupport = false)
     {
-        action = ActionThresholds.BaseKey(key) ?? key;
-        right = rightSupport;
+        this.key = key;
+        reflect = rightSupport;
     }
 
-    bool KneeAction => action == ActionThresholds.DeadLegs || action == ActionThresholds.BirdLegs ||
-        action == ActionThresholds.Relax;
-    bool LimbAction => KneeAction || action == ActionThresholds.BirdArms ||
-        action == ActionThresholds.Dead || action == ActionThresholds.Bird;
-    bool ChestAction => action == ActionThresholds.Crunch || action == ActionThresholds.Cat;
-
-    static Vector3 Local(Animator a, Bone b)
+    public void Reset()
     {
-        var t = a.GetBoneTransform(b);
-        // Work relative to the pelvis in avatar axes. Adding a large root or
-        // pelvis translation before subtracting it can mask millimetre targets.
-        var origin = a.GetBoneTransform(Bone.Hips);
-        var point = Vector3.zero;
-        bool relative = false;
-        while (t && t != a.transform)
-        {
-            if (t == origin) relative = true;
-            point = t.localRotation * Vector3.Scale(t.localScale,point);
-            if (!relative) point += t.localPosition;
-            t = t.parent;
-        }
-        return t && relative ? point : new Vector3(float.NaN,0,0);
-    }
-    static Vector3 Chest(Animator a) => Local(a, a.GetBoneTransform(Bone.Chest) ? Bone.Chest : Bone.Spine);
-    Vector3 Feature(Animator a, int i)
-    {
-        if (!LimbAction) return ChestAction ? Chest(a) : -Chest(a);
-        if (i < 2) return Local(a,i == 0 ? Bone.LeftHand : Bone.RightHand);
-        var knee = Local(a,i == 2 ? Bone.LeftLowerLeg : Bone.RightLowerLeg);
-        return KneeAction ? knee : Vector3.Lerp(knee,
-            Local(a,i == 2 ? Bone.LeftFoot : Bone.RightFoot),.7f);
+        owner = null;
+        session?.Reset();
     }
 
     public bool Capture(Animator a)
     {
         Reset();
-        if (!a || !a.isHuman) return false;
-        if (!a.GetBoneTransform(Bone.Hips)) return false;
-        var left=Local(a,Bone.LeftUpperLeg);
-        var rightHip=Local(a,Bone.RightUpperLeg);
-        var lk=Local(a,Bone.LeftLowerLeg);
-        var rk=Local(a,Bone.RightLowerLeg);
-        // Neck is optional on Humanoid rigs. Approximate its base using the shoulder line.
-        var neck=a.GetBoneTransform(Bone.Neck) ? Local(a,Bone.Neck) :
-            .5f*(Local(a,Bone.LeftUpperArm)+Local(a,Bone.RightUpperArm));
-        scale=neck.magnitude+.5f*(Vector3.Distance(left,lk)+Vector3.Distance(lk,Local(a,Bone.LeftFoot))+
-            Vector3.Distance(rightHip,rk)+Vector3.Distance(rk,Local(a,Bone.RightFoot)));
-        var trunk=Chest(a).normalized;
-        var lateral=(rightHip-left).normalized;
-        if (!(scale > 1e-6f && scale < float.PositiveInfinity &&
-              Vector3.Cross(trunk,lateral).sqrMagnitude > 1e-8f)) return false;
-        toBody=Quaternion.Inverse(Quaternion.LookRotation(trunk,lateral));
-        toRecording=ActionThresholds.SourceBasis(action);
-        for (int i=0; i<(LimbAction ? 4 : 1); i++)
+        var current = ActionThresholds.Get(key);
+        if (profile != current)
         {
-            start[i] = Feature(a,i);
-            if (!(start[i].sqrMagnitude < float.PositiveInfinity)) return false;
+            profile = current;
+            session = profile.CreateSession(reflect);
         }
-        profile = ActionThresholds.Get(action);
+        if (!HumanoidPoseReader.Fill(a,profile,pose) || !session.CaptureReference(pose)) return false;
         owner = a;
         return true;
+    }
+
+    string Part(RhythmBodyTarget limb)
+    {
+        if (profile.Parts.Count == 1) return profile.Parts[0];
+        switch (limb)
+        {
+            case RhythmBodyTarget.LeftHand: return "LeftHand";
+            case RhythmBodyTarget.RightHand: return "RightHand";
+            case RhythmBodyTarget.LeftFoot: return Has("LeftLowerLeg") ? "LeftLowerLeg" : "LeftUpperLeg";
+            case RhythmBodyTarget.RightFoot: return Has("RightLowerLeg") ? "RightLowerLeg" : "RightUpperLeg";
+            default: return null;
+        }
+    }
+
+    bool Has(string name)
+    {
+        for (int i=0; i<profile.Parts.Count; i++) if (profile.Parts[i] == name) return true;
+        return false;
     }
 
     public bool Measure(Animator a, string level, out float progress, RhythmBodyTarget limb = RhythmBodyTarget.Waist)
     {
         progress = 0;
-        int i = LimbAction ? (int)limb : 0;
-        if (!a || a != owner || i < 0 || i >= 4) return false;
-        var delta = toBody * ((Feature(a,i)-start[i])/scale);
-        if (right) delta.y = -delta.y; // LookRotation uses the lateral direction as local up.
-        string part = KneeAction && i >= 2 ? (i == 2 ? "LeftLowerLeg" : "RightLowerLeg") :
-            LimbAction ? Limbs[i] : ChestAction ? "Chest" : "Hips";
-        return profile.Measure(level,part,toRecording*delta,out progress);
+        if (!a || a != owner) return false;
+        string part = Part(limb);
+        if (part == null || !HumanoidPoseReader.Fill(a,profile,pose,part)) return false;
+        var result = session.Evaluate(pose,level,part);
+        progress = result.Progress;
+        return result.IsValid;
     }
 
     public bool Sample(Animator a, string level, out float progress)
@@ -105,7 +78,7 @@ public sealed class RecordedThresholdPose
     public bool Hit(Animator a, string level, RhythmBodyTarget limb, out float score)
     {
         score = 0;
-        if (!Measure(a, level, out float p, limb)) return false;
+        if (!Measure(a,level,out float p,limb)) return false;
         score = 100f*Mathf.Clamp01(p);
         return p >= ActionThresholds.Target;
     }

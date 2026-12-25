@@ -10,7 +10,7 @@ public static class UnifiedThresholdVerification
     [Serializable] class Document
     {
         public int schemaVersion, actionVersion, startFrame, segmentIndex;
-        public string actionId, actionClass, motionSha256, coachType, scaleRule;
+        public string actionKey, actionId, actionClass, motionSha256, coachType, scaleRule;
         public float bodyScale;
         public int sourceStart;
         public string[] parts;
@@ -33,11 +33,19 @@ public static class UnifiedThresholdVerification
         throw new Exception("Invalid thresholds accepted: " + action);
     }
 
-    static void Verify(string action, string resource, params string[] games)
+    public static string Bundled(string key)
     {
-        var json = Resources.Load<TextAsset>(resource).text;
+        foreach (var asset in Resources.LoadAll<TextAsset>(SpineRecovery.Thresholds.ThresholdService.ResourceFolder))
+            if (JsonUtility.FromJson<Document>(asset.text).actionKey == key) return asset.text;
+        throw new InvalidDataException("Missing threshold " + key);
+    }
+
+    static void Verify(string action, params string[] games)
+    {
+        var json = Bundled(action);
         var doc = JsonUtility.FromJson<Document>(json);
         var profile = ActionThresholds.Parse(action, json);
+        doc.actionKey = null;
         foreach (var game in games)
             Check(ReferenceEquals(ActionThresholds.Get(action + "_coach"), ActionThresholds.Get(game + "_game")), game);
 
@@ -88,6 +96,7 @@ public static class UnifiedThresholdVerification
         if (action == ActionThresholds.Bird)
         {
             invalid = JsonUtility.FromJson<Document>(json);
+            invalid.actionKey = null;
             invalid.actionVersion = 2;
             Reject(action, invalid); // A v1 layout cannot be relabelled as v2.
             invalid.parts = new[] { "RightHand", "LeftUpperLeg" };
@@ -104,16 +113,12 @@ public static class UnifiedThresholdVerification
     }
 
     // Swap the cache only in this batch test. Never touch a device override file.
-    static void VerifyPlan(string action, ActionThresholds.Profile extended)
+    static void VerifyPlan(string action, SpineRecovery.Thresholds.ThresholdProfile extended)
     {
-        var registry = (System.Collections.IDictionary)typeof(ActionThresholds)
-            .GetField("Registry", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
-        var binding = registry[action];
-        var field = binding.GetType().GetField("loaded");
-        var original = field.GetValue(binding);
+        var original = ActionThresholds.VerificationOverride;
         try
         {
-            field.SetValue(binding, extended);
+            ActionThresholds.VerificationOverride = extended;
             var entry = TrainingActionCatalog.Find(action + "_hold30");
             var coach = new TrainingAction { actionId = entry.Key + "_coach", prescriptionItemId = 1,
                 arTaskType = "coach_training", sceneName = entry.Coach, level = "advanced", reps = 4, holdSeconds = 0 };
@@ -155,7 +160,7 @@ public static class UnifiedThresholdVerification
             Check(workout.actions[0].difficulty == "advanced" && !ActionThresholds.SupportsLevel("dead_bug_legs_easy_coach","advanced"),
                 "Workout isolation");
         }
-        finally { field.SetValue(binding, original); }
+        finally { ActionThresholds.VerificationOverride = original; }
     }
 
     static void CheckLevelSelection(string action)
@@ -204,7 +209,7 @@ public static class UnifiedThresholdVerification
         var package = (CoachMotionPackage)load.Invoke(null, new object[] { protocol });
         var type = assembly.GetType("CoachLessonEvidence");
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var doc = JsonUtility.FromJson<Document>(Resources.Load<TextAsset>("CoachMotions/" + asset + "Thresholds").text);
+        var doc = JsonUtility.FromJson<Document>(Bundled(key));
         bool hug = key == ActionThresholds.Relax;
         Check(ActionThresholds.BaseKey(protocol) == key && ActionThresholds.BaseKey(package.packageId) == key &&
             ActionThresholds.BaseKey(key + "_coach") == key, "Lesson binding " + key);
@@ -301,19 +306,47 @@ public static class UnifiedThresholdVerification
         VerifyLesson(ActionThresholds.Relax, "P16", "SpineRelax");
     }
 
+    static void VerifyCatalogIsolation()
+    {
+        const string key = "unreleased_threshold_test";
+        var routes = (TrainingActionCatalog.Entry[])TrainingActionCatalog.Entries.Clone();
+        var scenes = UnityEditor.EditorBuildSettings.scenes;
+        var json = Bundled(ActionThresholds.BirdLegs).Replace(ActionThresholds.BirdLegs,key);
+        var catalog = new SpineRecovery.Thresholds.ThresholdService(new[] { json });
+        Check(catalog.HasAction(key) && catalog.CreateSession(key) != null &&
+            TrainingActionCatalog.Find(key) == null && TrainingActionCatalog.ForGame(key) == null &&
+            TrainingActionCatalog.ForCoach(key) == null, "Threshold-only action created a route");
+        Check(System.Linq.Enumerable.SequenceEqual(routes,TrainingActionCatalog.Entries) &&
+            System.Linq.Enumerable.SequenceEqual(System.Linq.Enumerable.Select(scenes,s=>s.path),
+                System.Linq.Enumerable.Select(UnityEditor.EditorBuildSettings.scenes,s=>s.path)),
+            "Loading a threshold changed scene configuration");
+        Debug.Log("ISOLATION PASS " + routes.Length + " game routes unchanged");
+    }
+
+    // Batch integration entry point. The standalone contract suite has no scene dependency.
+    public static void RunRegression()
+    {
+        ThresholdContractVerification.Run();
+        Run();
+        ClinicalPrescriptionVerification.RunSequences();
+        MainIntegrationVerification.Run();
+        Debug.Log("THRESHOLD REGRESSION PASS");
+    }
+
     public static void Run()
     {
-        Verify("bird_dog", "CoachMotions/BirdDogThresholds", "bird_dog", "bird_dog_hold30", "bird_dog_star_hold");
-        Verify("cat_camel", ActionThresholds.CatResource, "cat_camel", "cat_camel_hold30");
-        Verify(ActionThresholds.Relax, "CoachMotions/SpineRelaxThresholds");
-        Verify(ActionThresholds.BirdArms, "CoachMotions/BirdDogArmsOnlyThresholds");
-        Verify(ActionThresholds.BirdLegs, "CoachMotions/BirdDogLegsOnlyThresholds");
-        Verify(ActionThresholds.DeadLegs, "CoachMotions/DeadBugLegsOnlyThresholds");
+        VerifyCatalogIsolation();
+        Verify("bird_dog", "bird_dog", "bird_dog_hold30", "bird_dog_star_hold");
+        Verify("cat_camel", "cat_camel", "cat_camel_hold30");
+        Verify(ActionThresholds.Relax);
+        Verify(ActionThresholds.BirdArms);
+        Verify(ActionThresholds.BirdLegs);
+        Verify(ActionThresholds.DeadLegs);
         Check(ActionThresholds.BaseKey("dead_bug_legs_easy_coach") == null, "Isolation");
-        Verify("dead_bug", "CoachMotions/DeadBugThresholds", "dead_bug", "dead_bug_hold30", "dead_bug_star_hold");
-        Verify("curl_up", "CoachMotions/CrunchThresholds", "curl_up", "curl_up_hold30");
-        Verify("hip_thrust", "CoachMotions/HipThrustThresholds", "hip_thrust_curve", "hip_thrust_hold30");
-        Verify("side_bridge", "CoachMotions/SideBridgeThresholds", "side_bridge", "side_bridge_right", "side_bridge_hold30", "side_bridge_right_hold30");
+        Verify("dead_bug", "dead_bug", "dead_bug_hold30", "dead_bug_star_hold");
+        Verify("curl_up", "curl_up", "curl_up_hold30");
+        Verify("hip_thrust", "hip_thrust_curve", "hip_thrust_hold30");
+        Verify("side_bridge", "side_bridge", "side_bridge_right", "side_bridge_hold30", "side_bridge_right_hold30");
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MOTION_LIBRARY")))
             ThresholdSourceVerification.Run();
         RunLessons();

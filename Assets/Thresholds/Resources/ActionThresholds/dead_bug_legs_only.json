@@ -90,5 +90,39 @@
                 }
             ]
         }
+    ],
+    "actionKey": "dead_bug_legs_only",
+    "measurementType": "JointDisplacement",
+    "calculation": "VectorProjection",
+    "normalization": "BodyScale",
+    "tolerance": 0.00019999999494757503,
+    "bindingVersion": 1,
+    "referenceFrame": {
+        "lateral": {
+            "x": -0.8408328294754028,
+            "y": 0.22646464407444,
+            "z": 0.49164408445358279
+        },
+        "trunk": {
+            "x": 0.6165028810501099,
+            "y": 0.07111410796642304,
+            "z": 0.7841345071792603
+        }
+    },
+    "measurementPoints": [
+        {
+            "part": "RightLowerLeg",
+            "referenceJoint": "Hips",
+            "joint": "RightLowerLeg",
+            "endJoint": "",
+            "fraction": 0.0
+        },
+        {
+            "part": "LeftLowerLeg",
+            "referenceJoint": "Hips",
+            "joint": "LeftLowerLeg",
+            "endJoint": "",
+            "fraction": 0.0
+        }
     ]
 }

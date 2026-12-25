@@ -63,5 +63,32 @@
             ],
             "mirrorTargets": []
         }
+    ],
+    "actionKey": "cat_camel",
+    "measurementType": "JointDisplacement",
+    "calculation": "VectorProjection",
+    "normalization": "BodyScale",
+    "tolerance": 0.00019999999494757503,
+    "bindingVersion": 1,
+    "referenceFrame": {
+        "lateral": {
+            "x": 0.6687919497489929,
+            "y": -0.42585450410842898,
+            "z": -0.6093974113464356
+        },
+        "trunk": {
+            "x": 0.7177357077598572,
+            "y": 0.5258752703666687,
+            "z": 0.456410676240921
+        }
+    },
+    "measurementPoints": [
+        {
+            "part": "Chest",
+            "referenceJoint": "Hips",
+            "joint": "Chest",
+            "endJoint": "",
+            "fraction": 0.0
+        }
     ]
 }

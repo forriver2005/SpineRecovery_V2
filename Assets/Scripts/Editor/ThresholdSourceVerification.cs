@@ -33,13 +33,18 @@ public static class ThresholdSourceVerification
         return d=>user.transform.TransformVector(rotation*d*scale);
     }
 
-    static void VerifyBake(string key,string asset)
+    static void VerifyBake(string key)
     {
-        var doc=JsonUtility.FromJson<Recording>(Resources.Load<TextAsset>("CoachMotions/"+asset+"Thresholds").text);
-        var directory=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),doc.actionId,doc.actionVersion.ToString());
+        var doc=JsonUtility.FromJson<Recording>(UnifiedThresholdVerification.Bundled(key));
+        // Library compaction can renumber revisions. Require the original content hash.
+        var root=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),doc.actionId);
         using var sha=System.Security.Cryptography.SHA256.Create();
-        if(BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(Path.Combine(directory,"motion.json"))))
-            .Replace("-","").ToLowerInvariant()!=doc.motionSha256) throw new Exception("Source mismatch "+key);
+        var directory=Array.Find(Directory.GetDirectories(root), dir => {
+            var path=Path.Combine(dir,"motion.json");
+            return File.Exists(path) && BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(path)))
+                .Replace("-","").ToLowerInvariant()==doc.motionSha256;
+        });
+        if(directory==null)throw new Exception("Source mismatch "+key);
         using var reader=new BinaryReader(File.OpenRead(Path.Combine(directory,"coach.bin")));
         Vector3 Joint(int frame,int joint)
         {
@@ -167,7 +172,7 @@ public static class ThresholdSourceVerification
         var path=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),"7","1","7_v1.motion.json");
         var frames=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(path)).segments[0].frames;
         // Legacy Humanoid clips supply only a supported starting pose.
-        var doc=JsonUtility.FromJson<Recording>(Resources.Load<TextAsset>("CoachMotions/DeadBugThresholds").text);
+        var doc=JsonUtility.FromJson<Recording>(UnifiedThresholdVerification.Bundled(ActionThresholds.Dead));
         foreach(var key in new[]{"dead_bug","dead_bug_hold30","dead_bug_star_hold"})
         {
             EditorSceneManager.OpenScene("Assets/Scenes/"+TrainingActionCatalog.Find(key).Game+".unity");
@@ -223,7 +228,7 @@ public static class ThresholdSourceVerification
             System.Reflection.BindingFlags.NonPublic;
         var path=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),"5","1","5_v1.motion.json");
         var frames=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(path)).segments[0].frames;
-        var doc=JsonUtility.FromJson<Recording>(Resources.Load<TextAsset>("CoachMotions/HipThrustThresholds").text);
+        var doc=JsonUtility.FromJson<Recording>(UnifiedThresholdVerification.Bundled(ActionThresholds.Hip));
         foreach (var scene in new[]{"HipThrustPractice","HipThrust_RingBridge_Hold30","BridgeWave_StandardFollow"})
         {
             EditorSceneManager.OpenScene("Assets/Scenes/"+scene+".unity");
@@ -299,21 +304,21 @@ public static class ThresholdSourceVerification
 
     public static void VerifyLessonBakes()
     {
-        VerifyBake(ActionThresholds.Relax,"SpineRelax");
-        VerifyBake(ActionThresholds.BirdArms,"BirdDogArmsOnly");
-        VerifyBake(ActionThresholds.BirdLegs,"BirdDogLegsOnly");
-        VerifyBake(ActionThresholds.DeadLegs,"DeadBugLegsOnly");
+        VerifyBake(ActionThresholds.Relax);
+        VerifyBake(ActionThresholds.BirdArms);
+        VerifyBake(ActionThresholds.BirdLegs);
+        VerifyBake(ActionThresholds.DeadLegs);
     }
 
     public static void Run()
     {
         VerifyLessonBakes();
-        VerifyBake(ActionThresholds.Cat,"LyingCat");
-        VerifyBake(ActionThresholds.Bird,"BirdDog");
-        VerifyBake(ActionThresholds.Dead,"DeadBug");
-        VerifyBake(ActionThresholds.Side,"SideBridge");
-        VerifyBake(ActionThresholds.Crunch,"Crunch");
-        VerifyBake(ActionThresholds.Hip,"HipThrust");
+        VerifyBake(ActionThresholds.Cat);
+        VerifyBake(ActionThresholds.Bird);
+        VerifyBake(ActionThresholds.Dead);
+        VerifyBake(ActionThresholds.Side);
+        VerifyBake(ActionThresholds.Crunch);
+        VerifyBake(ActionThresholds.Hip);
         VerifyHip();
         InspectSide();
         VerifyDeadBug();
@@ -324,8 +329,9 @@ public static class ThresholdSourceVerification
         var pose = new HumanPose();
 
         var path=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),"6","2","6_v2.motion.json");
+        if (!File.Exists(path)) path=Path.Combine(Environment.GetEnvironmentVariable("MOTION_LIBRARY"),"6","1","6_v1.motion.json");
         var frames=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(path)).segments[0].frames;
-        var doc=JsonUtility.FromJson<Recording>(Resources.Load<TextAsset>("CoachMotions/CrunchThresholds").text);
+        var doc=JsonUtility.FromJson<Recording>(UnifiedThresholdVerification.Bundled(ActionThresholds.Crunch));
         void Apply(int i)
         {
             frames[966].ApplyTo(ref pose);

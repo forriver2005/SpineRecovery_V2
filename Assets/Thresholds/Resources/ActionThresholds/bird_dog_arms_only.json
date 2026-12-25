@@ -90,5 +90,39 @@
                 }
             ]
         }
+    ],
+    "actionKey": "bird_dog_arms_only",
+    "measurementType": "JointDisplacement",
+    "calculation": "VectorProjection",
+    "normalization": "BodyScale",
+    "tolerance": 0.00019999999494757503,
+    "bindingVersion": 1,
+    "referenceFrame": {
+        "lateral": {
+            "x": -0.4013559818267822,
+            "y": 0.3729115426540375,
+            "z": 0.8365706205368042
+        },
+        "trunk": {
+            "x": -0.8227598667144775,
+            "y": 0.21934853494167329,
+            "z": -0.5243589878082275
+        }
+    },
+    "measurementPoints": [
+        {
+            "part": "LeftHand",
+            "referenceJoint": "Hips",
+            "joint": "LeftHand",
+            "endJoint": "",
+            "fraction": 0.0
+        },
+        {
+            "part": "RightHand",
+            "referenceJoint": "Hips",
+            "joint": "RightHand",
+            "endJoint": "",
+            "fraction": 0.0
+        }
     ]
 }

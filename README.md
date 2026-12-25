@@ -1,5 +1,9 @@
 # SpineRecovery_V2
 
+## 动作阈值与场景接入
+
+教练、游戏和处方开发请先看[阈值迁移与分工说明](docs/ThresholdIntegration.md)，其中列出了单肢动作键、测量部位、上线状态和联调步骤。阈值维护见[发布流程](Assets/Thresholds/README.md)，场景调用见[公共接口](Assets/Thresholds/Documentation/API.md)。
+
 ## 移动端姿态后处理
 
 所有动作共用 [基础贴地流程](Assets/Scripts/PostProcessing/ExpertGrounding.cs)。需要专项修正的动作在 [动作注册表](Assets/Scripts/PostProcessing/ActionPostProcessor.cs) 中按协议编号选择，具体分工和回放测试见 [后处理说明](docs/pose-postprocessing.md)。

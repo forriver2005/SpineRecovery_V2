@@ -171,15 +171,30 @@ namespace RingTutorial
         }
 
         public void PlayPair(int side, float clock, float flight, float elapsed, float duration,
-            bool hand, bool foot, float handAge, float footAge, string help)
+            bool hand, bool foot, float handAge, float footAge, string help, int laneIndex = -1)
         {
-            exercise.Draw(side,clock,flight,elapsed,duration,hand,foot,handAge,footAge);
+            exercise.Draw(side,clock,flight,elapsed,duration,hand,foot,handAge,footAge,laneIndex);
               mode.text = side == 0 ? "跟练  1 / 2" : "换边  2 / 2";
             practiceHint.text = help;
             foreach (var track in backdrop) track.Sample(clock);
         }
 
         readonly CssTrack[] backdrop;
+        public void DemoSingle(int index, string limb, string instruction, float clock, float flight,
+            float elapsed, float duration, bool hold)
+        {
+            mode.text = "先看示范";
+            practiceHint.enabled = false;
+            card.enabled = true;
+            bool hit = elapsed >= 0;
+            exercise.Draw(0,clock,flight,elapsed,duration,hit,false,elapsed,-1,index);
+            foreach (var track in backdrop) track.Sample(clock);
+            if (elapsed >= duration) Message("跟着教练慢慢收回");
+            else if (hold && elapsed >= .7f) Cue(3,"保持到拖尾走完",limb+"保持到位，再慢慢收回");
+            else if (hit) Cue(2,"音符碰环时，动作要到位",limb+"到位，其他肢体保持不动");
+            else Cue(1,"看音符所在的区域",instruction);
+        }
+
         public void Demo(float clock, float flight, float sinceContact, float sinceHold,
             float sinceReturn, float impactAge, bool hold)
         {

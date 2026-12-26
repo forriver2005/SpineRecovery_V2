@@ -54,6 +54,7 @@ namespace SpineRecovery.App
                 volume = SpineFlowTrainingSession.GetPlannedTrainingVolume("game", 1, 1);
                 followTarget = CoachLessonData.Load("P16").lesson.phases[0];
                 source = FiveImuVmcSession.ForScene(gameObject.scene);
+                if (ShowDemonstration()) return;
                 if (source != null && source.TryBindReceiver() && FiveImuVmcSession.HasCalibration(gameObject.scene))
                 {
                     live = true;
@@ -67,7 +68,7 @@ namespace SpineRecovery.App
 
         private bool ShowDemonstration()
         {
-            var motion = Resources.Load<TextAsset>("CoachMotions/P16.motion");
+            var motion = Resources.Load<TextAsset>(training.IsRelaxFollow ? "CoachMotions/P16.game" : "CoachMotions/P16.motion");
             if (motion == null) return false;
             CoachMotionPackage package;
             try { package = CoachLessonData.ReadRecording(motion); }
@@ -187,6 +188,13 @@ namespace SpineRecovery.App
                 keyLight.transform.rotation = patientLight;
                 retryButton.GetComponentInChildren<Text>(true).text = "重新校准";
                 retryButton.gameObject.SetActive(false);
+                if (training.IsRelaxFollow && source != null && source.TryBindReceiver() &&
+                    FiveImuVmcSession.HasCalibration(gameObject.scene))
+                {
+                    live = true;
+                    retryButton.gameObject.SetActive(true);
+                    return;
+                }
             }
             if (retry != null) { retry(); return; }
             live = ready = hugging = framed = false;

@@ -17,6 +17,7 @@ public sealed class RecordedLyingCatCoachMotion : MonoBehaviour, ICoachMotionBac
     public static Vector3 PhaseSeconds => new Vector3(HoldStart - RestStart, LowerStart - HoldStart, LowerEnd - LowerStart);
 
     private KeyframeCoachMotionBackend backend;
+    internal KeyframeCoachMotionBackend Recording => backend;
     private CoachMotionPackage fullSource;
     private Animator avatar;
     private Transform presentationParent;

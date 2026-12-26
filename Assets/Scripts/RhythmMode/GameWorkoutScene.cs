@@ -53,7 +53,9 @@ public sealed class GameWorkoutScene : MonoBehaviour
     internal void OpenLesson()
     {
         if (Lesson != null || (!IsMenuVisible && !IsPaused)) return;
-        if (taikoNightAction != null) DrumLesson.Open(this);
+        if (taikoNightAction != null && taikoNightAction.TryGetComponent<CrunchBloom.BloomGame>(out var bloom))
+            CrunchBloom.BloomLesson.Open(this, bloom.lesson);
+        else if (taikoNightAction != null) DrumLesson.Open(this);
         else if (RingExercise.ThreePhaseLesson.Key(gameObject.scene.name) != null) RingExercise.ThreePhaseLesson.Open(this);
         else if (BridgeWave.CurveLesson.Supports(gameObject.scene.name)) BridgeWave.CurveLesson.Open(this);
         else if (RingTutorial.LimbLesson.Supports(gameObject.scene.name)) RingTutorial.LimbLesson.Open(this);
@@ -216,7 +218,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public bool PrepareDose(GameWorkoutAction action, out string error)
     {
         error = null;
-        if(action.action=="birddog"||action.action=="deadbug")
+        if(action.action=="birddog"||action.action=="deadbug" || (rhythm && rhythm.SingleLimb))
         {
             if(!coach.SetRepetitionDose(action.reps,out error))return false;
             if(action.reps>0&&menu.TimesText!=null)menu.TimesText.text=action.reps.ToString();
@@ -328,6 +330,8 @@ public sealed class GameWorkoutScene : MonoBehaviour
         var plan = session.Plan;
         string current = GameWorkoutPlan.ActionName(actionId);
         if (plan != null && !session.IsComplete) current = GameWorkoutPlan.ActionName(plan.actions[session.ActionIndex]);
+        if (rhythm && rhythm.SingleLimb && !session.IsComplete)
+            current = current.Split('·')[0].Trim();
         summary.text = $"动作串  >\n{(session.IsComplete ? "全部完成" : current)}";
         status.text = session.Status;
         if (taikoNightAction != null) taikoNightAction.SetGroupRest(session.RestSecondsRemaining);

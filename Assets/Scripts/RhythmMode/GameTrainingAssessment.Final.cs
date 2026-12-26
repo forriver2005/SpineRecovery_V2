@@ -73,7 +73,7 @@ public sealed partial class GameTrainingAssessment
         var plans=new FinalTrainingScore.Plan[durations.Length];
         for(int i=0;i<plans.Length;i++)plans[i]=new FinalTrainingScore.Plan(durations[i],0,durations[i]/2,durations[i]/2,Math.Min(.25,durations[i]/8));
         FinalScore.Reset(FinalTrainingScore.Mode.Repetition,plans);
-        FinalScore.ExpectHits(plans.Length*2);
+        FinalScore.ExpectHits(plans.Length * (Entry.rhythm.SingleLimb ? 1 : 2));
     }
     void FinalBeginSegment()
     {

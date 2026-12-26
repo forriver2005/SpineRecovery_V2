@@ -146,4 +146,28 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/maleSpineRelaxPractice.unity
     guid: cb2101b2987649d4b2513e3001ba8f9b
+  - enabled: 1
+    path: Assets/Scenes/BirdDogArmsOnly_RingSkinC_Recorded.unity
+    guid: 7f2f9f279dd19aa4f82609249a96cee3
+  - enabled: 1
+    path: Assets/Scenes/BirdDogArmsOnly_RingStar_Hold.unity
+    guid: 0f6b67b059ba3cd43a3809afc6da41c2
+  - enabled: 1
+    path: Assets/Scenes/BirdDogLegsOnly_RingSkinC_Recorded.unity
+    guid: edf8ef6a3c5d2fe4d8e01d613c50d657
+  - enabled: 1
+    path: Assets/Scenes/BirdDogLegsOnly_RingStar_Hold.unity
+    guid: 7bc24768233394c4db249db6c0ac34e0
+  - enabled: 1
+    path: Assets/Scenes/DeadBugLegsOnly_RingSkinC_Recorded.unity
+    guid: 62e23f7acb2e961469d0c53d0c5307be
+  - enabled: 1
+    path: Assets/Scenes/DeadBugLegsOnly_RingStar_Hold.unity
+    guid: 0bc74907912d9aa44b10cc4b58950d4e
+  - enabled: 1
+    path: Assets/Scenes/Crunch_Bloom.unity
+    guid: 4c46738b14f6fca4fb3c738ae0774f37
+  - enabled: 1
+    path: Assets/Scenes/Tutorial/Tutorial_CrunchBloom.unity
+    guid: c20f82b749213d14a8e958376a8ca851
   m_configObjects: {}

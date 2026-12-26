@@ -130,6 +130,7 @@ public static class CoachModeNavigation
             case "SideBridgeRight_RingBridge_Hold30":
                 coachScene = SideBridgeRightCoachScene;
                 return true;
+            case "Crunch_Bloom":
             case "CrunchPractice_TaikoNight":
             case "Crunch_RingBridge_Hold30":
                 coachScene = CrunchCoachScene;

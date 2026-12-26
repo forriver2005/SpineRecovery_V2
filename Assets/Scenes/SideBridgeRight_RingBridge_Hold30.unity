@@ -8539,7 +8539,7 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   skipCalibrationForPreview: 0
   referenceClip: {fileID: 391796481250879326, guid: 16eba630e2a0c224aa4a0002ff9ca973, type: 3}
-  referenceSeconds: 3.5
+  referenceSeconds: 0.8666667
   referenceStateName: birddog_start
   proneBirdDog: 0
   leftSideBridge: 0
@@ -32766,15 +32766,15 @@ MonoBehaviour:
   ruleScoring: {fileID: 2146000003}
   hold30Dose: {fileID: 2146000004}
   sourceBeats:
-  - upFrame: 150
-    holdEndFrame: 365
-    downFrame: 404
-  - upFrame: 620
-    holdEndFrame: 755
-    downFrame: 860
-  - upFrame: 929
-    holdEndFrame: 1080
-    downFrame: 1129
+  - upFrame: 52
+    holdEndFrame: 67
+    downFrame: 106
+  - upFrame: 168
+    holdEndFrame: 187
+    downFrame: 228
+  - upFrame: 283
+    holdEndFrame: 303
+    downFrame: 348
   repeatStartFrame: 30
   repeatEndFrame: 765
   routineStateName: sidebridgeright_routine

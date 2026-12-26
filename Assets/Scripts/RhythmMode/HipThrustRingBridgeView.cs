@@ -82,7 +82,7 @@ public sealed class HipThrustRingBridgeView : MonoBehaviour
             renderPhaseChart = false;
             return;
         }
-        if (gameObject.scene.name is "BirdDog_RingStar_Hold" or "DeadBug_RingStar_Hold")
+        if (gameObject.scene.name.EndsWith("_RingStar_Hold"))
             HoldAbsorb.HoldDisplay.Install(this);
         string key = gameObject.scene.name switch
         {

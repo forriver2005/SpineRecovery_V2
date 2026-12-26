@@ -12,6 +12,7 @@ namespace TaikoNight
         readonly Image[] badges = new Image[3];
         readonly TMP_Text[] badgeLabels = new TMP_Text[3];
         Camera artCamera, previewCamera;
+        internal Camera PreviewCamera => previewCamera;
         RenderTexture texture;
         Transform slot;
         RectTransform panel, fill, countdown;

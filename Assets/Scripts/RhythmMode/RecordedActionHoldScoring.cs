@@ -25,7 +25,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
     public RhythmBodyTarget SecondTarget => secondTargets!=null&&secondTargets.Length>0?secondTargets[cycle%secondTargets.Length]:RhythmBodyTarget.Waist;
     public bool IsLimbAction => kind==ActionKind.BirdDog||kind==ActionKind.DeadBug;
     public float LiveScore => Accepted?100f*Mathf.Clamp01((float)(ValidSeconds/transport.PrescribedHoldSeconds)):0;
-    public string Instruction => IsLimbAction?$"{TargetName(FirstTarget)}＋{TargetName(SecondTarget)} · 保持伸展":"保持目标姿势";
+    public string Instruction => IsLimbAction && FirstTarget == SecondTarget ? $"{TargetName(FirstTarget)} · 保持伸展" : IsLimbAction?$"{TargetName(FirstTarget)}＋{TargetName(SecondTarget)} · 保持伸展":"保持目标姿势";
     public string[] PhaseNames => IsLimbAction?new[]{"伸展","保持","收回"}:kind==ActionKind.Crunch?new[]{"卷起","保持","回落"}:new[]{"拱背","保持","还原"};
     RhythmMovementRange range;
     CrunchHoldScorer crunch;
@@ -133,7 +133,7 @@ public sealed class RecordedActionHoldScoring : MonoBehaviour
                 Matches=now<rep.lower?accepted:low;
                 bool inHold=now>=rep.top&&now<rep.lower;
                 UpdateLimbHit(FirstTarget,inHold&&firstHit);
-                UpdateLimbHit(SecondTarget,inHold&&secondHit);
+                if (FirstTarget != SecondTarget) UpdateLimbHit(SecondTarget,inHold&&secondHit);
             }
         }
         else

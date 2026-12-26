@@ -121,6 +121,8 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         {
             // Game variants share the model calibration of their recorded coach action.
             scene = entry.Coach;
+            var specific = TrainingActionCatalog.LessonForScene(scene);
+            if (specific != null) return specific.ModelAction;
             var prescribed = TrainingActionCatalog.LessonForVariant(scene, variant);
             if (prescribed != null) return prescribed.ModelAction;
         }

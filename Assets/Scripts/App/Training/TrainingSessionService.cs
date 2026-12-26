@@ -267,6 +267,8 @@ namespace SpineRecovery.App
                         : TrainingActionCatalog.LessonForVariant(baseScene, action.movementVariant);
                     action.sceneName = SpineFlowTrainingSession.ResolveSceneForGender(lesson?.PrescriptionScene ?? action.sceneName, plan.gender == "male");
                 }
+                else if (action.arTaskType == "game_training" && !string.IsNullOrEmpty(action.movementVariant))
+                    action.sceneName = TrainingActionCatalog.VariantGame(TrainingActionCatalog.Find(action.actionId), action.movementVariant) ?? action.sceneName;
             return true;
         }
 

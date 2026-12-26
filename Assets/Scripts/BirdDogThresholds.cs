@@ -3,7 +3,8 @@ using UnityEngine;
 // One A pose per participant/session. Only the immutable admin data is shared.
 public sealed class BirdDogThresholds
 {
-    readonly RecordedThresholdPose pose = new RecordedThresholdPose(ActionThresholds.Bird);
+    readonly RecordedThresholdPose pose;
+    public BirdDogThresholds(string key = ActionThresholds.Bird) => pose = new RecordedThresholdPose(key);
     public bool Ready => pose.Ready;
     public void Reset() => pose.Reset();
 

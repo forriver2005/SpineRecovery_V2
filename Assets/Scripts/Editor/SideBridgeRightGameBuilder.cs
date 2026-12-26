@@ -30,7 +30,7 @@ public static class SideBridgeRightGameBuilder
         var existing=AssetDatabase.LoadAssetAtPath<HipThrustPhaseTimeline>(TimelinePath);
         EditorUtility.CopySerialized(generated,existing);UnityEngine.Object.DestroyImmediate(generated);EditorUtility.SetDirty(existing);
         var frames=JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(Recording)).segments[0].frames;
-        var wrap=RecordedCoachMotionImporter.Bake("sidebridgeright_wrap",new[]{frames[1459],frames[435]},0,1,1f/HipThrustHold30Timeline.WrapSeconds,0,false,true);
+        var wrap=RecordedCoachMotionImporter.Bake("sidebridgeright_wrap",new[]{frames[598],frames[276]},0,1,1f/HipThrustHold30Timeline.WrapSeconds,0,false,false);
         var originalWrap=AssetDatabase.LoadAssetAtPath<AnimationClip>(Root+"SideBridgeRight_Wrap.anim");
         EditorUtility.CopySerialized(wrap,originalWrap);UnityEngine.Object.DestroyImmediate(wrap);EditorUtility.SetDirty(originalWrap);
         AssetDatabase.SaveAssets();
@@ -65,8 +65,8 @@ public static class SideBridgeRightGameBuilder
         machine.AddState("Idle").motion = clips["sidebridgeright_start"];
         var frames = JsonUtility.FromJson<CoachMotionPackage>(File.ReadAllText(Recording)).segments[0].frames;
         var wrap = RecordedCoachMotionImporter.Bake(
-            "sidebridgeright_wrap", new[] { frames[1459], frames[435] }, 0, 1,
-            1f / HipThrustHold30Timeline.WrapSeconds, 0, false, true);
+            "sidebridgeright_wrap", new[] { frames[598], frames[276] }, 0, 1,
+            1f / HipThrustHold30Timeline.WrapSeconds, 0, false, false);
         AssetDatabase.CreateAsset(wrap, Root + "SideBridgeRight_Wrap.anim");
         machine.AddState("sidebridgeright_wrap").motion = wrap;
         AssetDatabase.SaveAssets();
@@ -197,8 +197,7 @@ public static class SideBridgeRightGameBuilder
 
     static void EnsureSource()
     {
-        if (!File.Exists(Recording)) File.Copy(Root + "SideBridge.coachrecording", Recording);
-        File.WriteAllText(PhaseMap, "{\n  \"action\": \"SideBridgeRight\",\n  \"source\": \"SideBridge.coachrecording\",\n  \"fps\": 30,\n  \"bodyYawDegrees\": 0,\n  \"mirrorArmChannels\": false,\n  \"mirrorSideChannels\": true,\n  \"routineStart\": 330,\n  \"routineEnd\": 1470,\n  \"boundaries\": [344, 734, 1190, 1459],\n  \"peaks\": [486, 984, 1259],\n  \"repeatStart\": 14,\n  \"repeatEnd\": 1129\n}\n");
+        if (!File.Exists(Recording) || !File.Exists(PhaseMap)) throw new FileNotFoundException(Recording);
         File.WriteAllText(Root + "SideBridgeRight_PreviewPrescription.json", "{\n  \"prescriptionContractVersion\": 2,\n  \"items\": [{\"itemId\": 1, \"actionId\": \"right_side_bridge\", \"sets\": 1, \"reps\": 3}]\n}\n");
     }
 
@@ -215,9 +214,9 @@ public static class SideBridgeRightGameBuilder
     {
         var timeline = ScriptableObject.CreateInstance<HipThrustPhaseTimeline>();
         timeline.sourceClip = clip;
-        timeline.sourceStartFrame = 330;
-        timeline.repeatStartFrame = 14;
-        timeline.repeatEndFrame = 1129;
+        timeline.sourceStartFrame = 250;
+        timeline.repeatStartFrame = 26;
+        timeline.repeatEndFrame = 348;
         var host = UnityEngine.Object.Instantiate(source.gameObject);
         host.transform.SetParent(null);
         host.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
@@ -246,11 +245,11 @@ public static class SideBridgeRightGameBuilder
             AnimationUtility.SetKeyLeftTangentMode(timeline.recordedHeight, i, AnimationUtility.TangentMode.Linear);
             AnimationUtility.SetKeyRightTangentMode(timeline.recordedHeight, i, AnimationUtility.TangentMode.Linear);
         }
-        int[,] raw = { { 435, 480, 695, 734 }, { 880, 950, 1085, 1190 }, { 1215, 1259, 1410, 1459 } };
+        int[,] raw = { { 276, 302, 317, 356 }, { 380, 418, 437, 478 }, { 506, 533, 553, 598 } };
         timeline.cycles = new HipThrustPhaseTimeline.Cycle[3];
         for (int i = 0; i < 3; i++)
         {
-            int start = raw[i, 0] - 330, hold = raw[i, 1] - 330, lower = raw[i, 2] - 330, end = raw[i, 3] - 330;
+            int start = raw[i, 0] - timeline.sourceStartFrame, hold = raw[i, 1] - timeline.sourceStartFrame, lower = raw[i, 2] - timeline.sourceStartFrame, end = raw[i, 3] - timeline.sourceStartFrame;
             float high = Enumerable.Range(hold, lower - hold + 1).Max(f => keys[f].value);
             timeline.cycles[i] = new HipThrustPhaseTimeline.Cycle { liftStartFrame = start, holdStartFrame = hold, lowerStartFrame = lower, lowerEndFrame = end, lowHeight = keys[start].value, peakHeight = high };
         }

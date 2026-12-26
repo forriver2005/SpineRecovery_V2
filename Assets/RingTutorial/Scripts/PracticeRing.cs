@@ -67,7 +67,7 @@ namespace RingTutorial
         }
 
         internal void Draw(int side, float clock, float approach, float elapsed, float duration,
-            bool hand, bool foot, float handAge, float footAge)
+            bool hand, bool foot, float handAge, float footAge, int lane = -1)
         {
             int arm = side;
             int leg = 3 - side;
@@ -75,8 +75,12 @@ namespace RingTutorial
             if (holds != null) holdShrink.Sample(phase);
             else shrink.Sample(phase);
             spin.localRotation = Quaternion.Euler(0, 0, -9 * clock);
-            Paint(arm, hand, handAge);
-            Paint(leg, foot, footAge);
+            if (lane >= 0) Paint(lane, hand, handAge);
+            else
+            {
+                Paint(arm, hand, handAge);
+                Paint(leg, foot, footAge);
+            }
 
             void Paint(int index, bool accepted, float age)
             {

@@ -15,7 +15,14 @@ public sealed class GameTestMenu : MonoBehaviour
         "SideBridgeRight_RingBridge_Dynamic", "SideBridgeRight_RingBridge_Hold30", "CrunchPractice_TaikoNight", "Crunch_RingBridge_Hold30",
         "LyingCatPractice_TaikoNight", "LyingCat_RingBridge_Hold30", "BridgeWave_StandardFollow",
         "BirdDog_RingStar_Hold", "DeadBug_RingStar_Hold",
-        "BirdDog_RingC_ThreePhaseHold", "DeadBug_RingC_ThreePhaseHold"
+        "BirdDog_RingC_ThreePhaseHold", "DeadBug_RingC_ThreePhaseHold",
+        "BirdDogArmsOnly_RingSkinC_Recorded",
+        "BirdDogArmsOnly_RingStar_Hold",
+        "BirdDogLegsOnly_RingSkinC_Recorded",
+        "BirdDogLegsOnly_RingStar_Hold",
+        "DeadBugLegsOnly_RingSkinC_Recorded",
+        "DeadBugLegsOnly_RingStar_Hold",
+        "Crunch_Bloom"
     };
     public static readonly string[] Titles = {
         "鸟狗式 · 往复", "死虫式 · 往复",
@@ -23,7 +30,14 @@ public sealed class GameTestMenu : MonoBehaviour
         "右侧桥 · 动态", "右侧桥 · 保持", "卷腹 · 往复", "卷腹 · 保持",
         "卧位猫式 · 往复", "卧位猫式 · 保持", "臀桥 · 曲线",
         "鸟狗式 · 星轨保持", "死虫式 · 星轨保持",
-        "鸟狗式 · 三段保持", "死虫式 · 三段保持"
+        "鸟狗式 · 三段保持", "死虫式 · 三段保持",
+        "鸟狗只动手 · 星轨动态",
+        "鸟狗只动手 · 星轨保持",
+        "鸟狗只动腿 · 星轨动态",
+        "鸟狗只动腿 · 星轨保持",
+        "死虫只动腿 · 星轨动态",
+        "死虫只动腿 · 星轨保持",
+        "卷腹 · 花开花合"
     };
     public static bool EnabledForBuild
     {
@@ -75,7 +89,7 @@ public sealed class GameTestMenu : MonoBehaviour
         for (int i = 0; i < Scenes.Length; i++) {
             int index = i;
             GameButtons[i] = MakeButton(Titles[i] + (Scenes[i] == gameObject.scene.name ? "  · 当前" : ""), card,
-                new Vector2((i%4-1.5f)*390, (Scenes.Length>16?170:150) - i / 4 * (Scenes.Length>16?94:120)), new Vector2(370, Scenes.Length>16?80:96), () => SelectGame(index));
+                new Vector2((i%4-1.5f)*390, (Scenes.Length>16?184:150) - i / 4 * (Scenes.Length>16?79:120)), new Vector2(370, Scenes.Length>16?70:96), () => SelectGame(index));
             GameButtons[i].name = "Select " + Scenes[i];
             var caption=GameButtons[i].GetComponentInChildren<TMP_Text>();caption.enableAutoSizing=true;caption.fontSizeMin=23;caption.fontSizeMax=32;caption.enableWordWrapping=false;
         }

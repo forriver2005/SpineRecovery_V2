@@ -3,7 +3,6 @@ using UnityEngine;
 
 namespace RingTutorial
 {
-    // Both recorded actions open with the same contralateral pair.
     [DefaultExecutionOrder(145)]
     public sealed class LimbLesson : MonoBehaviour
     {
@@ -24,8 +23,8 @@ namespace RingTutorial
         string up;
 
         internal static bool Supports(string scene) =>
-            scene is "BirdDog_RingSkinC_Recorded" or "DeadBug_RingSkinC_Recorded"
-                or "BirdDog_RingStar_Hold" or "DeadBug_RingStar_Hold";
+            (scene.StartsWith("BirdDog") || scene.StartsWith("DeadBug")) &&
+            (scene.EndsWith("_RingSkinC_Recorded") || scene.EndsWith("_RingStar_Hold"));
 
         internal static void Open(GameWorkoutScene owner)
         {
@@ -42,6 +41,17 @@ namespace RingTutorial
             string scene = game.gameObject.scene.name;
             hold = scene.EndsWith("_RingStar_Hold");
             action = scene.StartsWith("BirdDog") ? "birddog" : "deadbug";
+            if (hold)
+            {
+                var scoring = game.taiko.RuleScoring.recordedAction;
+                if (scoring.firstTargets[0] == scoring.secondTargets[0]) singles = scoring.firstTargets;
+            }
+            else if (game.rhythm.SingleLimb)
+            {
+                singles = new RhythmBodyTarget[2];
+                for (int i = 0; i < 2; i++)
+                    game.rhythm.TryGetSegmentTargets(action + "_" + (i+1) + "_up", out singles[i], out _);
+            }
             var ring = hold ? null : FindObjectOfType<RingSkinCCoachView>(true);
             preview = hold ? game.taiko.PreviewAnimator : ring.previewAnimator;
             wasEnabled = preview.enabled;
@@ -57,6 +67,14 @@ namespace RingTutorial
         }
 
         int side, successes;
+        RhythmBodyTarget[] singles;
+        string Limb(int index) => singles[index] switch {
+            RhythmBodyTarget.LeftHand => "左手", RhythmBodyTarget.RightHand => "右手",
+            RhythmBodyTarget.LeftFoot => "左腿", _ => "右腿"
+        };
+        string Instruction => action == "deadbug" ? "双臂不动，慢慢放下" + Limb(side) :
+            (singles[side] == RhythmBodyTarget.LeftHand || singles[side] == RhythmBodyTarget.RightHand
+                ? "双膝支撑，向前伸出" : "双手支撑，向后伸出") + Limb(side);
         string action;
         float handAt, footAt;
         const float PlayContact = 3.45f;
@@ -73,7 +91,8 @@ namespace RingTutorial
             up = action + "_1_up";
             Clock = 0;
             Hit = Completed = false;
-            board.ShowDemo();
+            if (singles == null) board.ShowDemo();
+            else board.StartPractice(hold);
             Demo();
         }
 
@@ -101,6 +120,11 @@ namespace RingTutorial
 
         void StartPair()
         {
+            if (singles != null && side == 0)
+            {
+                if (action == "birddog") game.scorer.BeginBirdDogMeasurement(game.menu.SelectedDifficultyKey);
+                else game.scorer.BeginDeadBugMeasurement(game.menu.SelectedDifficultyKey);
+            }
             var coach = game.scorer.CoachAnimator;
             bool enabledBefore = coach.enabled;
             coach.enabled = true;
@@ -142,8 +166,8 @@ namespace RingTutorial
             if (elapsed >= 0 && Clock < PlayReturn)
             {
                 bool fresh = Fresh;
-                hand = fresh && Check(Hand);
-                leg = fresh && Check(Foot);
+                hand = fresh && Check(singles == null ? Hand : singles[side]);
+                leg = singles == null ? fresh && Check(Foot) : hand;
                 if (hold || elapsed <= Window)
                 {
                     if (hand && handAt < 0) handAt = Clock;
@@ -162,7 +186,8 @@ namespace RingTutorial
             if (side == 0) { BeginSide(1); return; }
             Current = Round.Result;
             Completed = successes == 3;
-            board.ShowResult(successes switch {
+            board.ShowResult(singles != null && !Completed ?
+                (successes == 0 ? "看准音符，跟着教练再练一次" : "再练一次" + Limb(successes == 1 ? 1 : 0)) : successes switch {
                 3 => "两侧都完成了！",
                 1 => "再练一次右手和左腿",
                 2 => "再练一次左手和右腿",
@@ -179,6 +204,12 @@ namespace RingTutorial
             float flight = Mathf.Clamp01(1f + (Clock - Contact) / 2.6f);
             float sinceReturn = Clock - Release - PlayDuration;
             Pose(flight, sinceReturn);
+            if (singles != null)
+            {
+                board.DemoSingle((int)singles[0],Limb(0),Instruction,Clock,flight,
+                    Clock-Contact,Release-Contact+PlayDuration,hold);
+                return;
+            }
             board.Demo(Clock, flight, Clock - Contact, Clock - Release, sinceReturn,
                 Clock - (Contact + .78f), hold);
         }
@@ -186,7 +217,9 @@ namespace RingTutorial
         void Pose(float flight, float sinceReturn)
         {
             float pose = sinceReturn < 0 ? flight : 1f - Mathf.Clamp01(sinceReturn / ReturnDuration);
-            preview.Play(up, 0, pose);
+            if (singles != null && sinceReturn >= 0)
+                preview.Play(action + (side == 0 ? "_1_down" : "_2_down"), 0, 1f-pose);
+            else preview.Play(up, 0, pose);
             preview.Update(0);
         }
 
@@ -201,6 +234,9 @@ namespace RingTutorial
             if (waiting) prompt = Fresh ? "" : "请先连接传感器，完成准备";
             else if (!Fresh) prompt = "请检查传感器连接";
             else if (t >= PlayReturn) prompt = side == 0 ? "慢慢收回，准备换边" : "跟着教练收回";
+            else if (singles != null && elapsed < -1f) prompt = Instruction;
+            else if (singles != null && elapsed < 0) prompt = "音符碰环时，" + Limb(side) + "到位";
+            else if (singles != null && hold && !hand) prompt = Limb(side) + "再伸到位";
             else if (elapsed < -1f) prompt = side == 0 ? "左手和右腿一起伸展" : "右手和左腿一起伸展";
             else if (elapsed < 0) prompt = "碰环时，手脚同时到位";
             else if (hold && !hand) prompt = side == 0 ? "左手再伸到位" : "右手再伸到位";
@@ -210,7 +246,8 @@ namespace RingTutorial
 
             // Show the pair immediately, including during the short handover.
             board.PlayPair(side,Clock,Mathf.Max(.09f,flight),elapsed,PlayDuration,hand,leg,
-                handAt < 0 ? -1 : t - handAt, footAt < 0 ? -1 : t - footAt, prompt);
+                handAt < 0 ? -1 : t - handAt, footAt < 0 ? -1 : t - footAt, prompt,
+                singles == null ? -1 : (int)singles[side]);
         }
 
         bool viewClosed;

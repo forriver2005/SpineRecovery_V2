@@ -56,7 +56,7 @@ public sealed class RhythmSkinCVisuals : MonoBehaviour
     {
         if (!Application.IsPlaying(gameObject)) return;
         var scene = gameObject.scene.name;
-        if (scene != "BirdDog_RingSkinC_Recorded" && scene != "DeadBug_RingSkinC_Recorded") return;
+        if (!scene.EndsWith("_RingSkinC_Recorded")) return;
         starRing = new RingStarMotion.RecordedRing(this);
     }
 

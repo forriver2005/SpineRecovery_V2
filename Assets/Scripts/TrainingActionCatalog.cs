@@ -21,10 +21,17 @@ public static class TrainingActionCatalog
         new Entry("hip_thrust_hold30", "臀桥 · 保持", "HipThrustPractice", "HipThrust_RingBridge_Hold30", "hipthrust_hold30"),
         new Entry("side_bridge_hold30", "左侧桥 · 保持", "SideBridgePractice", "SideBridge_RingBridge_Hold30", "sidebridge_hold30"),
         new Entry("side_bridge_right_hold30", "右侧桥 · 保持", "SideBridgeOppositePractice", "SideBridgeRight_RingBridge_Hold30", "sidebridge_right_hold30", "rightsidebridge_hold30"),
+        new Entry("birddog_arms_only_star_dynamic", "鸟狗只动手 · 星轨动态", "BirdDogArmsOnlyPractice", "BirdDogArmsOnly_RingSkinC_Recorded"),
+        new Entry("birddog_arms_only_star_hold", "鸟狗只动手 · 星轨保持", "BirdDogArmsOnlyPractice", "BirdDogArmsOnly_RingStar_Hold"),
+        new Entry("birddog_legs_only_star_dynamic", "鸟狗只动腿 · 星轨动态", "BirdDogLegsOnlyPractice", "BirdDogLegsOnly_RingSkinC_Recorded"),
+        new Entry("birddog_legs_only_star_hold", "鸟狗只动腿 · 星轨保持", "BirdDogLegsOnlyPractice", "BirdDogLegsOnly_RingStar_Hold"),
+        new Entry("deadbug_legs_only_star_dynamic", "死虫只动腿 · 星轨动态", "DeadBugLegsOnlyPractice", "DeadBugLegsOnly_RingSkinC_Recorded"),
+        new Entry("deadbug_legs_only_star_hold", "死虫只动腿 · 星轨保持", "DeadBugLegsOnlyPractice", "DeadBugLegsOnly_RingStar_Hold"),
         new Entry("dead_bug_star_hold", "死虫 · 星轨保持", "DeadBugPractice", "DeadBug_RingStar_Hold", "deadbug_star_hold"),
         new Entry("dead_bug_hold30", "死虫 · 三段保持", "DeadBugPractice", "DeadBug_RingC_ThreePhaseHold", "deadbug_hold30"),
         new Entry("bird_dog_star_hold", "鸟狗 · 星轨保持", "BirdDogPractice", "BirdDog_RingStar_Hold", "birddog_star_hold"),
         new Entry("bird_dog_hold30", "鸟狗 · 三段保持", "BirdDogPractice", "BirdDog_RingC_ThreePhaseHold", "birddog_hold30"),
+        new Entry("crunch_bloom", "卷腹 · 花开花合", "CurlUpPractice", "Crunch_Bloom"),
         new Entry("curl_up_hold30", "卷腹 · 保持", "CurlUpPractice", "Crunch_RingBridge_Hold30", "crunch_hold30"),
         new Entry("cat_camel_hold30", "卧位猫 · 保持", "CatCamelPractice", "LyingCat_RingBridge_Hold30", "lyingcat_hold30"),
         new Entry("hip_thrust_curve", "臀桥 · 曲线", "HipThrustPractice", "BridgeWave_StandardFollow", "hipthrust_curve", "bridgewave", "hip_thrust", "hipthrust", "hipthrust_newscore", "hip_thrust_taiko", "hipthrust_taiko", "hipthrust_taiko_night")
@@ -40,7 +47,21 @@ public static class TrainingActionCatalog
 
     public static Entry ForGame(string scene) => Array.Find(Entries, entry => entry.Game == scene);
 
-    // A movement variant changes the lesson, never the prescribed game or its dose.
+    // Resolve the game scene without changing the prescription item or its dose.
+    internal static string VariantGame(Entry entry, string variant)
+    {
+        if (entry == null) return null;
+        var lesson = LessonForVariant(entry.Coach, variant);
+        if (lesson == null) return entry.Game;
+        var suffix = entry.Key switch
+        {
+            "bird_dog" or "dead_bug" => "_star_dynamic",
+            "bird_dog_star_hold" or "dead_bug_star_hold" => "_star_hold",
+            _ => null
+        };
+        return suffix == null ? entry.Game : Find(lesson.ModelAction + suffix)?.Game ?? entry.Game;
+    }
+
     internal sealed class LimbLesson
     {
         internal readonly string Scene, MaleScene, BaseScene, Variant, ModelAction, Title, Introduction;

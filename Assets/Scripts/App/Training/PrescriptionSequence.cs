@@ -113,7 +113,8 @@ namespace SpineRecovery.App
                         if (TrainingActionCatalog.ForCoach(action.sceneName) != TrainingActionCatalog.ForCoach(entry.Coach) ||
                             action.sets != 1 || action.reps != (bilateral ? 2 : 4) || action.holdSeconds != 0) return false;
                     }
-                    else if (action.sceneName != entry.Game || action.sets < 1 || action.sets > 20 ||
+                    else if ((action.sceneName != entry.Game && action.sceneName != TrainingActionCatalog.VariantGame(entry, movement)) ||
+                        action.sets < 1 || action.sets > 20 ||
                         bilateral && action.sets != 1 || action.reps < 1 || action.reps > 100 ||
                         action.holdSeconds < 0 || action.holdSeconds > 600 ||
                         action.restSeconds < 0 || action.restSeconds > 600 || action.restSeconds != steps[1].restSeconds ||

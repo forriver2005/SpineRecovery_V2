@@ -168,7 +168,13 @@ public class KeyframeCoachMotionBackend : ICoachMotionBackend, IDisposable
             return;
         }
 
-        CoachMotionFrame[] frames = package.segments[activeSegmentIndex].frames;
+        SampleSegment(activeSegmentIndex, time);
+    }
+
+    // Pose-only sampling leaves the live playback cursor and pause state intact.
+    internal void SampleSegment(int index, float time)
+    {
+        CoachMotionFrame[] frames = package.segments[index].frames;
         if (frames == null || frames.Length == 0)
         {
             return;

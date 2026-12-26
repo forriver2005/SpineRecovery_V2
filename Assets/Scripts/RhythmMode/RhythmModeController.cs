@@ -14,6 +14,8 @@ public sealed class RhythmModeController : MonoBehaviour
 
     [Tooltip("Optional limb mapping for recorded animations; empty preserves the existing mapping.")]
     [SerializeField] private RecordedSegmentTarget[] recordedSegmentTargets = new RecordedSegmentTarget[0];
+    public bool SingleLimb => recordedSegmentTargets != null && recordedSegmentTargets.Length > 0 &&
+        recordedSegmentTargets[0].first == recordedSegmentTargets[0].second;
 
     [Header("Session")]
     [SerializeField] private CoachActionController coachController;
@@ -308,7 +310,7 @@ public sealed class RhythmModeController : MonoBehaviour
         {
             SpawnNote(firstTarget, hitTime, segmentDuration);
         }
-        if (activeNotes.Count < maximumActiveNotes && CanSpawnLane(secondTarget, hitTime))
+        if (activeNotes.Count < maximumActiveNotes && firstTarget != secondTarget && CanSpawnLane(secondTarget, hitTime))
         {
             SpawnNote(secondTarget, hitTime, segmentDuration);
         }

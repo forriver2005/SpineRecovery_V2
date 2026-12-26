@@ -1,14 +1,14 @@
 {
   "action": "SideBridgeRight",
-  "source": "SideBridge.coachrecording",
+  "source": "Recordings/右侧桥/coach.bin",
   "fps": 30,
   "bodyYawDegrees": 0,
   "mirrorArmChannels": false,
-  "mirrorSideChannels": true,
-  "routineStart": 330,
-  "routineEnd": 1470,
-  "boundaries": [344, 734, 1190, 1459],
-  "peaks": [486, 984, 1259],
-  "repeatStart": 14,
-  "repeatEnd": 1129
+  "mirrorSideChannels": false,
+  "routineStart": 250,
+  "routineEnd": 613,
+  "boundaries": [276, 356, 478, 598],
+  "peaks": [310, 425, 540],
+  "repeatStart": 26,
+  "repeatEnd": 348
 }

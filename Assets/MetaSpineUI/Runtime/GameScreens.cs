@@ -56,6 +56,8 @@ namespace MetaSpine.UI
             string action = parts[0].Trim();
             start.SetText("Txt_ActionName", action);
             string english = action switch {
+                "鸟狗只动手" or "鸟狗只动腿" => "BIRD DOG",
+                "死虫只动腿" => "DEAD BUG",
                 "鸟狗式" => "BIRD DOG", "死虫式" => "DEAD BUG", "臀桥" => "HIP THRUST",
                 "卷腹" => "CRUNCH", "卧位猫式" => "LYING CAT", _ => "SIDE BRIDGE"
             };
@@ -297,6 +299,24 @@ namespace MetaSpine.UI
         }
 
         internal void Phase(int stage, float progress, string[] labels, string caption, string timing, string hint = "")
+            => DrawPhase(hud, threePhases, stage, progress, labels, caption, timing, hint);
+
+        internal MetaSpineScreen CreateDrumLessonHud(Transform parent)
+        {
+            var copy = Instantiate(hud, parent, false);
+            var rect = (RectTransform)copy.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+            rect.localScale = Vector3.one;
+            copy.SetActive("Btn_Pause", false);
+            copy.SetActive("Btn_Home", false);
+            copy.gameObject.SetActive(true);
+            return copy;
+        }
+
+        internal static void DrawPhase(MetaSpineScreen hud, bool threePhases, int stage, float progress,
+            string[] labels, string caption, string timing, string hint)
         {
             int last = labels.Length - 1;
             var color = stage < 0 ? TrainingPhase.Prepare : stage == 0 ? TrainingPhase.Extend :

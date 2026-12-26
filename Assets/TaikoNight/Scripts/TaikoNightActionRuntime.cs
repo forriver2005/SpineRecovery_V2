@@ -49,6 +49,10 @@ namespace TaikoNight
         private int playbackSegment;
         private string difficultyKey = "standard";
         private Vector3 phaseSeconds;
+        internal Vector3 PhaseSeconds => phaseSeconds;
+        internal KeyframeCoachMotionBackend LessonRecording => motion is RecordedCrunchCoachMotion crunch
+            ? crunch.Recording : ((RecordedLyingCatCoachMotion)motion).Recording;
+        internal Camera CoachCamera => card.PreviewCamera;
         private GameWorkoutScene entry;
         private int repetitionCount = 8;
         private int completedRepetitions;
@@ -69,6 +73,7 @@ namespace TaikoNight
         public bool IsCountingDown => countdownRunning;
         public int RepetitionCount => repetitionCount;
         public int CompletedRepetitions => completedRepetitions;
+        internal bool CurrentRoundHit => roundHit;
         public TrainingResultPanel ResultPanel { get; private set; }
 
         private void Awake()
@@ -93,6 +98,7 @@ namespace TaikoNight
             ConfigureAction();
             if(actionKind==TaikoNightActionKind.Crunch){Preparation=new CrunchPreparationCalibration();motion.ReturnIdle();Preparation.Configure(recorder.UserAnimator,recorder.CoachAnimator);}
             BuildOverlay();
+            if (GetComponent<CrunchBloom.BloomGame>() != null) holdText.gameObject.SetActive(false);
             card = gameObject.AddComponent<TaikoNightCoachCard>();
             card.Initialize(overlayCanvas, chart, presentationCamera, recorder.CoachAnimator, font,
                 actionKind == TaikoNightActionKind.Crunch ? new[] { "卷起", "保持", "回落" } : new[] { "拱背", "保持", "还原" });

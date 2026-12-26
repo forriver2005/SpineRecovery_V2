@@ -296,9 +296,15 @@ public bool HasCurrentUserInput
 
     private void Awake()
     {
-        if (TrainingActionCatalog.ForGame(gameObject.scene.name)?.Coach == CoachModeNavigation.BirdDogCoachScene)
+        var game = TrainingActionCatalog.ForGame(gameObject.scene.name);
+        string key = ActionThresholds.BaseKey(game?.Key);
+        if (key == ActionThresholds.BirdArms || key == ActionThresholds.BirdLegs)
+            BirdDogTargets = new BirdDogThresholds(key);
+        else if (key == ActionThresholds.DeadLegs)
+            DeadBugTargets = new RecordedThresholdPose(key);
+        else if (game?.Coach == CoachModeNavigation.BirdDogCoachScene)
             BirdDogTargets = new BirdDogThresholds();
-        else if (TrainingActionCatalog.ForGame(gameObject.scene.name)?.Coach == "DeadBugPractice")
+        else if (game?.Coach == "DeadBugPractice")
             DeadBugTargets = new RecordedThresholdPose(ActionThresholds.Dead);
         scoringEngine = new AnatomicalMotionScoringEngine(anatomicalScoring);
         ResolveReferences();

@@ -1,0 +1,109 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: feff858a5a912e34a9586b2691946044, type: 3}
+  m_Name: Timeline
+  m_EditorClassIdentifier: 
+  sourceClip: {fileID: 7400000, guid: 0c95b1c91b04e024baa71ed624ad25eb, type: 2}
+  sourceStartFrame: 0
+  repeatStartFrame: 0
+  repeatEndFrame: 330
+  cycles:
+  - liftStartFrame: 0
+    holdStartFrame: 84
+    lowerStartFrame: 97
+    lowerEndFrame: 161
+    lowHeight: 0
+    peakHeight: 1
+  - liftStartFrame: 171
+    holdStartFrame: 256
+    lowerStartFrame: 269
+    lowerEndFrame: 330
+    lowHeight: 0
+    peakHeight: 1
+  recordedHeight:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0.011904762
+      outSlope: 0.011904762
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 84
+      value: 1
+      inSlope: 0.005952381
+      outSlope: 0.005952381
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 97
+      value: 1
+      inSlope: -0.0078125
+      outSlope: -0.0078125
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 161
+      value: 0
+      inSlope: -0.0078125
+      outSlope: -0.0078125
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 171
+      value: 0
+      inSlope: 0.005882353
+      outSlope: 0.005882353
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 256
+      value: 1
+      inSlope: 0.005882353
+      outSlope: 0.005882353
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 269
+      value: 1
+      inSlope: -0.008196721
+      outSlope: -0.008196721
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 330
+      value: 0
+      inSlope: -0.016393442
+      outSlope: -0.016393442
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4

@@ -21,9 +21,9 @@ public static class ActionThresholds
         else if (key.EndsWith("_game",StringComparison.Ordinal)) key = key.Substring(0,key.Length-5);
         key = key switch
         {
-            "P03" or "deadbug_legs_only" => DeadLegs,
-            "P05" or "birddog_arms_only" => BirdArms,
-            "P06" or "birddog_legs_only" => BirdLegs,
+            "P03" or "deadbug_legs_only" or "deadbug_legs_only_star_dynamic" or "deadbug_legs_only_star_hold" => DeadLegs,
+            "P05" or "birddog_arms_only" or "birddog_arms_only_star_dynamic" or "birddog_arms_only_star_hold" => BirdArms,
+            "P06" or "birddog_legs_only" or "birddog_legs_only_star_dynamic" or "birddog_legs_only_star_hold" => BirdLegs,
             "P16" => Relax,
             "side_bridge_right" or "side_bridge_hold30" or "side_bridge_right_hold30" => Side,
             "hip_thrust_curve" or "hip_thrust_hold30" => Hip,

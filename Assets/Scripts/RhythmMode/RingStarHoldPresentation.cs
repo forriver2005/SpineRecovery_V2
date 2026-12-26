@@ -43,7 +43,8 @@ public sealed class RingStarHoldPresentation : MonoBehaviour
             var rep=timeline.Repetitions[next++];
             if(clock>=rep.lower)continue;
             Spawn(scoring.firstTargets[rep.cycle%scoring.firstTargets.Length],rep);
-            Spawn(scoring.secondTargets[rep.cycle%scoring.secondTargets.Length],rep);
+            if (scoring.secondTargets[rep.cycle%scoring.secondTargets.Length] != scoring.firstTargets[rep.cycle%scoring.firstTargets.Length])
+                Spawn(scoring.secondTargets[rep.cycle%scoring.secondTargets.Length],rep);
         }
         foreach(var f in flashes)if(f!=null)f.color=new Color(1,1,1,0);
         bool live=!transport.IsPaused&&transport.RuleScoring.InputFresh;

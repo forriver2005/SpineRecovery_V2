@@ -165,6 +165,7 @@ public class CoachSetProgressUI : MonoBehaviour
             coachController.CurrentSegmentKind == TrainingSegmentKind.Preparation ? "准备" :
             coachController.CurrentSegmentKind == TrainingSegmentKind.ReturnTransition ? "回位" :
             coachController.IsHoldingAtSegment ? "保持" :
+            action == "deadbug" ? "放下" :
             action == "curlup" ? "卷起" :
             action == "birddog" ? "伸展" : "抬起";
         if (guidanceLimbs == CoachGuidanceLimb.None) guidanceLimbs = coachController.CurrentRepetitionTarget;
@@ -178,7 +179,7 @@ public class CoachSetProgressUI : MonoBehaviour
                 if (coachController.CurrentSegmentKind == TrainingSegmentKind.CoreAction &&
                     !string.IsNullOrEmpty(lessonScorer.LessonCorrection))
                     phaseLabel = lessonScorer.LessonCorrection;
-                target += $" · 到位 {lessonScorer.CompletedLessonCycles} 次";
+                target += $" · 已完成 {lessonScorer.CompletedLessonCycles} 次";
             }
         }
         progressText.text = safeTotal > 1

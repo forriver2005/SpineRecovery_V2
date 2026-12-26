@@ -198,6 +198,40 @@ internal sealed class SmplVrmSkinTransfer
     // Same basis and kinematic chain used by the rendered skin. No second mesh bake per frame.
     internal Vector3 Joint(int index) => jointPositions[index];
     internal Quaternion Global(int index) => globalRotations[index];
+    // P07 additionally aligns the visible limb chains after SMPL transfer.
+    internal Quaternion BeforeContact(Quaternion[] before)
+    {
+        for (int i = 0; i < skinBones.Length; i++)
+        {
+            int j = SourceJoint(i);
+            if (j >= 0) before[j] = skinBones[i].rotation;
+        }
+        return renderer.transform.rotation * fromSmpl.rotation;
+    }
+
+    internal void ContactRotations(Quaternion basis, Quaternion[] before, Quaternion[] result)
+    {
+        Array.Copy(globalRotations, result, result.Length);
+        var inverse = Quaternion.Inverse(basis);
+        for (int i = 0; i < skinBones.Length; i++)
+        {
+            int j = SourceJoint(i);
+            if (j < 0) continue;
+            var delta = skinBones[i].rotation * Quaternion.Inverse(before[j]);
+            result[j] = (inverse * delta * basis * globalRotations[j]).normalized;
+        }
+    }
+
+    internal Quaternion LocalFromGlobal(Quaternion[] globals, int j) =>
+        Parents[j] < 0 ? globals[j] : (Quaternion.Inverse(globals[Parents[j]]) * globals[j]).normalized;
+
+    // Invert the exact scale and parent transforms used by Apply and ShiftRoot.
+    internal Vector3 DisplayTranslation()
+    {
+        Vector3 world = root.parent != null ? root.parent.TransformVector(appliedTranslation) : appliedTranslation;
+        return toSmpl.MultiplyVector(renderer.transform.InverseTransformVector(world));
+    }
+
     internal Vector3 MeshPointToSmpl(Vector3 point) => toSmpl.MultiplyPoint3x4(point);
     internal int SourceJoint(int skinIndex) => contract.sourceBySkinIndex[skinIndex + contractBoneOffset];
 

@@ -47,6 +47,30 @@ internal sealed class ExpertGrounding : IDisposable
         action?.Calibrate(this, groundedPose, trackerRest);
     }
 
+    private readonly Quaternion[] beforeContact = new Quaternion[24];
+    private readonly Quaternion[] displayGlobal = new Quaternion[24];
+    private Quaternion meshBasis;
+
+    internal void CopyDisplayPose(float[] values)
+    {
+        var shift = transfer.DisplayTranslation();
+        if (action is P07LyingCat)
+            transfer.ContactRotations(meshBasis, beforeContact, displayGlobal);
+        values[0] = shift.x;
+        values[1] = shift.y;
+        values[2] = shift.z;
+        for (int i = 0; i < groundedPose.Length; i++)
+        {
+            var q = action is P07LyingCat
+                ? transfer.LocalFromGlobal(displayGlobal, i) : groundedPose[i].normalized;
+            int offset = 3 + i * 4;
+            values[offset] = q.x;
+            values[offset + 1] = q.y;
+            values[offset + 2] = q.z;
+            values[offset + 3] = q.w;
+        }
+    }
+
     internal void Apply(Quaternion[] pose, float seconds = 1f / 30f, float? waistTilt = null,
         float[] trackers = null)
     {
@@ -61,6 +85,7 @@ internal sealed class ExpertGrounding : IDisposable
         action?.Restore();
         transfer.Apply(groundedPose, Vector3.zero, action?.FixedHips);
         Vector3 up = Up;
+        if (action is P07LyingCat) meshBasis = transfer.BeforeContact(beforeContact);
         action?.AfterTransfer(transfer, up);
         float height = sampler.Height(Origin, up);
         if (float.IsInfinity(height) || float.IsNaN(height)) return;

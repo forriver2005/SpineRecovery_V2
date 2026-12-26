@@ -24,7 +24,7 @@ object UnifiedMobileBridge {
     private lateinit var routineStore: RoutineQuestionnaireStore
     private lateinit var routine: RoutineQuestionnaireCoordinator
     private lateinit var liveTraining: LiveTrainingPublisher
-    private lateinit var liveImu: LiveImuPublisher
+    private lateinit var livePose: LivePosePublisher
     private lateinit var accounts: MobileAccountClient
     private var accountPoll: Job? = null
     private var callbackTarget = ""
@@ -53,13 +53,13 @@ object UnifiedMobileBridge {
         routineStore = RoutineQuestionnaireStore(context)
         routine = RoutineQuestionnaireCoordinator(routineStore)
         liveTraining = LiveTrainingPublisher(context, scope)
-        liveImu = LiveImuPublisher(context, scope) { users.activeAccountId() }
+        livePose = LivePosePublisher(context, scope) { users.activeAccountId() }
         scope.launch(Dispatchers.IO) {
             // Retired raw archive queue; never resume uploads after this upgrade.
             val oldQueue = java.io.File(context.noBackupFilesDir, "training-imu")
             check(oldQueue.canonicalFile.parentFile == context.noBackupFilesDir.canonicalFile)
             if (oldQueue.exists() && !oldQueue.deleteRecursively())
-                android.util.Log.e("LiveImu", "旧 IMU 缓存清理失败")
+                android.util.Log.e("LivePose", "旧 IMU 缓存清理失败")
         }
         foreground()
     }
@@ -93,7 +93,7 @@ object UnifiedMobileBridge {
         identityGeneration.incrementAndGet()
         sync.close()
         liveTraining.stop()
-        liveImu.stop()
+        livePose.stop()
         val jobs = scope.coroutineContext[Job]!!.children.toList()
         jobs.forEach { it.cancel() }
         jobs.joinAll()
@@ -195,7 +195,7 @@ object UnifiedMobileBridge {
         val token = account?.let(accounts::token)
         users.saveActiveAccountId(null)
         main.post {
-            accountPoll?.cancel(); liveTraining.stop(); liveImu.stop(); liveImu.calibration.clear()
+            accountPoll?.cancel(); liveTraining.stop(); livePose.stop()
             account?.let { sync.forgetAccount(it); accounts.clear(it); PatientCredentials.clearAccount(context, it) }
             if (token != null) scope.launch { runCatching { accounts.request("logout", token) } }
         }
@@ -238,18 +238,13 @@ object UnifiedMobileBridge {
         main.post {
             if (users.activeAccountId() == account) {
                 liveTraining.publish(account, raw)
-                try { liveImu.update(account,raw) }
-                catch (error:Exception) { android.util.Log.e("LiveImu","实时传感器采集不可用",error) }
+                livePose.update(account, raw)
             }
         }
     }
 
-    @JvmStatic fun publishModelCalibration(sessionId: String, itemIndex: Int, raw: String) {
-        main.post { liveImu.updateCalibration(sessionId, itemIndex, raw) }
-    }
-
-    @JvmStatic fun clearModelCalibration() {
-        main.post { liveImu.calibration.clear() }
+    @JvmStatic fun publishLivePose(session: String, item: Int, step: Int, calibration: Int, pose: FloatArray) {
+        if (::livePose.isInitialized) livePose.offer(session, item, step, calibration, pose)
     }
 
     @JvmStatic fun openLegacyImport(account: String) {

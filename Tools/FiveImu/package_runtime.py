@@ -7,7 +7,6 @@ from io import BytesIO
 from pathlib import Path
 import tarfile
 
-from hospital_sync import instrument_run
 
 TOOLS = Path(__file__).resolve().parent
 PRODUCTION = TOOLS.parents[1] / "python/production"
@@ -41,8 +40,6 @@ def mobile_sources():
     yield "model-runtime-args.txt", b"--handoff expert --host 127.0.0.1 --feed-interval-ms 16 --infer-every 2\n"
     for module in MODULES:
         data = (PRODUCTION / f"{module}.py").read_text(encoding="utf-8")
-        if module == "run":
-            data = instrument_run(data)
         compile(data, module, "exec")
         yield f"{ROOT}/python/production/{module}.py", data.encode("utf-8")
     for dependency in ("mobileposer", "solarxr_protocol", "runtime_contract.py"):

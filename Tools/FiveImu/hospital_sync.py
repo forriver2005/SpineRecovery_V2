@@ -1,22 +1,5 @@
-"""Read-only calibration export and optional disk recording for the phone runtime."""
-import json
+"""Optional local recording for the phone runtime."""
 from pathlib import Path
-import uuid
-
-RUNTIME_ID = str(uuid.uuid4())
-
-
-def calibration_json(calibration, session, action_state, status, frame):
-    """Observe the original runtime; never fit or modify its calibration/model state."""
-    return json.dumps({
-        "version": 1, "runtimeId": RUNTIME_ID, "frame": frame,
-        "action": action_state["action"],
-        "calibrationSessionId": action_state["calibrationSessionId"],
-        "startPose": action_state["startPose"], "status": status,
-        "calibration": calibration,
-        "modelReferences": {key: value.tolist() for key, value in session.adapter.features.references.items()},
-        "supportStart": None if session._support_start is None else session._support_start.tolist(),
-    }, separators=(",", ":"), allow_nan=False)
 
 
 class UnrecordedInput:
@@ -51,18 +34,3 @@ def configure_recording(run, enabled):
     if not enabled:
         run.InputRecorder = UnrecordedInput
         run.recording_path_for = lambda name: None
-
-
-def instrument_run(source):
-    """Add one observational field to the Expert broadcast; no algorithm edits."""
-    marker = '            "exerciseCalibration": exercise_status,'
-    addition = '\n            "calibrationSyncJson": calibration_json(calibration_snapshot(), session, action_state(), exercise_status, pose_index),'
-    if '"calibrationSyncJson"' in source:
-        return source
-    if source.count(marker) != 1:
-        raise ValueError("Unexpected Expert broadcast source")
-    # Keep future imports at the top by placing the import beside the existing run imports.
-    import_marker = 'from production.solarxr_client import TrackerSample, request_reset, stream_trackers'
-    if source.count(import_marker) != 1:
-        raise ValueError("Unexpected Expert import source")
-    return source.replace(import_marker, 'from hospital_sync import calibration_json\n' + import_marker).replace(marker, marker + addition)

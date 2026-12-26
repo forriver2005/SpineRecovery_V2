@@ -382,7 +382,6 @@ public sealed class CoachCalibrationPanel : MonoBehaviour
 
                 if (frame.model != selectedModel || frame.postprocessingEnabled)
                     throw new IOException("姿态模型或后处理状态不匹配，请重新准备。");
-                FiveImuCalibrationSync.Observe(frame);
 
                 if (state.active)
                 {

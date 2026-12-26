@@ -25,7 +25,7 @@
 | 当前 core | `Assets/Plugins/Android/slimevr-core.jar`，SHA-256 `78f0b80f5e7858e54893e122e9a536b9a3a0b731211fc3df149f502b755d7c58` | 对应 Unity 的固定绑定改动 `cd55e5cb` |
 | 当前 Android 页面和服务 | `Assets/Plugins/Android/slimevr-android-runtime.aar`，SHA-256 `8065727604213b2a7471b8bd1da20f7b4e1d525dc9d74d200126d02445e627c3` | 内含患者专用 Web GUI、设备页和前台服务 |
 
-在 Unity 仓库用 `git show c1ecdd36:NativeAndroid/slimevr-patches/README.md` 查产品补丁来源。按同目录的 `FixedImuPolicy.kt`、`FixedImuPolicyTest.kt` 以及 `raw-imu-tap.patch` 中的固定绑定修改恢复基线：Tracker 部位读写、UDP 握手、已连接设备的收包和保活检查。跳过专用于实时上传的 `LiveImuTap.record` 及其解析顺序改动。用当前 JAR 的类清单及相关方法的 `javap -p -c` 对照恢复结果。若实施时目标分支或 JAR 指纹已变化，按实际分支重查这些定制。SpineFlowMobile 当前 `main@35db93f` 带有另一套 `exerciseOrientation` 实验，旧文档中的临时检出路径在本机已不存在。
+在 Unity 仓库用 `git show c1ecdd36:NativeAndroid/slimevr-patches/README.md` 查产品补丁来源。按同目录的 `FixedImuPolicy.kt`、`FixedImuPolicyTest.kt` 以及 `fixed-imu-policy.patch` 中的固定绑定修改恢复基线：Tracker 部位读写、UDP 握手、已连接设备的收包和保活检查。用当前 JAR 的类清单及相关方法的 `javap -p -c` 对照恢复结果。若实施时目标分支或 JAR 指纹已变化，按实际分支重查这些定制。SpineFlowMobile 当前 `main@35db93f` 带有另一套 `exerciseOrientation` 实验，旧文档中的临时检出路径在本机已不存在。
 
 把最终**可重建**的源码改动随交付保存。建议在 Unity 仓库的 `NativeAndroid/slimevr-patches/` 放从上述固定基线可应用的补丁、必要新增源码及短构建说明，注明源码提交、实际 Gradle 命令和新 JAR 哈希。这样新检出也能生成同功能 core。
 

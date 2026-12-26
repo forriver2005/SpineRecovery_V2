@@ -38,7 +38,7 @@ Unity 通过 `FiveImuVmcSession` 校验模型和动作，在 `ExpertGrounding` �
 
 ## 工作站同步
 
-`hospital_sync.py` 将穿戴校准、起始姿态、模型参考、运行标识与会话编号写入 `calibrationSyncJson`。Unity 通过原 Android 接口把校准快照作为 `modelCalibration` 提交给 `/api/training/live-imu`。手机默认不保存原始输入记录。需要本地诊断时可显式启用 `--record-inputs`。本设置不影响工作站的采集配置。
+手机默认不保存原始输入数据。训练时仅回传完成校正的手机姿态及进度，诊断可显式启用本机 --record-inputs。
 
 ## 验证
 

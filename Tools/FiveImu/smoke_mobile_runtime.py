@@ -100,9 +100,7 @@ class UnityClient:
                                        "side_leg_lift_left":"P20",
                                        "side_leg_lift_right":"P21",
                                        "curl_up_overhead":"P22"}[self.action]
-        sync = json.loads(frame["calibrationSyncJson"])
-        assert state["action"] == sync["action"] == status["action"] == self.action
-        assert sync["calibrationSessionId"] == state["calibrationSessionId"]
+        assert state["action"] == status["action"] == self.action
         assert len(frame["trackerRotations"]) == 20 and len(frame["joints"]) == 96
         assert np.isfinite(frame["joints"] + frame["rootTranslation"]).all()
         outcome = status["outcome"]
@@ -110,16 +108,14 @@ class UnityClient:
         assert state["calibrationSessionId"] == self.index + int(outcome != "preparing")
         if outcome == "running":
             assert state["startPose"] is None
-            assert not np.allclose(sync["calibration"]["corrections"], np.eye(3))
         if outcome == "complete":
             assert self.phases == {"preparing", "running", "complete"}
-            assert state["startPose"] == sync["startPose"] == self.pose
+            assert state["startPose"] == self.pose
             assert not frame["postprocessingEnabled"] and "重置" in status["results"][-1]
             assert not np.allclose(np.reshape(frame["joints"], (24, 4)), [0, 0, 0, 1])
             self.completed_frames += 1
             # Keep inferring past the model's reference window after both resets.
             if self.completed_frames == 32:
-                assert len(sync["modelReferences"]) == 5
                 print("PASS", self.model, self.action, state["calibrationSessionId"], flush=True)
                 self.select_next()
 

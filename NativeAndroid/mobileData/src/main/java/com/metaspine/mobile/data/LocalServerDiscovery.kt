@@ -97,8 +97,10 @@ object LocalServerDiscovery {
     fun validateConnection(connection: HttpURLConnection) { resolver?.validate(connection) }
     fun invalidateConnection(connection: HttpURLConnection) { resolver?.invalidate(connection) }
 
-    internal fun connectionKey(connection: HttpURLConnection): Any =
-        resolver?.connectionKey(connection) ?: connection.url.toExternalForm()
+    internal class PoseConnection(val uri: java.net.URI, val socket: javax.net.ssl.SSLSocket,
+                                  val current: () -> Boolean)
+
+    internal fun connectPose(): PoseConnection = configuredResolver().connectPose()
 
     private data class WifiSnapshot(val network: Network, val host: String, val prefix: Int) {
         val key: String get() = "${network.networkHandle}|$host/$prefix"
@@ -243,6 +245,28 @@ object LocalServerDiscovery {
             synchronized(lock) {
                 if (old?.candidate != candidate) epoch++
                 Endpoint(candidate, current, epoch, SystemClock.elapsedRealtime()).also { endpoint = it }
+            }
+        }
+
+        fun connectPose(): PoseConnection {
+            val endpointNow = resolve(origin)
+            val target = LocalServerProtocol.physicalUrl(URL(origin + "/api/training/live-pose"), endpointNow.candidate)
+            val transport = endpointNow.wifi.network.socketFactory.createSocket()
+            try {
+                transport.connect(java.net.InetSocketAddress(target.host, target.port), 2500)
+                transport.tcpNoDelay = true
+                val pinned = ssl.socketFactory.createSocket(transport, target.host, target.port, true) as javax.net.ssl.SSLSocket
+                pinned.soTimeout = 3000
+                pinned.startHandshake()
+                check(trust.acceptsCertificate(pinned.session.peerCertificates.first().encoded))
+                pinned.soTimeout = 0
+                val uri = java.net.URI("wss", null, target.host, target.port, target.path, null, null)
+                return PoseConnection(uri, pinned) {
+                    !closed && observe()?.key == endpointNow.wifi.key && synchronized(lock) { epoch == endpointNow.epoch }
+                }
+            } catch (e: Exception) {
+                transport.close()
+                throw e
             }
         }
 

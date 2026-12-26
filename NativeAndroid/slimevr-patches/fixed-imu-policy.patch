@@ -27,21 +27,7 @@ index 09f6f84..1939ed3 100644
  		LogManager.info("[TrackerServer] Handshake received from ${handshakePacket.address}:${handshakePacket.port}")
  		val addr = handshakePacket.address
  		val socketAddr = handshakePacket.socketAddress
-@@ -327,9 +328,10 @@ class TrackersUDPServer(private val port: Int, name: String, private val tracker
- 					bb.limit(received.length)
- 					bb.rewind()
- 					val connection = synchronized(connections) { connectionsByAddress[received.socketAddress] }
--					parser.parse(bb, connection)
--						.filterNotNull()
--						.forEach { processPacket(received, it, connection) }
-+					val packets = parser.parse(bb, connection).filterNotNull()
-+					packets.forEach { processPacket(received, it, connection) }
-+					// Read the same adjusted rotation as SolarXR, after dataTick.
-+					try { LiveImuTap.record(packets, connection) } catch (_: Exception) {}
- 
- 					queues.forEach { (t, p) ->
- 						val q = p.firstOrNull() ?: return@forEach
-@@ -355,6 +357,10 @@ class TrackersUDPServer(private val port: Int, name: String, private val tracker
+@@ -355,6 +356,10 @@ class TrackersUDPServer(private val port: Int, name: String, private val tracker
  					lastKeepup = System.currentTimeMillis()
  					synchronized(connections) {
  						for (conn in connections) {

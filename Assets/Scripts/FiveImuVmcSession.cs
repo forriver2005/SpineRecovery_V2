@@ -37,7 +37,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         public float[] joints, rootTranslation, trackerRotations;
         public string controlMessage, layout, model, protocolId;
         public bool postprocessingEnabled;
-        public string calibrationSyncJson;
         public ActionState actionState;
         public CalibrationState exerciseCalibration;
     }
@@ -66,6 +65,7 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
     private SmplVrmSkinTransfer skinTransfer;
     private ExpertGrounding grounding;
     private float lastExpertPoseTime;
+    private readonly float[] livePose = new float[3 + JointCount * 4];
     private Quaternion[] neutralPose;
     private float? waistRest;
     private float[] trackerRest;
@@ -366,7 +366,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         if (!ValidRotations(frame.joints)) return;
         if (Array.Exists(frame.rootTranslation, value => !IsFinite(value))) return;
         newestFrame = frame.frame;
-        FiveImuCalibrationSync.Observe(frame);
         pending = frame;
         pendingAt = Time.realtimeSinceStartup;
     }
@@ -399,6 +398,14 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
         grounding ??= new ExpertGrounding(animator, skinTransfer, frame.protocolId, neutralPose, waistRest, trackerRest);
         grounding.Apply(localRotations, time - lastExpertPoseTime, WaistTilt.Tilt(frame), frame.trackerRotations);
         lastExpertPoseTime = time;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        var training = AppBootstrap.Instance?.Training;
+        if (training?.CurrentPlan != null)
+        {
+            grounding.CopyDisplayPose(livePose);
+            training.PublishLivePose(calibrationSessionId, livePose);
+        }
+#endif
         if (captureBirdDog) AnatomicalMotionScoringEngine.CaptureRawPose(animator, birdDogPose);
         AppliedPoseVersion++;
         deadBugTrackers = BaseAction(action) == "deadbug" && frame.layout == "wrists_shanks_waist"
@@ -443,7 +450,6 @@ internal sealed class FiveImuVmcSession : MonoBehaviour
 
     internal void StopReceiving(bool endRecording = false)
     {
-        FiveImuCalibrationSync.Clear();
         var previousLifetime = lifetime;
         var previousSocket = modelSocket;
         lifetime = null;

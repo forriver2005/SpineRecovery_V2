@@ -9,6 +9,7 @@ namespace SpineRecovery.App
     {
         public string sessionId, actionId, actionName, sceneName, mode, side, state;
         public long sequence, prescriptionItemId;
+        public int imuOnline = -1;
         public int itemIndex, itemCount, stepIndex, stepCount, setIndex, setCount;
         public int completedReps, targetReps, holdRemaining, elapsedSeconds;
         public bool itemCompleted, oneSetPerStep;
@@ -54,6 +55,16 @@ namespace SpineRecovery.App
                 PublishLiveProgress(terminalAccount, lastLiveProgress);
         }
 
+        internal void PublishLivePose(int calibration, float[] values)
+        {
+            var value = lastLiveProgress;
+            if (!liveSession || liveBackground || value == null || CurrentPlan == null ||
+                value.sessionId != CurrentPlan.sessionId || value.sceneName != SceneManager.GetActiveScene().name ||
+                value.state == "paused" || value.state == "feedback") return;
+            NativeMobileService.Call("publishLivePose", value.sessionId, value.itemIndex, value.stepIndex,
+                calibration, values);
+        }
+
         private void OnApplicationPause(bool paused)
         {
             liveBackground = paused;
@@ -78,6 +89,12 @@ namespace SpineRecovery.App
         private void PublishLiveProgress(string account, LiveTrainingProgress value)
         {
             value.sequence = ++liveSequence;
+            if (liveSession && EmbeddedSlimeVrBridge.TryReadState(out var sensors, imuOnly: true))
+            {
+                value.imuOnline = 0;
+                for (int i = 0; i < EmbeddedSlimeVrBridge.ImuRoles.Length; i++)
+                    if (EmbeddedSlimeVrBridge.ConnectedImu(sensors?.trackers, i) != null) value.imuOnline++;
+            }
             NativeMobileService.Call("publishTrainingProgress", account, JsonUtility.ToJson(value));
         }
 

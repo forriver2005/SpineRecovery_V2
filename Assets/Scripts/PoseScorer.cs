@@ -1656,8 +1656,10 @@ public partial class PoseScorer : MonoBehaviour
         if (!continuousObservationActive || !guidanceInputIsFresh || HasHardPoseConstraint())
             return;
 
-        if (RecordedAlternatingCoachMode.IsRecordedScene(gameObject.scene.name) && recordedDeadBugAllLimbFeedbackLatched &&
-            !recordedDeadBugAllLimbFeedbackCompleted)
+        bool relaxReady = currentSegmentInfo.segmentKind == TrainingSegmentKind.Preparation &&
+            coachController?.Lesson?.IsRelax == true && guidancePartsToHighlight.Count == 4;
+        if (relaxReady || (RecordedAlternatingCoachMode.IsRecordedScene(gameObject.scene.name) &&
+            recordedDeadBugAllLimbFeedbackLatched && !recordedDeadBugAllLimbFeedbackCompleted))
         {
             if ((UsesCoachTargetCriterion || lessonEvidence != null) &&
                 AllGuidanceParts.Any(part => part != BodyPart.Torso && !hapticFeedback.HasValidTracking(part)))

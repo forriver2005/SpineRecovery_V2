@@ -188,6 +188,7 @@ internal sealed class CoachLessonEvidence
         if (!MeasureRelax(user, lesson.phases[index], level, targets, out bool hug, out bool rest, out relaxHint)) return false;
         if (rest) ready = true;
         if (!ready) return false;
+        if (segment == 0) atTarget = rest;
         if (segment > 0 && segment <= 2 * lesson.phases.Length)
         {
             if ((segment & 1) == 1) atTarget = hug;

@@ -34,21 +34,26 @@ public partial class PoseScorer
         bool valid = fresh && lessonEvidence.Observe(userAnimator, info.segmentIndex, coachingDifficultyKeyOverride ?? "standard",
                 imu?.CalibrationGeneration ?? 0, out hit);
         bool movement = coachController != null && coachController.Lesson?.IsCat == false;
-        if (movement && info.segmentKind == TrainingSegmentKind.Preparation &&
-            ShowRecordedDeadBugAllLimbFeedback(valid)) return;
+        bool preparing = movement && info.segmentKind == TrainingSegmentKind.Preparation;
+        bool relaxPreparation = preparing && coachController.Lesson.IsRelax;
+        if (preparing && !relaxPreparation && ShowRecordedDeadBugAllLimbFeedback(valid)) return;
         string correction = null;
-        if (valid && info.segmentKind == TrainingSegmentKind.CoreAction)
+        if (valid && (relaxPreparation || info.segmentKind == TrainingSegmentKind.CoreAction))
         {
             foreach (var part in AllGuidanceParts)
             {
-                if (info.poseGuidanceRule.GetRole(part) != PoseGuidanceRegionRole.Active ||
-                    !HasPositiveTargetTracking(part)) continue;
+                bool active = relaxPreparation ? part != BodyPart.Torso :
+                    info.poseGuidanceRule.GetRole(part) == PoseGuidanceRegionRole.Active;
+                if (!active || !HasPositiveTargetTracking(part)) continue;
                 if (!hit) correction = part.ToString();
                 if (part == BodyPart.Torso) hit = ConfirmLumbarPositiveTarget(hit, Time.deltaTime);
                 if (hit)
                 {
-                    lessonEvidence.ConfirmTarget(info.segmentIndex);
-                    voiceManager?.ConfirmLessonTarget();
+                    if (!relaxPreparation)
+                    {
+                        lessonEvidence.ConfirmTarget(info.segmentIndex);
+                        voiceManager?.ConfirmLessonTarget();
+                    }
                     guidancePartsToHighlight.Add(part);
                     guidancePartColors[part] = GuidanceSuccessColor;
                 }

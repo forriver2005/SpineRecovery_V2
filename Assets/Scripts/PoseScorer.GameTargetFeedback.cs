@@ -48,6 +48,7 @@ public partial class PoseScorer
                 if (hit)
                 {
                     lessonEvidence.ConfirmTarget(info.segmentIndex);
+                    voiceManager?.ConfirmLessonTarget();
                     guidancePartsToHighlight.Add(part);
                     guidancePartColors[part] = GuidanceSuccessColor;
                 }

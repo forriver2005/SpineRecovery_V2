@@ -791,6 +791,13 @@ public class PracticeSessionController : MonoBehaviour
         // tracked-user model returns for formal patient playback.
         ShowCoachIntroductionStage();
 
+        void FinishIntroductionVoice()
+        {
+            if (generation != introductionGeneration || !practiceRunning) return;
+            introductionVoiceFinished = true;
+            TryFinishSynchronizedIntroduction(generation);
+        }
+
         bool demonstrationStarted = coachActionController != null &&
             coachActionController.PlayDemonstrationPreview(
                 demonstrationPreviewSeconds,
@@ -804,7 +811,11 @@ public class PracticeSessionController : MonoBehaviour
                     introductionDemonstrationFinished = true;
                     TryFinishSynchronizedIntroduction(generation);
                 },
-                () => voicePromptManager?.PlayLessonSecondPart());
+                () =>
+                {
+                    if (voicePromptManager != null && voicePromptManager.PlayLessonSecondPart(FinishIntroductionVoice))
+                        introductionVoiceFinished = false;
+                });
         if (!demonstrationStarted)
         {
             introductionDemonstrationFinished = true;
@@ -817,16 +828,7 @@ public class PracticeSessionController : MonoBehaviour
                 ShowCoachIntroductionStage,
                 ShowCoachIntroductionStage,
                 ShowCoachIntroductionStage,
-                () =>
-                {
-                    if (generation != introductionGeneration || !practiceRunning)
-                    {
-                        return;
-                    }
-
-                    introductionVoiceFinished = true;
-                    TryFinishSynchronizedIntroduction(generation);
-                }))
+                FinishIntroductionVoice))
             {
                 TryFinishSynchronizedIntroduction(generation);
                 return;

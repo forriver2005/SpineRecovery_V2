@@ -12,6 +12,8 @@ public class VoicePromptManager : MonoBehaviour
     public const float StabilityPromptGapSeconds = 0.15f;
     public const float StabilityNumberGapSeconds = 0.15f;
     public const float StabilityMissingNumberStepSeconds = 0.65f;
+    private const float VoiceGapSeconds = 0.2f;
+    private const float CorrectionDelaySeconds = 1.5f;
 
     private enum PromptKind
     {
@@ -126,6 +128,9 @@ public class VoicePromptManager : MonoBehaviour
 
     private void HandleCoachSegmentStarted(CoachSegmentEvent segment)
     {
+        if (segment.segmentKind == TrainingSegmentKind.CoreAction)
+            correctionVoiceClosed = false;
+
         if (segment.segmentKind == TrainingSegmentKind.CoreAction ||
             segment.segmentKind == TrainingSegmentKind.ReturnTransition)
         {
@@ -341,11 +346,18 @@ public class VoicePromptManager : MonoBehaviour
     public float LessonRestDuration => pendingCorrection != null ? pendingCorrection.length + 0.1f : 0f;
 
     internal string MovementCorrection { get; private set; }
-    private bool movementCorrectionSpoken;
+    // Only a new action reopens spoken feedback. Missing samples may clear
+    // the live hint, but must not undo a confirmed reach or a spoken reminder.
+    private bool correctionVoiceClosed;
+
+    internal void ConfirmLessonTarget()
+    {
+        correctionVoiceClosed = true;
+        pendingCorrection = null;
+    }
 
     public void ClearLessonCorrection()
     {
-        movementCorrectionSpoken = false;
         MovementCorrection = null;
         pendingCorrection = null;
         correctionCandidate = null;
@@ -366,16 +378,18 @@ public class VoicePromptManager : MonoBehaviour
         correctionStableSeconds += Time.unscaledDeltaTime;
         if (correctionStableSeconds < .75f) return;
         MovementCorrection = hint;
-        if (movementCorrectionSpoken || IsBusy || coach.CurrentHoldRemaining < 1f) return;
+        if (correctionVoiceClosed || correctionStableSeconds < CorrectionDelaySeconds ||
+            IsBusy || coach.CurrentHoldRemaining < 1f) return;
         string cue = supportCue != null ? "Coach_calibration_guide_feedback_" + supportCue
             : $"Coach_{coach.Lesson.VoiceKey}_move_{coach.Lesson.TargetAt(coach.CurrentSegmentIndex)}";
         var clip = Resources.Load<AudioClip>("CoachLessons/" + cue);
-        if (clip && clip.length < coach.CurrentHoldRemaining)
-            movementCorrectionSpoken = PlaySinglePrompt(PromptKind.FollowCoach, clip, voiceVolume);
+        if (clip && clip.length + VoiceGapSeconds < coach.CurrentHoldRemaining)
+            correctionVoiceClosed = PlaySinglePrompt(PromptKind.FollowCoach, clip, voiceVolume);
     }
 
     public void ObserveLessonCorrection(string part, bool valid)
     {
+        if (correctionVoiceClosed) return;
         var coach = FindObjectOfType<SegmentedCoachController>();
         if (!valid || coach == null || coach.Lesson == null || !coach.HasStarted || coach.IsPreparingRepetition ||
             coach.CurrentSegmentKind != TrainingSegmentKind.CoreAction)
@@ -388,7 +402,7 @@ public class VoicePromptManager : MonoBehaviour
         }
         if (correctionCandidate != part) { correctionCandidate = part; correctionStableSeconds = 0f; pendingCorrection = null; }
         correctionStableSeconds += Time.deltaTime;
-        if (correctionStableSeconds >= 1f)
+        if (correctionStableSeconds >= CorrectionDelaySeconds)
         {
             pendingCorrection = LoadPracticeLessonClip("adjust_" + coach.Lesson.TargetAt(coach.CurrentSegmentIndex));
         }
@@ -448,9 +462,7 @@ public class VoicePromptManager : MonoBehaviour
         }
 
         activePhaseRequest = phaseQueue.Dequeue();
-        activePhase = true;
         phaseCancelRequested = false;
-        StopCurrentSequence(true);
         activePhase = true;
         activePrompt = PromptKind.PhaseCue;
         lastStartedPrompt = PromptKind.PhaseCue;
@@ -716,11 +728,12 @@ public class VoicePromptManager : MonoBehaviour
         BeginSequence(PromptKind.PracticeIntroduction, LessonCountdownSequence(completed));
     }
 
-    public void PlayLessonSecondPart()
+    public bool PlayLessonSecondPart(Action onComplete = null)
     {
         AudioClip clip = LoadPracticeLessonClip("lesson_second");
-        if (clip != null && activePrompt == PromptKind.None)
-            BeginSequence(PromptKind.PracticeIntroduction, SinglePromptSequence(clip, voiceVolume));
+        if (clip == null || IsBusy) return false;
+        BeginSequence(PromptKind.PracticeIntroduction, SinglePromptSequence(clip, voiceVolume, onComplete));
+        return true;
     }
 
     private IEnumerator LessonCountdownSequence(Action completed)
@@ -753,8 +766,7 @@ public class VoicePromptManager : MonoBehaviour
             yield break;
         }
 
-        PlayClip(voiceSource, clip, voiceVolume);
-        yield return WaitRealtime(clip.length);
+        yield return PlayAndWait(voiceSource, clip, voiceVolume);
     }
 
     private IEnumerator FollowingGuidanceSequence(bool includeFollowPrompt)
@@ -938,10 +950,10 @@ public class VoicePromptManager : MonoBehaviour
         CompleteSequence(null);
     }
 
-    private IEnumerator SinglePromptSequence(AudioClip clip, float volume)
+    private IEnumerator SinglePromptSequence(AudioClip clip, float volume, Action onComplete = null)
     {
         yield return PlayAndWait(voiceSource, clip, volume);
-        CompleteSequence(null);
+        CompleteSequence(onComplete);
     }
 
     private IEnumerator PlayAndWait(AudioSource source, AudioClip clip, float volume)
@@ -953,6 +965,13 @@ public class VoicePromptManager : MonoBehaviour
 
         PlayClip(source, clip, volume);
         yield return WaitRealtime(clip.length);
+        if (source != voiceSource) yield break;
+
+        // Device output can outlast the nominal clip duration. Keep the
+        // channel reserved until playback really ends, including across pause.
+        while (MobileCoachControls.IsPaused || source.isPlaying) yield return null;
+        if (activePhase || activePrompt == PromptKind.FollowCoach || activePrompt == PromptKind.PracticeIntroduction)
+            yield return WaitRealtime(VoiceGapSeconds);
     }
 
     private static void PlayClip(AudioSource source, AudioClip clip, float volume)

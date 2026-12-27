@@ -869,6 +869,7 @@ public class PracticeSessionController : MonoBehaviour
             preparationCalibration = FiveImuVmcSession.BeginCoachPreparation(this, flowPresentation,
                 showUser =>
                 {
+                    flowPresentation?.SetPreparationUserVisible(showUser);
                     if (showUser) ShowBothIntroductionStage();
                     else ShowCoachIntroductionStage();
                 }, () =>
@@ -1043,6 +1044,13 @@ public class PracticeSessionController : MonoBehaviour
 
     private void EnsureCoachOverlayLabel()
     {
+        if (IsCurrentCoachScene(gameObject.scene.name))
+        {
+            // The coach HUD owns both name tags in the current lessons.
+            if (coachLabel != null && coachLabel.TryGetComponent<TMP_Text>(out var label))
+                label.enabled = false;
+            return;
+        }
         if (coachOverlayText != null)
         {
             return;
@@ -1238,6 +1246,7 @@ public class PracticeSessionController : MonoBehaviour
 
     internal void SetPreparationPaused(bool paused)
     {
+        flowPresentation?.SetPaused(paused);
         if (preparationCalibration != null)
             preparationCalibration.SetGuidancePaused(paused);
     }

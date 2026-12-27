@@ -93,6 +93,7 @@ public class DeadBugStartMenuController : MonoBehaviour
     private bool originalStartButtonTextActive;
     private bool calibrationStatusCached;
     private Button pauseCoachPicker;
+    private Canvas practicePause;
     private GameObject gameVersionPicker;
     private readonly List<GameObject> controlsHiddenByGamePicker = new List<GameObject>();
 
@@ -891,6 +892,8 @@ public class DeadBugStartMenuController : MonoBehaviour
         // state here so both paths hide the same non-control presentation.
         HideWorldContentForMenu();
         SetPracticeActionMenuCanvasVisible(true);
+        if (practiceActionMenu != null && PracticeSessionController.IsCurrentCoachScene(gameObject.scene.name))
+            CoachMenuView.Choices(practiceActionMenu, false);
     }
 
     public void ShowPracticeControlsAfterNavigation()
@@ -947,6 +950,17 @@ public class DeadBugStartMenuController : MonoBehaviour
             return true;
         }
 
+        if (PracticeSessionController.IsCurrentCoachScene(gameObject.scene.name))
+        {
+            practicePause = TutorialUI.Canvas("教练暂停", 15000, CoachHud.Resolution);
+            var shade = TutorialUI.Box(practicePause.transform, "遮罩", Vector2.zero, Vector2.zero,
+                CoachHud.PauseShade);
+            shade.anchorMin = Vector2.zero;
+            shade.anchorMax = Vector2.one;
+            CoachMenuView.Pause(practicePause.transform, ResumePracticeFromPause);
+            return true;
+        }
+
         ResolvePracticeActionMenu();
         if (practiceActionMenu == null)
         {
@@ -987,6 +1001,12 @@ public class DeadBugStartMenuController : MonoBehaviour
 
     public void HidePracticePauseControls()
     {
+        if (practicePause != null)
+        {
+            practicePause.gameObject.SetActive(false);
+            Destroy(practicePause.gameObject);
+            practicePause = null;
+        }
         if (IsPracticeCoachMode)
         {
             BeginPracticePlaybackPresentation();
@@ -1253,6 +1273,8 @@ public class DeadBugStartMenuController : MonoBehaviour
         practiceActionMenu.SetActive(true);
         SetPracticeActionMenuCanvasVisible(true);
         ConfigurePracticeCompletionChoices();
+        if (PracticeSessionController.IsCurrentCoachScene(gameObject.scene.name))
+            CoachMenuView.Choices(practiceActionMenu, true);
         ResetPracticeCompletionGate();
         practiceCompletionChoicesVisible = true;
 

@@ -27,6 +27,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
     private PracticeSessionController session;
     private SegmentedCoachController coach;
     private Canvas canvas;
+    private CoachHud hud;
     private GameObject lessonRoot;
     private GameObject lessonCard;
     private TMP_Text lessonTitle;
@@ -68,7 +69,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
             return;
         }
 
-        if (Time.unscaledTime >= nextPauseLayoutAt)
+        if (hud == null && Time.unscaledTime >= nextPauseLayoutAt)
         {
             PositionAuthoredPauseButtons();
             nextPauseLayoutAt = Time.unscaledTime + 0.5f;
@@ -160,6 +161,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
     internal void ShowPreparationStage(out TMP_Text title, out TMP_Text message)
     {
         EnsureVisuals();
+        if (hud != null) hud.ShowStage("准备跟练");
         lessonVisible = true;
         lessonRoot.SetActive(true);
         ShowPreparationRetry(null);
@@ -177,7 +179,24 @@ public sealed class CoachFlowPresentation : MonoBehaviour
     internal void SetPreparationVisible(bool visible)
     {
         if (!visible) HidePreparationCorrection();
-        if (lessonRoot != null) lessonRoot.SetActive(visible);
+        if (lessonRoot != null) lessonRoot.SetActive(visible && (hud == null || !hud.userTag.activeSelf));
+    }
+
+    internal void SetPaused(bool paused)
+    {
+        if (hud == null) return;
+        canvas.enabled = !paused;
+        if (!paused) hud.RefreshCoach();
+    }
+
+    internal void SetPreparationUserVisible(bool visible)
+    {
+        if (hud == null) return;
+        // The ready prompt shares the left card with the instructions. Move
+        // it into the header as soon as the live learner becomes visible.
+        hud.lesson.SetActive(!visible);
+        hud.introStage.text = visible ? "准备好了" : "准备跟练";
+        hud.userTag.SetActive(visible);
     }
 
     internal void ShowPreparationCorrection(string cue, PoseGuidanceRegionMask spokenRegions,
@@ -273,6 +292,24 @@ public sealed class CoachFlowPresentation : MonoBehaviour
     private void EnsureVisuals()
     {
         if (initialized && lessonRoot != null && canvas != null) return;
+        if (PracticeSessionController.IsCurrentCoachScene(gameObject.scene.name))
+        {
+            hud = Instantiate(Resources.Load<CoachHud>("CoachFlow/CoachHud"));
+            canvas = hud.GetComponent<Canvas>();
+            lessonRoot = hud.lesson;
+            lessonTitle = hud.title;
+            lessonText = hud.instructions;
+            skipButton = hud.skip;
+            lessonButtonLabel = hud.skipLabel;
+            dimRoot = hud.dim;
+            countdownRoot = hud.countdown;
+            countdownText = hud.countdownText;
+            hud.SetAction(CoachSetProgressUI.ActionTitle(gameObject.scene.name));
+            FindObjectOfType<CoachSetProgressUI>(true)?.Bind(hud);
+            skipButton.onClick.AddListener(SkipOrRetry);
+            initialized = true;
+            return;
+        }
         // Existing Practice scenes contain several world-space canvases whose
         // cameras and activation state differ by scene. Use a dedicated
         // screen-space canvas so the lesson card and skip control always land
@@ -323,11 +360,7 @@ public sealed class CoachFlowPresentation : MonoBehaviour
         skipBackground.sprite = Resources.Load<Sprite>("ActionLibrary/CoachToolbarButton");
         skipBackground.raycastTarget = true;
         skipButton.targetGraphic = skipBackground;
-        skipButton.onClick.AddListener(() =>
-        {
-            if (retryPreparation != null) retryPreparation();
-            else session?.SkipPracticeIntroduction();
-        });
+        skipButton.onClick.AddListener(SkipOrRetry);
         lessonButtonLabel = CreateText("SkipLabel", buttonObject.transform,
             Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f),
             32f, Color.white, TextAlignmentOptions.Center);
@@ -363,6 +396,12 @@ public sealed class CoachFlowPresentation : MonoBehaviour
         lessonRoot.SetActive(false);
         dimRoot.SetActive(false);
         countdownRoot.SetActive(false);
+    }
+
+    private void SkipOrRetry()
+    {
+        if (retryPreparation != null) retryPreparation();
+        else session?.SkipPracticeIntroduction();
     }
 
     private static TMP_FontAsset FindChineseSceneFont()

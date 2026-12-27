@@ -408,11 +408,94 @@ public static class ExpertGroundingCheck
         Unchanged(20,21,7,8);
     }
 
+    // Use recorded poses with controlled IMU motion to separate a prediction
+    // drifting back to rest from the wearer deliberately returning.
+    static void CheckSingleLimbReach(bool leg, bool male)
+    {
+        string id = leg ? "P03" : "P05";
+        var poses = Frames(id + "X1");
+        var rest = ExpertGrounding.Reference(poses.Take(15), poses[15]);
+        var avatar = Load(leg ? "DeadBugLegsOnlyPractice" : "BirdDogArmsOnlyPractice", male);
+        var rig = SmplVrmSkinTransfer.Create(avatar);
+        var sensors = new float[20];
+        for (int j = 3; j < 20; j += 4) sensors[j] = 1f;
+        using var ground = new ExpertGrounding(avatar, rig, id, rest, null, (float[])sensors.Clone());
+        var output = new float[99];
+        foreach (int side in new[] { 0, 1 })
+        {
+            int root = (leg ? 1 : 16) + side, end = (leg ? 7 : 20) + side;
+            int sensor = 4 * ((leg ? 2 : 0) + side);
+            float Reach(Vector3 up) => (leg ? -1 : 1) * Mathf.Asin(Mathf.Clamp(
+                Vector3.Dot((rig.Joint(end) - rig.Joint(root)).normalized, up), -1f, 1f)) * Mathf.Rad2Deg;
+            var peak = poses.OrderByDescending(p =>
+            {
+                rig.CalculatePose(p);
+                return Reach(Quaternion.Inverse(ground.Correction) * ground.LocalUp);
+            }).First();
+            Quaternion[] Sample(float t) => rest.Zip(peak, (a,b) => Quaternion.Slerp(a,b,t)).ToArray();
+            var drift = Sample(leg ? .35f : .6f);
+            foreach (int rate in new[] { 15, 30, 60 })
+            {
+                float dt = 1f / rate;
+                float Step(Quaternion[] p, float angle, bool unmodified = false)
+                {
+                    var q = Quaternion.AngleAxis(angle, Vector3.right);
+                    float sign = sensors[sensor+3] > 0f ? -1f : 1f;
+                    for (int j=0; j<4; ++j) sensors[sensor+j] = q[j] * sign;
+                    var original = (Quaternion[])p.Clone();
+                    ground.Apply(p, dt, null, sensors);
+                    if (!original.SequenceEqual(p)) throw new Exception(id + " modified source");
+                    ground.CopyDisplayPose(output);
+                    for (int j = 1; j < 24; ++j)
+                    {
+                        if (!unmodified && (j == root || leg && j == 4 + side)) continue;
+                        int k = 3 + j * 4;
+                        var local = new Quaternion(output[k], output[k+1], output[k+2], output[k+3]);
+                        if (!(Quaternion.Angle(local, p[j].normalized) < .12f))
+                            throw new Exception($"{id} side={side} unexpected change at joint {j}");
+                    }
+                    return Reach(ground.LocalUp);
+                }
+                float top = leg ? 12f : 72f;
+                ground.Apply(drift, .3f);
+                float raw = Reach(ground.LocalUp);
+                for (int i=0; i<=rate; ++i) Step(Sample(i*dt), top*i*dt, true);
+                float best = Step(peak, top, true);
+                if (!(best - raw > 12f)) throw new Exception(id + " insufficient test excursion");
+                for (int i=0; i<rate; ++i) Step(peak, top);
+                for (int i=1; i<=3*rate; ++i)
+                {
+                    var p = i < rate ? Sample(1f - (leg ? .65f : .4f)*i*dt) : drift;
+                    float jitter = i == 2*rate ? 8f : .3f * Mathf.Sin(i);
+                    if (!(Mathf.Abs(Step(p, top + jitter) - best) < 1f)) throw new Exception(id + " peak drift");
+                }
+                float previous = Reach(ground.LocalUp);
+                for (int i=1; i<=rate; ++i)
+                {
+                    float current = Step(drift, top - 10f*i*dt);
+                    if (!(Mathf.Abs(current - previous) < 190f*dt)) throw new Exception(id + " return jump");
+                    previous = current;
+                }
+                if (!(Mathf.Abs(previous - raw) < .1f)) throw new Exception(id + " blocked slow return");
+                Step(rest, 0f, true);
+                for (int i=0; i<rate; ++i) Step(peak, top);
+                Step(drift, top);
+                ground.Apply(drift, .3f, null, sensors);
+                Step(drift, 0f, true);
+            }
+        }
+    }
+
     public static void RunSpecialists()
     {
         CheckSideDisplay();
         CheckDeadBugHold();
         CheckBirdDogReach();
+        foreach (bool male in new[] { false, true })
+        {
+            CheckSingleLimbReach(true, male);
+            CheckSingleLimbReach(false, male);
+        }
         CheckBridgeHold();
         CheckSideFilter(true);
         CheckSideFilter(false);

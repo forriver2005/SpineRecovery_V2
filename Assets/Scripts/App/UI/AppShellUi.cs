@@ -180,10 +180,12 @@ namespace SpineRecovery.App
             }
             EnsureEventSystem();
             EnsureCameraIfNeeded();
-            if (shellCamera != null) shellCamera.enabled = true;
+            bool skip = bootstrap?.State.Route == AppRoute.PostTrainingSurvey && bootstrap.Training.IsSkipFeedback;
+            shellCamera.backgroundColor = skip ? MetaSpine.UI.MetaSpineTheme.RenderBackground : QuestionnaireUi.PageBackground;
+            shellCamera.enabled = true;
             SetAppEventSystemEnabled(true);
 
-            if (bootstrap != null && bootstrap.State.Session != null && homeMessage != null)
+            if (!skip && bootstrap != null && bootstrap.State.Session != null && homeMessage != null)
             {
                 RefreshHomeSummary();
             }
@@ -203,6 +205,16 @@ namespace SpineRecovery.App
             {
                 ClearAuxiliaryNavigation();
                 ShowRelaxPreview();
+                return;
+            }
+            // The live prompt was already saved by PrepareSkipFeedback. Select it
+            // before waking the canvas so neither Home nor the previous panel runs.
+            var training = bootstrap.Training;
+            if (!auxiliaryPageOpen && training.HasPendingFeedback && training.IsSkipFeedback &&
+                bootstrap.State.Session != null && training.CurrentPlan?.accountId == bootstrap.State.Session.accountId)
+            {
+                ShowPostTrainingSurvey();
+                ShowAppShell();
                 return;
             }
             ShowAppShell();
@@ -787,6 +799,7 @@ namespace SpineRecovery.App
         private void HandlePostActionBack()
         {
             if (calibrationAttempt != null) return;
+            if (shellCamera != null) shellCamera.backgroundColor = QuestionnaireUi.PageBackground;
             // Only finished sessions can resume a deferred survey.
             if (bootstrap.Training != null) bootstrap.Training.DeferFeedback();
             ScreenOrientationService.SetPortrait();
@@ -807,6 +820,7 @@ namespace SpineRecovery.App
         private void HandleSkipActionSubmitted(string reason)
         {
             if (bootstrap.Training.SubmitSkipFeedback(reason)) return;
+            if (shellCamera != null) shellCamera.backgroundColor = QuestionnaireUi.PageBackground;
             if (bootstrap.Training.HasPendingFeedback) { ShowPostTrainingSurvey(); return; }
             ScreenOrientationService.SetPortrait();
             RefreshHistorySummary();

@@ -7,9 +7,9 @@ internal abstract class ActionPostProcessor
         Quaternion[] neutral, float? waist) => id switch
     {
         "P01" => new P01DeadBug(),
-        "P03" => new LeftReachHold(leg: true),
+        "P03" => new P03DeadBugLegs(),
         "P04" => new P04BirdDog(),
-        "P05" => new LeftReachHold(leg: false),
+        "P05" => new P05BirdDogArms(),
         "P07" => new P07LyingCat(avatar, rig, neutral, waist),
         "P08" => new P08SideBridgeLeft(avatar, neutral),
         "P09" => new P09SideBridgeRight(avatar, neutral),

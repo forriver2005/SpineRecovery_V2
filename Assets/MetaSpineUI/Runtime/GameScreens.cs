@@ -9,6 +9,7 @@ namespace MetaSpine.UI
     internal sealed class GameScreens : MonoBehaviour
     {
         GameWorkoutScene game;
+        internal bool Ready => hud != null;
         internal int PrescribedTotal => prescribedTotal;
         internal int PrescribedRound => prescribedRound;
         MetaSpineScreen start, hud;

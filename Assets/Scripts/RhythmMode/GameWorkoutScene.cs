@@ -36,12 +36,14 @@ public sealed class GameWorkoutScene : MonoBehaviour
     public PrescriptionGameSets PrescriptionSets { get; internal set; }
     internal GamePreparationAutoStart PreparationAutoStart { get; set; }
     private MonoBehaviour lesson;
+    private bool firstLessonHandled;
     internal MonoBehaviour Lesson
     {
         get => lesson;
         set
         {
             lesson = value;
+            if (value != null) firstLessonHandled = true;
             if (taiko != null) taiko.LessonOwnsPreview = value != null;
         }
     }
@@ -49,6 +51,19 @@ public sealed class GameWorkoutScene : MonoBehaviour
         RingExercise.ThreePhaseLesson.Key(gameObject.scene.name) != null ||
         RingTutorial.LimbLesson.Supports(gameObject.scene.name) ||
         BridgeWave.CurveLesson.Supports(gameObject.scene.name);
+
+    // The same scene handles rest, retries and recalibration. Only a new action gets a new intro.
+    internal bool TryOpenFirstSetLesson()
+    {
+        if (firstLessonHandled || !HasLesson || PrescriptionSets?.CompletedSets > 0) return false;
+        var screens = GetComponent<MetaSpine.UI.GameScreens>();
+        // Drum lessons clone the HUD. Wait for its Start even if the coach stream is already ready.
+        if (screens == null || !screens.Ready) return false;
+        // Bilateral prescriptions load a fresh scene for every set of each side.
+        if (screens.PrescribedRound > 1) return false;
+        OpenLesson();
+        return Lesson != null;
+    }
 
     internal void OpenLesson()
     {
@@ -69,7 +84,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
     internal bool UsesFiveImu => usesFiveImu;
     internal bool FiveImuReady => !usesFiveImu || (FiveImuVmcSession.IsReady(gameObject.scene) &&
         GetComponent<CoachCalibrationPanel>()?.IsOpen != true);
-    internal bool CanPrepareFiveImu => UsesFiveImu && IsMenuVisible && !IsPlaying && !IsPaused &&
+    internal bool CanPrepareFiveImu => Lesson == null && UsesFiveImu && IsMenuVisible && !IsPlaying && !IsPaused &&
         (bridgeWave == null || bridgeWave.State == BridgeWave.BridgeWaveFollowController.RunState.Ready) &&
         GetComponent<CoachCalibrationPanel>()?.IsOpen != true;
     public bool CanStartTraining
@@ -108,7 +123,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
         }
         PrescriptionGameSets.Attach(this);
         session = GameWorkoutSession.Instance;
-        menu.TrainingStartAllowed = () => !IsPaused && FiveImuReady &&
+        menu.TrainingStartAllowed = () => Lesson == null && !IsPaused && FiveImuReady &&
             session.AllowsStart(this) && (taiko == null || taiko.CanStart) &&
             (training?.AllowsPrescriptionGame(gameObject.scene.name) ?? true) &&
             (CanStartTraining || (training?.IsV2Prescription != true && !session.IsRunning && IsCalibrationBypassed));
@@ -157,6 +172,7 @@ public sealed class GameWorkoutScene : MonoBehaviour
 
     private void OnStarted()
     {
+        firstLessonHandled = true;
         if (PrescriptionSets != null) PrescriptionSets.Started();
         else SpineFlowTrainingSession.BeginFinalGameTraining(FinalScore,actionId,menu.SelectedDifficultyKey,IsCalibrationBypassed);
         IsPlaying = true; session.OnSetStarted(this); Refresh();

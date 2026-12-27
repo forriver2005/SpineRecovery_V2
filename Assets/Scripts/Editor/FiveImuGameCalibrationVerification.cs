@@ -64,6 +64,7 @@ public static class FiveImuGameCalibrationVerification
         var state = Activator.CreateInstance(ActionType); Set(state, "action", action);
         Set(state, "startPose", "synthetic-accepted"); Set(state, "calibrationSessionId", index + 1);
         frame = Activator.CreateInstance(FrameType);
+        SetExpertFrameIdentity(frame, action);
         var joints = new float[96]; for (int i = 0; i < 24; i++) joints[i * 4 + 3] = 1;
         var rotation = Quaternion.Euler(rootAngle, 0, 0);
         joints[0] = rotation.x; joints[1] = rotation.y; joints[2] = rotation.z; joints[3] = rotation.w;
@@ -72,6 +73,12 @@ public static class FiveImuGameCalibrationVerification
         Set(session, "calibrationSessionId", index + 1); Set(session, "newestFrame", -1);
         Set(session, "lifetime", new CancellationTokenSource());
         Call(session, "BeginPoseApplication"); frameNumber = 0;
+    }
+    internal static void SetExpertFrameIdentity(object sample, string action)
+    {
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        Set(sample, "model", SessionType.GetField("ExpertModel", flags).GetRawConstantValue());
+        Set(sample, "protocolId", SessionType.GetMethod("ProtocolFor", flags).Invoke(null, new object[] {action}));
     }
     static void SetBridgeAngle(float angle)
     {
@@ -98,6 +105,7 @@ public static class FiveImuGameCalibrationVerification
         try
         {
             Check(runtimeError == null, "Runtime exception: " + runtimeError);
+            if (game != null && TrainingPauseVerification.CloseLesson(game)) return;
             if (began == 0) began = EditorApplication.timeSinceStartup;
             Check(EditorApplication.timeSinceStartup - began < 360, "Timeout stage=" + stage + " scene=" + index);
             if (stage == 10)
@@ -186,6 +194,7 @@ public static class FiveImuGameCalibrationVerification
                     Call(autoStart, "OnApplicationFocus", true);
                     starts = 0; game.menu.TrainingStarted += CountStart;
                     Call(autoStart, "Tick", 100d);
+                    if (TrainingPauseVerification.CloseLesson(game)) { game.menu.TrainingStarted -= CountStart; return; }
                     Check(autoStart.IsCounting && autoStart.SecondsRemaining == 10f, "Timer did not start at ten seconds");
                     Call(autoStart, "Tick", 109.99d); Check(starts == 0, "Started before ten seconds");
                     var admission = game.menu.TrainingStartAllowed;

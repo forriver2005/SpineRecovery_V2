@@ -446,9 +446,32 @@ public static class PostActionFeedbackVerification
         type.GetMethod("HandleNext", Private).Invoke(screen, null);
         Check(reason == null && regular == 0, "Skip screen requires selection");
         var buttons = (Button[])type.GetField("skipButtons", Private).GetValue(screen);
-        Check(buttons.Select(b => b.GetComponentInChildren<Text>().text).SequenceEqual(new[] {"不舒服", "不想做", "其他"}), "Exactly three requested skip choices");
-        buttons[2].onClick.Invoke(); type.GetMethod("HandleNext", Private).Invoke(screen, null);
+        Check(buttons.Select(b => b.GetComponentInChildren<TMPro.TMP_Text>().text).SequenceEqual(new[] {"不舒服", "不想做", "其他"}), "Exactly three requested skip choices");
+        var landscape = (GameObject)Get(screen, "skipQuestions");
+        Check(landscape.activeSelf && !((GameObject)Get(screen, "regularQuestions")).activeSelf &&
+            landscape.GetComponentInChildren<ScrollRect>(true) == null, "Landscape skip uses its own non-scrolling panel");
+        var layout = landscape.GetComponent<RectTransform>();
+        foreach (var size in new[] {new Vector2(1920, 1080), new Vector2(2340, 1080), new Vector2(1024, 768)})
+        {
+            var frame = (RectTransform)panel.transform;
+            frame.anchorMin = frame.anchorMax = Vector2.one * .5f;
+            frame.sizeDelta = size;
+            Call(landscape.GetComponent("QuestionnaireDesignRoot"), "Apply");
+            var fitted = layout.rect.size * layout.localScale.x;
+            Check(fitted.x > fitted.y && fitted.x <= size.x + .1f && fitted.y <= size.y + .1f, "Landscape card fits " + size);
+        }
+        Check(buttons.All(b => ((RectTransform)b.transform).anchoredPosition.y == ((RectTransform)buttons[0].transform).anchoredPosition.y),
+            "Reasons share one row");
+        buttons[0].onClick.Invoke();
+        buttons[2].onClick.Invoke();
+        var submit = ((TMPro.TMP_Text)Get(screen, "skipNext")).GetComponentInParent<Button>(true);
+        submit.onClick.Invoke();
         Check(reason == "其他" && regular == 0, "Skip screen submits only reason");
+        reason = null;
+        type.GetMethod("Show").Invoke(screen, new object[] {3, 3, "C", false, false, true, true});
+        submit.onClick.Invoke();
+        Check(reason == null && ((TMPro.TMP_Text)Get(screen, "skipNext")).text == "保存并继续填写",
+            "Last skip resets the selection and leads to deferred feedback");
         type.GetMethod("Show").Invoke(screen, new object[] {1, 3, "A", true, false, false, true});
         Check(!((GameObject)type.GetField("skipQuestions", Private).GetValue(screen)).activeSelf &&
             ((GameObject)type.GetField("regularQuestions", Private).GetValue(screen)).activeSelf, "Regular screen hides skip choices");

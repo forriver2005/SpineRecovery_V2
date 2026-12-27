@@ -26,6 +26,7 @@ public static class PrescriptionGameSetsVerification
     static int stage,frames,starts,publishes,steps,sets,previousSet=-1,observedRep=-1;
     static double began,at,restAt,readyAt,holdAt; static bool fed,seenHold,restObserved,restClicked;
     static bool lossTested, restSkipped; static string error;
+    static bool introSeen;
     static readonly HashSet<string> ids=new HashSet<string>();
     static readonly List<FinalTrainingResult> results=new List<FinalTrainingResult>();
     static object Get(object o,string n)=>o.GetType().GetField(n,F).GetValue(o);
@@ -59,6 +60,7 @@ public static class PrescriptionGameSetsVerification
         var state=Activator.CreateInstance(Model.GetNestedType("ActionState",BindingFlags.NonPublic));
         Set(state,"action",action);Set(state,"startPose","synthetic-accepted");Set(state,"calibrationSessionId",1);
         frame=Activator.CreateInstance(Model.GetNestedType("Frame",BindingFlags.NonPublic));
+        FiveImuGameCalibrationVerification.SetExpertFrameIdentity(frame, action);
         var joints=new float[96];for(int i=0;i<24;i++)joints[i*4+3]=1;
         Set(frame,"joints",joints);Set(frame,"rootTranslation",new float[3]);Set(frame,"actionState",state);
         Set(model,"action",action);Set(model,"startPose","synthetic-accepted");Set(model,"calibrationSessionId",1);Set(model,"newestFrame",-1);
@@ -159,6 +161,7 @@ public static class PrescriptionGameSetsVerification
             {
                 limbPose?.Dispose();limbPose=null;
                 game=current;fed=false;at=EditorApplication.timeSinceStartup;previousSet=-1;restObserved=restClicked=restSkipped=false;
+                introSeen = false;
                 game.menu.TrainingStarted+=Started;readyAt=EditorApplication.timeSinceStartup;
             }
             if(game.taikoNightAction!=null&&game.taikoNightAction.ResultPanel==null)return;
@@ -180,6 +183,17 @@ public static class PrescriptionGameSetsVerification
                 ConfigureModel();readyAt=EditorApplication.timeSinceStartup;stage=3;Log("PASS disconnect blocked start; recalibrated model resumed");
             }
             Feed();
+            if (TrainingPauseVerification.ActiveLesson(game) != null)
+            {
+                Check(!introSeen && !game.IsPlaying && !auto.IsCounting && service.CaptureLiveProgress().setIndex == 0,
+                    "Tutorial must open only once on the first set of this side");
+                introSeen = true;
+                TrainingPauseVerification.CloseLesson(game);
+                readyAt = EditorApplication.timeSinceStartup;
+                return;
+            }
+            if (auto?.IsCounting == true && service.CaptureLiveProgress().setIndex == 0)
+                Check(introSeen, "First set started counting before the tutorial");
             if(!lossTested&&game.CanStartTraining)
             {lossTested=true;at=EditorApplication.timeSinceStartup;stage=2;return;}
             if(stage==2)return;

@@ -36,6 +36,7 @@ from production.rotmat import (batch_smpl_matrix_to_unity_quat_xyzw,
 from production.solarxr_client import TrackerSample, request_reset, stream_trackers
 from production.pose_calibration import PoseCalibrator
 from production.frame_chain import AccelerationCorrection, prepare_frame, push_frame
+
 from production.bridge_calibration import bridge_calibration_state, load_bridge_calibration
 from production.layout import BODY_PART_TO_LABEL
 from production.stream_out import PoseBroadcaster
@@ -45,6 +46,8 @@ from production.input_recording import (
     InputMux, InputRecorder, load_input_recording, recording_path_for, resolve_recording_path,
 )
 from production.pose_context import DEFAULT_CONTEXT_FRAMES, replay_start_context
+
+training_archive = None
 
 MAX_CATCHUP_TICKS = 4   # missed 60 Hz ticks that are re-filled (hold-last) before resyncing the clock
 MAX_TRACKER_STALENESS_SECONDS = 0.15
@@ -943,6 +946,9 @@ async def main_async(args: argparse.Namespace) -> None:
             if not queued:
                 continue
             received_at = getattr(queued, "received_monotonic", time.perf_counter())
+            if training_archive is not None and not tracker_stream.replaying:
+                training_archive.capture(received_at, queued, keys, resolved.labels,
+                                         runtime_action, calibration_session_id)
             latest.update(queued)
             for key in queued:
                 tracker_last_seen[key] = received_at

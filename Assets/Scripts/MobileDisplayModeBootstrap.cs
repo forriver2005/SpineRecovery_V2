@@ -57,7 +57,9 @@ public sealed class MobileDisplayModeBootstrap : MonoBehaviour
         KeepScreenAwake();
         if (scene.name == "AppShell")
         {
-            SpineRecovery.App.ScreenOrientationService.SetPortrait();
+            // AppShell also hosts the in-session skip prompt. Scene load must not rotate it back.
+            SpineRecovery.App.ScreenOrientationService.SetAppShell(
+                SpineRecovery.App.AppBootstrap.Instance?.Training?.IsSkipFeedback == true);
             return;
         }
         ApplyOrientation();

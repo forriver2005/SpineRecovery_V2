@@ -163,21 +163,45 @@ final class CalibrationPage extends LinearLayout {
         voiceTitle.setText(guiding ? "跟随语音摆好姿势" : paused ? "校准已暂停" : "姿势采集");
     }
 
+    void showReturnCheck() {
+        reset(466);
+        body.label("躺姿确认", 26, BLUE, true, SIDE, 16, CARD_WIDTH, 44);
+        body.label("请回到第一步的自然仰卧姿势，保持到倒计时结束", 14, MUTED, false, SIDE, 55, CARD_WIDTH, 28);
+        countdownCard("正在匹配躺姿");
+        body.image(drawable.cal_panel, 36, 186, 318, 236);
+        ImageView pose = body.image(drawable.cal_supine_a, 45, 194, 300, 220);
+        pose.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        pose.setContentDescription("自然仰卧");
+        body.text("双腿伸直，双臂贴近身体，掌心向内", 15, INK, true, SIDE, 425, CARD_WIDTH, 32, Gravity.CENTER);
+        footer.button("重新校准", 17, LINK, drawable.cal_pause_button, SIDE, 0, CARD_WIDTH, BUTTON, onRetry);
+    }
+
+    void showRetry(String reason) {
+        reset(190);
+        body.label("躺姿确认未通过", 26, BLUE, true, SIDE, 16, CARD_WIDTH, 44);
+        body.label(reason, 16, INK, true, SIDE, 68, CARD_WIDTH, 38);
+        body.label("即将从第一步重新校准，请跟随语音提示。", 15, MUTED, false, SIDE, 114, CARD_WIDTH, 36);
+    }
+
+    private void countdownCard(String title) {
+        body.image(drawable.cal_countdown_card, SIDE, 95, CARD_WIDTH, 73);
+        message = body.label(title, 15, INK, true, 36, 109, 240, 32);
+        seconds = body.text("", 20, BLUE, true, 282, 106, 55, 34, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        body.label("秒", 14, MUTED, false, 340, 110, 20, 32);
+        body.image(drawable.cal_countdown_track, 36, 148, 318, 6);
+        remaining = new ClipDrawable(getContext().getDrawable(drawable.cal_countdown_fill),
+            Gravity.LEFT, ClipDrawable.HORIZONTAL);
+        body.image(0, 36, 148, 318, 6).setImageDrawable(remaining);
+    }
+
     void showPreview(String mode, String action, boolean automatic) {
         reset(184);
         body.label("校准完成", 26, BLUE, true, SIDE, 16, CARD_WIDTH, 44);
         body.label(mode + "方向已记录，可以开始训练", 14, MUTED, false, SIDE, 55, CARD_WIDTH, 28);
-        body.image(drawable.cal_countdown_card, SIDE, 95, CARD_WIDTH, 73);
         if (automatic) {
-            message = body.label("即将" + action, 15, INK, true, 36, 109, 240, 32);
-            seconds = body.text("", 20, BLUE, true, 282, 106, 55, 34, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-            body.label("秒", 14, MUTED, false, 340, 110, 20, 32);
-            body.image(drawable.cal_countdown_track, 36, 148, 318, 6);
-            remaining = new ClipDrawable(getContext().getDrawable(drawable.cal_countdown_fill),
-                Gravity.LEFT, ClipDrawable.HORIZONTAL);
-            ImageView bar = body.image(0, 36, 148, 318, 6);
-            bar.setImageDrawable(remaining);
+            countdownCard("即将" + action);
         } else {
+            body.image(drawable.cal_countdown_card, SIDE, 95, CARD_WIDTH, 73);
             message = body.label("", 14, INK, true, 36, 109, 223, 44);
             replay = body.button("重听语音", 14, LINK, drawable.cal_replay, 270, 109, 88, 44, onReplay);
         }

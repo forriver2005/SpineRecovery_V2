@@ -454,9 +454,9 @@ namespace SpineRecovery.App
             if (!HasPendingFeedback) ClearCurrentPlan();
         }
 
-        private static void ReturnToApp()
+        private void ReturnToApp()
         {
-            ScreenOrientationService.SetPortrait();
+            ScreenOrientationService.SetAppShell(IsSkipFeedback);
             SceneManager.LoadScene("AppShell", LoadSceneMode.Single);
         }
 

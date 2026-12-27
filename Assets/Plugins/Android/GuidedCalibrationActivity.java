@@ -18,18 +18,22 @@ import dev.slimevr.android.SlimeVrRuntimeManager;
 import dev.slimevr.tracking.trackers.Tracker;
 import dev.slimevr.tracking.trackers.TrackerPosition;
 import dev.slimevr.tracking.trackers.TrackerStatus;
+import dev.slimevr.tracking.trackers.udp.UDPDevice;
+import io.github.axisangles.ktmath.Quaternion;
 
 abstract class GuidedCalibrationActivity extends Activity implements CalibrationTiming.Host {
     private static final String TAG = "GuidedCalibration";
     private static final TrackerPosition[] ROLES = {TrackerPosition.LEFT_HAND, TrackerPosition.RIGHT_HAND,
         TrackerPosition.LEFT_LOWER_LEG, TrackerPosition.RIGHT_LOWER_LEG, TrackerPosition.WAIST};
 
-    private enum State { WAIT, GUIDE, PAUSED, SAMPLING, REST, PREVIEW, CHECKING, ERROR }
+    private enum State { WAIT, GUIDE, PAUSED, SAMPLING, REST, RETURNING, RETRY, PREVIEW, CHECKING, ERROR }
     private final Handler timer = new Handler(Looper.getMainLooper());
     private final Handler monitor = new Handler(Looper.getMainLooper());
     private final CalibrationTiming timing = new CalibrationTiming(this);
     private final Tracker[] devices = new Tracker[ROLES.length];
     private final long[] epochs = new long[ROLES.length];
+    private double[][] firstPose;
+    private SupineReturnCheck returnCheck;
     private State state = State.WAIT;
     private volatile int generation;
     private long opened;
@@ -47,6 +51,7 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
     abstract void capture(VRServer server, int step);
     abstract boolean valid(VRServer server);
     abstract void report(boolean success);
+    boolean requiresReturnCheck() { return false; }
     boolean ownsAttempt() { return true; }
     void abandon() {}
 
@@ -75,6 +80,8 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         stopAll();
         abandon();
         watching = false;
+        firstPose = null;
+        returnCheck = null;
         autoReturn = getIntent().getBooleanExtra("autoReturn", true);
         index = 0;
         state = State.WAIT;
@@ -90,6 +97,8 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         super.onResume();
         active = true;
         opened = SystemClock.elapsedRealtime();
+        if (state == State.RETRY) { restart(); return; }
+        if (state == State.RETURNING) startReturnCheck();
         poll();
         if (state == State.PREVIEW && autoReturn) timing.resumeReturn();
     }
@@ -158,9 +167,10 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
     }
 
     private void onVoiceError(RuntimeException error) {
-        // A missing completion prompt must not invalidate a successful capture or cancel its timer.
-        if (state == State.PREVIEW && autoReturn) {
-            Log.w(TAG, "校准结束语音播放失败", error);
+        if (state == State.RETRY) { restart(); return; }
+        // Both timed pages still show instructions and keep their timer if audio is unavailable.
+        if (state == State.RETURNING || (state == State.PREVIEW && autoReturn)) {
+            Log.w(TAG, "校准倒计时语音播放失败", error);
         } else if (state != State.ERROR) {
             fail("语音播放失败，请重新校准。", error);
         }
@@ -208,12 +218,14 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
             return;
         }
         final boolean initial = state == State.WAIT;
-        final boolean preview = state == State.PREVIEW;
+        final SupineReturnCheck check = state == State.RETURNING ? returnCheck : null;
+        final boolean preview = state == State.PREVIEW || check != null;
         final int height = getIntent().getIntExtra("height", 0);
         onServer(server -> {
             int count = checkDevices(server, initial);
             if (initial && count == ROLES.length) begin(server, height);
             if (preview && !valid(server)) throw new IllegalStateException("校准已失效，请重新校准。");
+            String mismatch = check != null && count == ROLES.length ? sampleReturn(check, false) : null;
             return () -> {
                 if (count != ROLES.length) {
                     if (!initial) { fail("传感器连接中断，请连接后重新校准。", null); return; }
@@ -223,7 +235,9 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
                         speak("calibration_wait", null);
                     }
                 } else if (initial) showStep();
-                monitor.postDelayed(this::poll, 250);
+                else if (check != null && state == State.RETURNING)
+                    hint(mismatch == null ? "姿势匹配，请保持不动" : mismatch);
+                monitor.postDelayed(this::poll, state == State.RETURNING ? 32 : 250);
             };
         });
     }
@@ -252,7 +266,9 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
 
     private void showStep() {
         stopTiming();
-        if (index == steps.length) {
+        if (index == steps.length && requiresReturnCheck() && returnCheck == null) {
+            startReturnCheck();
+        } else if (index == steps.length) {
             state = State.PREVIEW;
             page.showPreview(mode(), automaticAction(), autoReturn);
             timing.preview(completionVoice(), autoReturn);
@@ -261,6 +277,40 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
             page.showGuide(steps[index], index, steps.length);
             timing.guide(steps[index].voice);
         }
+    }
+
+    private void startReturnCheck() {
+        state = State.RETURNING;
+        try {
+            returnCheck = new SupineReturnCheck(firstPose);
+        } catch (IllegalStateException e) {
+            fail(e.getMessage(), e);
+            return;
+        }
+        page.showReturnCheck();
+        timing.preview("supine_return", true);
+    }
+
+    // Read each IMU independently on the VR thread. Stationary IMUs can send identical rotations.
+    private String sampleReturn(SupineReturnCheck check, boolean finalCheck) {
+        long now = nowMs();
+        for (int i = 0; i < devices.length; i++) {
+            Object device = devices[i].getDevice();
+            long packet = device instanceof UDPDevice ? ((UDPDevice) device).lastPacket : now;
+            check.add(i, now, packet, rawRotation(devices[i]));
+        }
+        return check.mismatch(now, finalCheck);
+    }
+
+    private static double[] rawRotation(Tracker tracker) {
+        Quaternion q = tracker.getRawRotation();
+        return new double[]{q.getW(), q.getX(), q.getY(), q.getZ()};
+    }
+
+    private double[][] rawPose() {
+        double[][] pose = new double[devices.length][];
+        for (int i = 0; i < devices.length; i++) pose[i] = rawRotation(devices[i]);
+        return pose;
     }
 
     @Override public void sample() {
@@ -272,9 +322,12 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
         onServer(server -> {
             requireConnected(server);
             capture(server, step);
+            double[][] reference = step == 0 && requiresReturnCheck() ? rawPose() : null;
             return () -> {
+                if (step == 0) firstPose = reference;
                 state = State.REST;
-                timing.captured(autoReturn && step == steps.length - 1, () -> { index++; showStep(); });
+                timing.captured((autoReturn || requiresReturnCheck()) && step == steps.length - 1,
+                    () -> { index++; showStep(); });
             };
         });
     }
@@ -285,14 +338,30 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
     }
 
     @Override public void confirm() {
-        if (state != State.PREVIEW) return;
+        final SupineReturnCheck check = state == State.RETURNING ? returnCheck : null;
+        if (check == null && state != State.PREVIEW) return;
         stopTiming();
-        state = State.CHECKING;
+        // Pausing a pending return check must restart its full window, never expose the preview.
+        if (check == null) state = State.CHECKING;
         page.checking(true);
         onServer(server -> {
             requireConnected(server);
             if (!valid(server)) throw new IllegalStateException("校准已失效，请重新校准。");
-            return () -> { confirmed = true; finish(); };
+            String mismatch = check == null ? null : sampleReturn(check, true);
+            return () -> {
+                if (mismatch != null) {
+                    stopAll();
+                    abandon();
+                    state = State.RETRY;
+                    page.showRetry(mismatch);
+                    speak("supine_retry", this::restart);
+                } else if (check != null && !autoReturn) {
+                    showStep(); // Between actions, still require explicit confirmation.
+                } else {
+                    confirmed = true;
+                    finish();
+                }
+            };
         });
     }
 
@@ -315,6 +384,7 @@ abstract class GuidedCalibrationActivity extends Activity implements Calibration
 
     private void fail(String text, Exception error) {
         stopAll();
+        abandon();
         if (error != null) Log.w(TAG, text, error);
         state = State.ERROR;
         page.showNotice(text);

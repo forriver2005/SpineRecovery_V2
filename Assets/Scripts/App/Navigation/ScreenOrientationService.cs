@@ -5,6 +5,12 @@ namespace SpineRecovery.App
     /// <summary>Applies the intended orientation for the mobile app and its training scenes.</summary>
     public static class ScreenOrientationService
     {
+        public static void SetAppShell(bool skipFeedback)
+        {
+            if (skipFeedback) SetLandscape();
+            else SetPortrait();
+        }
+
         public static void SetPortrait()
         {
             Screen.autorotateToPortrait = true;

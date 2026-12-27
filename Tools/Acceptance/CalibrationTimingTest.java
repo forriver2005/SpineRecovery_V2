@@ -18,6 +18,10 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
     private static int duration(String name) {
         File raw = new File("Assets/Plugins/Android/TrackerBindings.androidlib/res/raw", name + ".wav");
         try (AudioInputStream audio = AudioSystem.getAudioInputStream(raw)) {
+            if (name.startsWith("supine_")) {
+                check(audio.getFormat().getSampleRate() == 24000 && audio.getFormat().getChannels() == 1
+                    && audio.getFormat().getSampleSizeInBits() == 16);
+            }
             return Math.round(1000 * audio.getFrameLength() / audio.getFormat().getFrameRate());
         } catch (Exception e) { throw new AssertionError(name, e); }
     }
@@ -38,7 +42,7 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         check(length > 100);
         if (done != null) {
             later(length, done);
-        } else if (clip.equals("calibration_end") || clip.equals("supine_end")) {
+        } else if (clip.equals("calibration_end") || clip.equals("supine_end") || clip.equals("supine_return")) {
             check(length < RETURN_MS);
         } else {
             check(length < 1000);
@@ -68,7 +72,7 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
     private void drain() { while (pending != null) tick(); }
 
     private void run(String mode, int steps) {
-        String verify = mode.equals("supine") ? "supine_end" : CalibrationTiming.END_VOICE;
+        String verify = mode.equals("supine") ? "supine_return" : CalibrationTiming.END_VOICE;
         for (int i = 0; i < steps; i++) {
             int start = now;
             speech.clear();
@@ -103,15 +107,19 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
             System.out.println(name + " sampled at " + captured + " ms");
         }
         System.out.println(mode + " PASS, automatic return " + RETURN_MS + " ms after final capture");
-        // Resuming does not restart the timer or repeat the completion voice.
+        // Supine needs a fresh measurement after interruption. Standing resumes its original deadline.
         speech.clear();
         int start = now;
         timing.preview(verify, true);
         pending = null;
         now += 2350;
-        timing.resumeReturn();
+        if (mode.equals("supine")) timing.preview(verify, true);
+        else timing.resumeReturn();
         drain();
-        check(now - start == RETURN_MS && returns == 2 && speech.equals(List.of(verify)));
+        check(returns == 2);
+        if (mode.equals("supine")) {
+            check(now - start == RETURN_MS + 2350 && speech.equals(List.of(verify, verify)));
+        } else check(now - start == RETURN_MS && speech.equals(List.of(verify)));
         timing.preview(verify, true);
         pending = null;
         now += RETURN_MS + 1000;
@@ -119,9 +127,10 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         check(returns == 3 && pending == null);
         // Between prescription items the preview still requires explicit confirmation.
         speech.clear();
-        timing.captured(false, () -> timing.preview(verify, false));
+        String completion = mode.equals("supine") ? "supine_end" : verify;
+        timing.preview(completion, false);
         drain();
-        check(returns == 3 && speech.equals(List.of(verify)));
+        check(returns == 3 && speech.equals(List.of(completion)));
         check(hints.get(hints.size() - 1).equals("请点击“确认完成”"));
         for (int ticks : new int[]{1, 3}) { // Pause during silence or after the second digit.
             timing.guide(mode + "_a");
@@ -136,5 +145,6 @@ public final class CalibrationTimingTest implements CalibrationTiming.Host {
         new CalibrationTimingTest().run("supine", 3);
         new CalibrationTimingTest().run("standing", 2);
         check(duration("calibration_wait") > 0 && duration("calibration_failed") > 0);
+        check(duration("supine_retry") > 0 && duration("supine_return") <= RETURN_MS - 1000);
     }
 }

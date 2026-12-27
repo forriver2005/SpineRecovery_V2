@@ -15,6 +15,33 @@ class ClinicalPrescriptionTest {
         return order.copy(resourceManifestSha256 = order.computeManifestSha256())
     }
 
+    @Test fun bloomUsesStandardCrunchCoachAndPreservesDoseAndManifest() {
+        val base = order("curl_up")
+        val item = base.items.single().copy(legacyId = null, actionName = "卷腹", gameVariant = "bloom", restSeconds = 17)
+        val saved = base.copy(items = listOf(item), resourceManifestSha256 = "06ae69568b3325ab4e6b0996d4189034729bb21f5c9365b3c70a67c5f033e26d")
+        val decoded = AdmissionPrescriptionV2.fromDirectiveJson(saved.toJson())
+        assertEquals(saved.resourceManifestSha256, decoded.computeManifestSha256())
+        val steps = UnifiedPrescriptionV2.actionsFor(decoded)
+        assertEquals(2, steps.length())
+        val coach = steps.getJSONObject(0)
+        val game = steps.getJSONObject(1)
+        assertEquals("crunch_bloom_coach", coach.getString("actionId"))
+        assertEquals("CurlUpPractice", coach.getString("sceneName"))
+        assertEquals("crunch_bloom_game", game.getString("actionId"))
+        assertEquals("Crunch_Bloom", game.getString("sceneName"))
+        assertEquals(7L, game.getLong("prescriptionItemId"))
+        assertEquals("hard", game.getString("level"))
+        assertEquals(2, game.getInt("sets"))
+        assertEquals(3, game.getInt("reps"))
+        assertEquals(0, game.getInt("holdSeconds"))
+        assertEquals(17, game.getInt("restSeconds"))
+        for (invalid in listOf(item.copy(action = "bird_dog"), item.copy(holdSeconds = 10))) {
+            assertThrows(IllegalArgumentException::class.java) {
+                AdmissionPrescriptionV2.fromJson(saved.copy(items = listOf(invalid)).toJson())
+            }
+        }
+    }
+
     @Test fun deadBugVariantsKeepExistingScenesAndMatchServerManifest() {
         for (variant in listOf("arms_only", "legs_only", "combined", null)) {
             val original = order("dead_bug")

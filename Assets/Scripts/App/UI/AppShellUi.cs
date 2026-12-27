@@ -768,13 +768,15 @@ namespace SpineRecovery.App
 
         public void ShowPostTrainingSurvey()
         {
+            bool skipped = bootstrap?.Training.IsSkipFeedback == true;
+            ScreenOrientationService.SetAppShell(skipped);
             TrainingPlan plan = bootstrap != null && bootstrap.Training != null ? bootstrap.Training.CurrentPlan : null;
             postActionCount = bootstrap?.Training.FeedbackActionCount ?? 1;
             postActionNumber = (bootstrap?.Training.FeedbackActionIndex ?? 0) + 1;
             if (postActionScreen != null) postActionScreen.Show(postActionNumber, postActionCount,
                 bootstrap?.Training.FeedbackActionName ?? DisplayActionName(plan),
                 true, bootstrap?.Training.CanContinueAfterFeedback == true,
-                bootstrap?.Training.IsSkipFeedback == true, bootstrap?.Training.HasMoreActionFeedback == true);
+                skipped, bootstrap?.Training.HasMoreActionFeedback == true);
             if (bootstrap != null && bootstrap.Router != null)
                 bootstrap.Router.Navigate(AppRoute.PostTrainingSurvey);
         }
@@ -784,6 +786,7 @@ namespace SpineRecovery.App
             if (calibrationAttempt != null) return;
             // Only finished sessions can resume a deferred survey.
             if (bootstrap.Training != null) bootstrap.Training.DeferFeedback();
+            ScreenOrientationService.SetPortrait();
             bootstrap.Router.Navigate(AppRoute.Home);
         }
 
@@ -802,6 +805,7 @@ namespace SpineRecovery.App
         {
             if (bootstrap.Training.SubmitSkipFeedback(reason)) return;
             if (bootstrap.Training.HasPendingFeedback) { ShowPostTrainingSurvey(); return; }
+            ScreenOrientationService.SetPortrait();
             RefreshHistorySummary();
             bootstrap.Router.Navigate(AppRoute.History);
         }

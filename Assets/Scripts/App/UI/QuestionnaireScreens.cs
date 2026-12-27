@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using MetaSpine.UI;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -441,6 +443,14 @@ namespace SpineRecovery.App
     internal sealed class QuestionnaireDesignRoot : MonoBehaviour
     {
         private Vector2 lastParentSize;
+        private Vector2 fixedSize;
+
+        internal void Fit(Vector2 designSize)
+        {
+            fixedSize = designSize;
+            lastParentSize = Vector2.zero;
+            Apply();
+        }
 
         private void OnEnable()
         {
@@ -457,11 +467,12 @@ namespace SpineRecovery.App
             RectTransform parent = transform.parent as RectTransform;
             if (parent == null) return;
             Vector2 size = parent.rect.size;
-            if (size.x < 1f || size == lastParentSize) return;
+            if (size.x < 1f || size.y < 1f || size == lastParentSize) return;
             lastParentSize = size;
-            float scale = size.x / QuestionnaireUi.DesignWidth;
+            float scale = fixedSize == Vector2.zero ? size.x / QuestionnaireUi.DesignWidth :
+                Mathf.Min(size.x / fixedSize.x, size.y / fixedSize.y);
             RectTransform rect = (RectTransform)transform;
-            rect.sizeDelta = new Vector2(QuestionnaireUi.DesignWidth, size.y / scale);
+            rect.sizeDelta = fixedSize == Vector2.zero ? new Vector2(QuestionnaireUi.DesignWidth, size.y / scale) : fixedSize;
             rect.localScale = new Vector3(scale, scale, 1f);
         }
     }
@@ -820,7 +831,8 @@ namespace SpineRecovery.App
         private int pain = -1;
         private Action<string> onSkipSubmit;
         private GameObject regularQuestions, skipQuestions;
-        private Text description;
+        private Image background;
+        private TMP_Text skipContext, skipNotice, skipNext;
         private readonly Button[] skipButtons = new Button[3];
         private static readonly string[] SkipReasons = { "不舒服", "不想做", "其他" };
         private bool skipMode;
@@ -831,6 +843,9 @@ namespace SpineRecovery.App
             onSubmit = submit;
             onSkipSubmit = skipSubmit;
             RectTransform root = QuestionnaireUi.CreateScreen(canvasParent, "PostTrainingPanel", null, out GameObject panel);
+            background = panel.GetComponent<Image>();
+            regularQuestions = root.gameObject;
+            BuildSkipScreen(panel.transform, onBack);
             contentRect = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, FooterHeight, ContentHeight);
             BuildContent(contentRect);
 
@@ -852,15 +867,20 @@ namespace SpineRecovery.App
             pain = -1;
             skipMode = skipped;
             skipReason = null;
+            background.color = skipped ? MetaSpineTheme.RenderBackground : QuestionnaireUi.PageBackground;
             regularQuestions.SetActive(!skipped);
             skipQuestions.SetActive(skipped);
-            for (int i = 0; i < skipButtons.Length; i++)
-                QuestionnaireUi.SetChoice(skipButtons[i], false, QuestionnaireUi.Accent, QuestionnaireUi.OptionBackground,
-                    Color.white, QuestionnaireUi.Ink);
+            string next = continueTraining ? "保存并继续下一动作" : hasMoreFeedback ? "保存并继续填写" : "保存反馈";
+            if (skipped)
+            {
+                skipContext.text = $"动作 {actionNumber} / {actionCount}  ·  {actionName} 已跳过";
+                skipNext.text = next;
+                SelectReason(-1);
+                return;
+            }
             chipLabel.text = "动作 " + actionNumber + "/" + actionCount;
-            titleLabel.text = actionName + (skipped ? " 已跳过" : completed ? " 完成" : " 已结束");
-            description.text = skipped ? "请选择本动作的跳过原因" : "请回顾这个动作的强度与疼痛感受";
-            nextLabel.text = continueTraining ? "保存并继续下一动作" : hasMoreFeedback ? "保存并继续填写" : "保存反馈";
+            titleLabel.text = actionName + (completed ? " 完成" : " 已结束");
+            nextLabel.text = next;
             contentRect.anchoredPosition = Vector2.zero;
             RefreshNotice();
             Refresh();
@@ -873,34 +893,58 @@ namespace SpineRecovery.App
                 FontStyle.Bold, 0f, 0f, 84f, 27f);
             titleLabel = QuestionnaireUi.Label(content, "", 26, QuestionnaireUi.Accent, TextAnchor.MiddleLeft,
                 FontStyle.Bold, 20f, 58f, 350f, 36f);
-            description = QuestionnaireUi.Label(content, "每个动作单独记录强度与疼痛感受", 14, QuestionnaireUi.Muted,
+            QuestionnaireUi.Label(content, "请回顾这个动作的强度与疼痛感受", 14, QuestionnaireUi.Muted,
                 TextAnchor.MiddleLeft, FontStyle.Normal, 20f, 100f, 350f, 20f);
 
             var regular = QuestionnaireUi.Box(content, "RegularQuestions", Color.clear, 0, 0, 0, 390, ContentHeight).rectTransform;
-            regularQuestions = regular.gameObject;
             BuildQuestionCard(regular, 143f, "运动强度", "这个动作，你感觉强度如何？", "0 休息", "10 最大",
                 "0 休息 • 1 非常非常轻松 • 2 轻松 • 3 适中 • 4 有点吃力 • 5 吃力 • 7 非常吃力 • 10 最大",
                 intensityButtons, value => { intensity = value; Refresh(); RefreshNotice(); }, out intensityValue);
             BuildQuestionCard(regular, 477f, "疼痛", "做这个动作时，腰椎的疼痛程度如何？", "0 无痛", "10 能想象的最剧烈疼痛",
                 "0 无痛 • 1–3 轻度疼痛 • 4–6 中度疼痛 • 7–9 重度疼痛 • 10 能想象的最剧烈疼痛",
                 painButtons, value => { pain = value; Refresh(); RefreshNotice(); }, out painValue);
-            var skip = QuestionnaireUi.Card(content, 20f, 143f, 350f, 290f);
-            skipQuestions = skip.gameObject;
-            QuestionnaireUi.Label(skip, "跳过原因", 20, QuestionnaireUi.Ink, TextAnchor.MiddleLeft,
-                FontStyle.Bold, 20f, 20f, 310f, 32f);
+        }
+
+        private void BuildSkipScreen(Transform parent, UnityAction onBack)
+        {
+            // Fit the entire training card inside the safe area, independent of the portrait scroll view.
+            skipQuestions = new GameObject("SkipQuestions", typeof(RectTransform), typeof(QuestionnaireDesignRoot));
+            skipQuestions.transform.SetParent(parent, false);
+            skipQuestions.GetComponent<QuestionnaireDesignRoot>().Fit(new Vector2(1440, 840));
+            var font = Resources.Load<TMP_FontAsset>("CoachFlow/SourceHanSansSC-Heavy SDF");
+            var card = TutorialUI.Box(skipQuestions.transform, "跳过原因", Vector2.zero, new Vector2(1250, 696), TutorialUI.Panel);
+            skipContext = TutorialUI.Text(card, font, "", new Vector2(0, 250), new Vector2(1110, 72), 34);
+            skipContext.color = MetaSpineTheme.TextSoft;
+            skipContext.enableAutoSizing = true;
+            skipContext.fontSizeMin = 24;
+            skipContext.fontSizeMax = 34;
+            skipContext.overflowMode = TextOverflowModes.Ellipsis;
+            TutorialUI.Text(card, font, "为什么跳过这个动作？", new Vector2(0, 154), new Vector2(1100, 80), 52);
             for (int i = 0; i < SkipReasons.Length; i++)
             {
                 int selected = i;
-                skipButtons[i] = QuestionnaireUi.PillButton(skip, SkipReasons[i], 20f, 70f + i * 64f,
-                    310f, 48f, false, () => {
-                        skipReason = SkipReasons[selected];
-                        for (int j = 0; j < skipButtons.Length; j++)
-                            QuestionnaireUi.SetChoice(skipButtons[j], j == selected, QuestionnaireUi.Accent,
-                                QuestionnaireUi.OptionBackground, Color.white, QuestionnaireUi.Ink);
-                        RefreshNotice();
-                    });
+                skipButtons[i] = TutorialUI.Button(card, font, SkipReasons[i], new Vector2((i - 1) * 370, 19),
+                    new Vector2(340, 118), () => SelectReason(selected), 40);
             }
+            skipNotice = TutorialUI.Text(card, font, "", new Vector2(0, -100), new Vector2(1080, 58), 30);
+            TutorialUI.Button(card, font, "结束并返回首页", new Vector2(-380, -226), new Vector2(320, 108),
+                onBack, 34).image.color = MetaSpineTheme.Tint;
+            skipNext = TutorialUI.Button(card, font, "保存反馈", new Vector2(176, -226), new Vector2(728, 108),
+                HandleNext, 38).GetComponentInChildren<TMP_Text>();
             skipQuestions.SetActive(false);
+        }
+
+        private void SelectReason(int selected)
+        {
+            skipReason = selected < 0 ? null : SkipReasons[selected];
+            for (int i = 0; i < skipButtons.Length; i++)
+            {
+                var button = skipButtons[i];
+                button.image.color = selected == i ? MetaSpineTheme.Mint : MetaSpineTheme.Glow;
+                button.GetComponentInChildren<TMP_Text>().color = selected == i ? MetaSpineTheme.Ink : MetaSpineTheme.Text;
+            }
+            skipNotice.color = MetaSpineTheme.TextSoft;
+            skipNotice.text = selected < 0 ? "请选择一个原因" : "已选择 · " + skipReason;
         }
 
         private static void BuildQuestionCard(RectTransform content, float y, string chip, string question,
@@ -973,8 +1017,8 @@ namespace SpineRecovery.App
             {
                 if (string.IsNullOrEmpty(skipReason))
                 {
-                    notice.text = "请选择跳过原因。";
-                    notice.color = QuestionnaireUi.DangerText;
+                    skipNotice.text = "请先选择跳过原因";
+                    skipNotice.color = MetaSpineTheme.Gold;
                     return;
                 }
                 onSkipSubmit?.Invoke(skipReason);

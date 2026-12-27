@@ -22,6 +22,7 @@ internal enum class BuiltInExercise(val key: String, val legacyNumber: String, v
     SIDE_BRIDGE_RIGHT("side_bridge_right", "side_bridge_right", "SideBridgeOppositePractice", "SideBridgeRight_RingBridge_Dynamic", "右侧桥"),
     CAT_CAMEL("cat_camel", "1", "CatCamelPractice", "LyingCatPractice_TaikoNight", "卧位猫", "卧位猫式"),
     CURL_UP("curl_up", "6", "CurlUpPractice", "CrunchPractice_TaikoNight", "卷腹"),
+    CRUNCH_BLOOM("crunch_bloom", "crunch_bloom", "CurlUpPractice", "Crunch_Bloom", "卷腹 · 花开花合"),
     HIP_THRUST_TAIKO("hip_thrust_taiko", "hip_thrust_taiko", "HipThrustPractice", "BridgeWave_StandardFollow", "臀桥 · 星轨敲鼓"),
     HIP_THRUST_HOLD("hip_thrust_hold30", "hip_thrust_hold30", "HipThrustPractice", "HipThrust_RingBridge_Hold30", "臀桥 · 保持30秒"),
     SIDE_BRIDGE_HOLD("side_bridge_hold30", "side_bridge_hold30", "SideBridgePractice", "SideBridge_RingBridge_Hold30", "左侧桥 · 保持30秒"),
@@ -116,7 +117,12 @@ data class AdmissionPrescriptionV2(
                     (it.restSeconds == null || it.restSeconds in 0..600) &&
                     (it.movementVariant == null || it.action in listOf("dead_bug", "bird_dog") &&
                         it.movementVariant in listOf("arms_only", "legs_only", "combined")) &&
-                    (it.gameVariant == null || it.gameVariant in listOf("normal", "star") && it.action in listOf("dead_bug", "bird_dog") && it.holdSeconds > 0) } &&
+                    when (it.gameVariant) {
+                        null -> true
+                        "bloom" -> it.action == "curl_up" && it.holdSeconds == 0
+                        "normal", "star" -> it.action in listOf("dead_bug", "bird_dog") && it.holdSeconds > 0
+                        else -> false
+                    } } &&
                 parsed.distinctBy { it.itemId }.size == parsed.size &&
                 parsed.none { BuiltInExercise.isPreview(it.action) && it.asset != null } &&
                 parsed.filterNot { BuiltInExercise.isPreview(it.action) }.map { it.asset != null }.distinct().size <= 1) { "处方条目或剂量异常" }

@@ -19,9 +19,13 @@ public static class TrainingPauseVerification
     private static System.Collections.IEnumerator scenes;
     private static double deadline;
 
-    public static void RunGames()
+    public static void RunGames() => StartGames(false);
+    public static void RunLessons() => StartGames(true);
+
+    private static void StartGames(bool lessonsOnly)
     {
         if (!Application.isBatchMode) throw new InvalidOperationException("Use batch mode.");
+        SessionState.SetBool(PlayKey + ".lessonsOnly", lessonsOnly);
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         SessionState.SetBool(PlayKey, true);
         Install();
@@ -94,6 +98,7 @@ public static class TrainingPauseVerification
 
     private static System.Collections.IEnumerator ExerciseGames()
     {
+        bool lessonsOnly = SessionState.GetBool(PlayKey + ".lessonsOnly", false);
         var host = new GameObject("Pause verification"); host.SetActive(false);
         UnityEngine.Object.DontDestroyOnLoad(host);
         var app = host.AddComponent<AppBootstrap>();
@@ -140,11 +145,41 @@ public static class TrainingPauseVerification
             var timer = (GamePreparationAutoStart)typeof(GameWorkoutScene).GetProperty("PreparationAutoStart", Private).GetValue(game);
             timer.enabled = false;
             Call(timer, "OnApplicationFocus", true);
+            bool played = false;
+            double readyBy = EditorApplication.timeSinceStartup + 12;
             while (!timer.IsCounting)
             {
+                if (EditorApplication.timeSinceStartup > readyBy)
+                    throw new TimeoutException(scene + " preparation: " + game.ReadinessStatus +
+                        " ready=" + game.CanStartTraining + " allowed=" + game.menu.TrainingStartAllowed());
                 FiveImuGameCalibrationVerification.FeedAcceptedModelFixture();
                 Call(timer, "Tick", 100d);
+                var lesson = ActiveLesson(game);
+                if (lesson != null)
+                {
+                    Check(!played && !game.IsPlaying && !timer.IsCounting, scene + " first-set tutorial before countdown");
+                    played = true;
+                    yield return null;
+                    Call(timer, "Tick", 125d);
+                    Check(!timer.IsCounting && !game.menu.TrainingStartAllowed() && ActiveLesson(game) == lesson,
+                        scene + " tutorial blocks automatic and manual start");
+                    Call(lesson, "Close");
+                }
                 yield return null;
+            }
+            Check(played && timer.SecondsRemaining == 10 && !game.IsPlaying, scene + " fresh timer after tutorial");
+            if (lessonsOnly)
+            {
+                Call(timer, "OnApplicationPause", true);
+                Call(timer, "OnApplicationPause", false);
+                FiveImuGameCalibrationVerification.FeedAcceptedModelFixture();
+                Call(timer, "Tick", 150d);
+                Check(ActiveLesson(game) == null && timer.IsCounting, scene + " no duplicate tutorial on resume");
+                Call(game, "OpenLesson");
+                Check(ActiveLesson(game) != null, scene + " manual replay");
+                Call(ActiveLesson(game), "Close");
+                yield return null;
+                continue;
             }
             Call(timer, "Tick", 104d);
             Click(PauseButton(menu));
@@ -182,6 +217,15 @@ public static class TrainingPauseVerification
                 scene + " restore playback");
             game.StopTraining();
         }
+    }
+    internal static MonoBehaviour ActiveLesson(GameWorkoutScene game) =>
+        (MonoBehaviour)typeof(GameWorkoutScene).GetProperty("Lesson", Private).GetValue(game);
+    internal static bool CloseLesson(GameWorkoutScene game)
+    {
+        var lesson = ActiveLesson(game);
+        if (lesson == null) return false;
+        Call(lesson, "Close");
+        return true;
     }
     [Serializable] private class Result { public bool completed; public string endReason; public Step[] actionResults; }
     [Serializable] private class Step {

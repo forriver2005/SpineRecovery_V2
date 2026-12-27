@@ -35,7 +35,7 @@ namespace BridgeWave
         bool Prescribed => SpineRecovery.App.AppBootstrap.Instance?.Training.IsV2Prescription == true;
         public int CompletedRepetitions => Session.Finished ? Session.Repetitions :
             game.standardTrack.Completed(Session.Elapsed, Session.Repetitions);
-        public bool CanStart => workout?.IsPaused != true && (workout?.PrescriptionSets == null || workout.PrescriptionSets.CanStart) && State == RunState.Ready && (skipCalibrationForFlowTest || ReadyForTraining) &&
+        public bool CanStart => workout?.Lesson == null && workout?.IsPaused != true && (workout?.PrescriptionSets == null || workout.PrescriptionSets.CanStart) && State == RunState.Ready && (skipCalibrationForFlowTest || ReadyForTraining) &&
             (workout != null ? workout.FiveImuReady : FiveImuVmcSession.IsReady(gameObject.scene)) &&
             (!Prescribed || (!skipCalibrationForFlowTest &&
                 SpineRecovery.App.AppBootstrap.Instance.Training.AllowsPrescriptionGame(gameObject.scene.name))) &&

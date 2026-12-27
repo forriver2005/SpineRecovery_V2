@@ -8,10 +8,12 @@ import dev.slimevr.VRServer;
 import dev.slimevr.android.SlimeVrRuntimeManager;
 import dev.slimevr.tracking.trackers.SupineCalibration;
 import dev.slimevr.tracking.trackers.SupineCalibrationSession;
+import java.util.Collections;
 import java.util.UUID;
 
 public final class SupineCalibrationActivity extends GuidedCalibrationActivity {
     private static String owner = "", outcome = "";
+    private static volatile String confirmedId = "";
     private volatile String coreId = "";
 
     @Override boolean ownsAttempt() {
@@ -33,9 +35,12 @@ public final class SupineCalibrationActivity extends GuidedCalibrationActivity {
     }
 
     public static boolean isValid() {
-        return SlimeVrRuntimeManager.INSTANCE.isServerReady() && SupineCalibration.isValid();
+        String id = confirmedId;
+        return !id.isEmpty() && SlimeVrRuntimeManager.INSTANCE.isServerReady()
+            && SupineCalibration.isValid() && !SupineCalibration.status(id).isEmpty();
     }
 
+    @Override boolean requiresReturnCheck() { return true; }
     @Override String automaticAction() { return "开始训练"; }
     @Override String mode() { return "卧姿"; }
     @Override String completionVoice() { return "supine_end"; }
@@ -89,14 +94,26 @@ public final class SupineCalibrationActivity extends GuidedCalibrationActivity {
     }
 
     @Override void abandon() {
-        if (!coreId.isEmpty()) SupineCalibration.cancel(coreId);
+        String id = coreId;
         coreId = "";
+        if (id.isEmpty() || !SlimeVrRuntimeManager.INSTANCE.isServerReady()) return;
+        VRServer server = VRServer.Companion.getInstance();
+        server.queueTask(() -> {
+            SupineCalibrationSession session = server.getSupineSession$slimevr_core();
+            if (session.snapshot(id).isEmpty()) return;
+            // C installs provisional references. cancel() alone leaves those references valid.
+            if ("APPLIED".equals(session.getPhase())) session.beforeStandardReset(Collections.emptyList());
+            session.cancel(id);
+        });
     }
 
     @Override void report(boolean success) {
         String result = success ? "confirmed" : "cancelled";
         synchronized (SupineCalibrationActivity.class) {
-            if (owner.equals(getIntent().getStringExtra("attempt")) && outcome.isEmpty()) outcome = result;
+            if (owner.equals(getIntent().getStringExtra("attempt")) && outcome.isEmpty()) {
+                if (success) confirmedId = coreId;
+                outcome = result;
+            }
         }
     }
 }

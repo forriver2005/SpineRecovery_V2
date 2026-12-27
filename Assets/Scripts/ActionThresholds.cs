@@ -27,7 +27,7 @@ public static class ActionThresholds
             "P16" => Relax,
             "side_bridge_right" or "side_bridge_hold30" or "side_bridge_right_hold30" => Side,
             "hip_thrust_curve" or "hip_thrust_hold30" => Hip,
-            "curl_up_hold30" => Crunch,
+            "curl_up_hold30" or "crunch_bloom" => Crunch,
             "dead_bug_hold30" or "dead_bug_star_hold" => Dead,
             "bird_dog_hold30" or "bird_dog_star_hold" => Bird,
             "cat_camel_hold30" => Cat,

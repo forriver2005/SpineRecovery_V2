@@ -180,7 +180,20 @@ public sealed class GameWorkoutSession : MonoBehaviour
         if (!scene.PrepareDose(plan.actions[ActionIndex], out string doseError)) { Abort(doseError); yield break; }
         Status = scene.ReadinessStatus;
         Changed?.Invoke();
-        while (IsRunning && scene != null && !scene.CanStartTraining) yield return null;
+        // The workout executor bypasses the preparation button and may reuse the same scene
+        // for consecutive actions. Play once per action, then recheck admission after the lesson.
+        bool showLesson = CompletedSets == 0;
+        while (IsRunning && scene != null)
+        {
+            if (scene.Lesson != null) showLesson = false;
+            else if (scene.CanStartTraining && scene.IsMenuVisible)
+            {
+                if (showLesson && scene.HasLesson) scene.OpenLesson();
+                showLesson = false;
+                if (scene.Lesson == null) break;
+            }
+            yield return null;
+        }
         if (!IsRunning) yield break;
         if (scene == null || scene.gameObject.scene.name != target) { Abort("动作场景已离开。"); yield break; }
         startingSet = true;

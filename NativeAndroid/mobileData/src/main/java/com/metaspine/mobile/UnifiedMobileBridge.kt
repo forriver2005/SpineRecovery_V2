@@ -25,6 +25,7 @@ object UnifiedMobileBridge {
     private lateinit var routine: RoutineQuestionnaireCoordinator
     private lateinit var liveTraining: LiveTrainingPublisher
     private lateinit var livePose: LivePosePublisher
+    private lateinit var archive: TrainingImuArchive
     private lateinit var accounts: MobileAccountClient
     private var accountPoll: Job? = null
     private var callbackTarget = ""
@@ -54,13 +55,7 @@ object UnifiedMobileBridge {
         routine = RoutineQuestionnaireCoordinator(routineStore)
         liveTraining = LiveTrainingPublisher(context, scope)
         livePose = LivePosePublisher(context, scope) { users.activeAccountId() }
-        scope.launch(Dispatchers.IO) {
-            // Retired raw archive queue; never resume uploads after this upgrade.
-            val oldQueue = java.io.File(context.noBackupFilesDir, "training-imu")
-            check(oldQueue.canonicalFile.parentFile == context.noBackupFilesDir.canonicalFile)
-            if (oldQueue.exists() && !oldQueue.deleteRecursively())
-                android.util.Log.e("LivePose", "旧 IMU 缓存清理失败")
-        }
+        archive = TrainingImuArchive(application, context, scope) { users.activeAccountId() }
         foreground()
     }
 
@@ -94,6 +89,7 @@ object UnifiedMobileBridge {
         sync.close()
         liveTraining.stop()
         livePose.stop()
+        archive.stop(retire = true)
         val jobs = scope.coroutineContext[Job]!!.children.toList()
         jobs.forEach { it.cancel() }
         jobs.joinAll()
@@ -196,6 +192,7 @@ object UnifiedMobileBridge {
         users.saveActiveAccountId(null)
         main.post {
             accountPoll?.cancel(); liveTraining.stop(); livePose.stop()
+            archive.stop()
             account?.let { sync.forgetAccount(it); accounts.clear(it); PatientCredentials.clearAccount(context, it) }
             if (token != null) scope.launch { runCatching { accounts.request("logout", token) } }
         }
@@ -208,6 +205,7 @@ object UnifiedMobileBridge {
             while (users.activeAccountId() == account && accounts.token(account) == token) {
                 try {
                     accounts.request("session", token)
+                    archive.retry(account)
                     val snapshot = users.serverSnapshot(account).toString()
                     if (snapshot != uploadedSnapshot) {
                         accounts.request("snapshot", token, JSONObject(snapshot))
@@ -239,12 +237,14 @@ object UnifiedMobileBridge {
             if (users.activeAccountId() == account) {
                 liveTraining.publish(account, raw)
                 livePose.update(account, raw)
+                archive.update(account, raw)
             }
         }
     }
 
     @JvmStatic fun publishLivePose(session: String, item: Int, step: Int, calibration: Int, pose: FloatArray) {
         if (::livePose.isInitialized) livePose.offer(session, item, step, calibration, pose)
+        if (::archive.isInitialized) archive.pose(session, item, step, calibration, pose)
     }
 
     @JvmStatic fun openLegacyImport(account: String) {

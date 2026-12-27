@@ -95,6 +95,8 @@ internal object UnifiedPrescriptionV2 {
     }
 
     internal fun exercisesFor(item: AdmissionPrescriptionItemV2): List<BuiltInExercise> {
+        if (item.gameVariant == "bloom" || item.action == BuiltInExercise.CRUNCH_BLOOM.key)
+            return listOf(BuiltInExercise.CRUNCH_BLOOM)
         if (item.action == "side_bridge_straight")
             return listOf(BuiltInExercise.SIDE_BRIDGE_STRAIGHT_LEFT, BuiltInExercise.SIDE_BRIDGE_STRAIGHT_RIGHT)
         if (item.action == "side_leg_lift")

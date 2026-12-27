@@ -20,6 +20,10 @@ def main():
     from production import run
     from hospital_sync import configure_recording
     configure_recording(run, args.record_inputs)
+    from imu_archive import TrainingArchive
+    root = Path(__file__).resolve().parent
+    run.training_archive = TrainingArchive(root.parent / "imu-replay-v2",
+                                           (root / "model-sha256.txt").read_text().strip())
 
     sys.argv = [sys.argv[0], "--port", args.control_port, "--torch-threads", args.torch_threads,
                 *runtime_args]

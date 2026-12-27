@@ -52,6 +52,7 @@ internal class PatientHttpTransport(
                 connection.setRequestProperty("X-SpineFlow-Model-Preview", "spine_relax")
                 connection.setRequestProperty("X-SpineFlow-Expert", "v2")
                 connection.setRequestProperty("X-SpineFlow-Bilateral-Preview", "1")
+                connection.setRequestProperty("X-SpineFlow-Crunch-Bloom", "1")
             }
             token?.takeIf(String::isNotBlank)?.let {
                 connection.setRequestProperty("Authorization", "Bearer $it")

@@ -37,6 +37,8 @@ def mobile_sources():
     verify_release()
     yield "model_pose_runtime.py", (TOOLS / "model_runtime.py").read_bytes()
     yield "hospital_sync.py", (TOOLS / "hospital_sync.py").read_bytes()
+    yield "imu_archive.py", (TOOLS / "imu_archive.py").read_bytes()
+    yield "model-sha256.txt", hashlib.sha256(EXPERT_SOURCE.read_bytes()).hexdigest().encode()
     yield "model-runtime-args.txt", b"--handoff expert --host 127.0.0.1 --feed-interval-ms 16 --infer-every 2\n"
     for module in MODULES:
         data = (PRODUCTION / f"{module}.py").read_text(encoding="utf-8")

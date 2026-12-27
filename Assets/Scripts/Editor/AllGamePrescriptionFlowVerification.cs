@@ -46,6 +46,7 @@ public static class AllGamePrescriptionFlowVerification
             Check(runtimeException==null,"Runtime exception: "+runtimeException);
             Check(EditorApplication.timeSinceStartup-began<1400,"All-scene flow timeout stage="+stage);
             var current=UnityEngine.Object.FindObjectOfType<GameWorkoutScene>();if(current==null)return;
+            if (TrainingPauseVerification.CloseLesson(current)) return;
             if(entry!=current)
             {
                 DisposeHandlers();entry=current;sceneBegan=EditorApplication.timeSinceStartup;bridgeReady=modelPrepared=false;input=null;

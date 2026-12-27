@@ -43,6 +43,7 @@ public sealed class GamePreparationAutoStart : MonoBehaviour
             (selection == null || selection.IsPreparationVisible);
         if (!allowed) { ResetTimer(); return; }
         if (fired) return;
+        if (game.TryOpenFirstSetLesson()) { ResetTimer(); return; }
         if (readySince < 0) readySince = now - (DelaySeconds - SecondsRemaining);
         IsCounting = true;
         SecondsRemaining = Mathf.Max(0f, DelaySeconds - (float)(now - readySince));

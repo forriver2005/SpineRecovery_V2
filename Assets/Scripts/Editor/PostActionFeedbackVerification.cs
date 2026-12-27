@@ -440,7 +440,12 @@ public static class PostActionFeedbackVerification
     {
         var type = typeof(TrainingSessionService).Assembly.GetType("SpineRecovery.App.PostActionScreen");
         object screen = Activator.CreateInstance(type, true); int regular = 0; string reason = null;
-        GameObject panel = (GameObject)type.GetMethod("Build").Invoke(screen, new object[] {parent, (UnityEngine.Events.UnityAction)(() => {}),
+        var display = new GameObject("Display", typeof(RectTransform)).GetComponent<RectTransform>();
+        display.SetParent(parent, false);
+        var safe = new GameObject("SafeArea", typeof(RectTransform)).GetComponent<RectTransform>();
+        safe.SetParent(display, false);
+        safe.offsetMin = safe.offsetMax = Vector2.zero;
+        GameObject panel = (GameObject)type.GetMethod("Build").Invoke(screen, new object[] {display, (UnityEngine.Events.UnityAction)(() => {}),
             (Action<int,int>)((_, __) => regular++), (Action<string>)(value => reason = value)});
         type.GetMethod("Show").Invoke(screen, new object[] {2, 3, "B", false, true, true, false});
         type.GetMethod("HandleNext", Private).Invoke(screen, null);
@@ -453,12 +458,17 @@ public static class PostActionFeedbackVerification
         var layout = landscape.GetComponent<RectTransform>();
         foreach (var size in new[] {new Vector2(1920, 1080), new Vector2(2340, 1080), new Vector2(1024, 768)})
         {
-            var frame = (RectTransform)panel.transform;
-            frame.anchorMin = frame.anchorMax = Vector2.one * .5f;
-            frame.sizeDelta = size;
+            display.sizeDelta = size;
+            safe.anchorMin = new Vector2(84 / size.x, 24 / size.y);
+            safe.anchorMax = new Vector2(1 - 12 / size.x, 1 - 16 / size.y);
+            Call(screen, "ApplySafeArea", safe);
             Call(landscape.GetComponent("QuestionnaireDesignRoot"), "Apply");
+            var background = panel.GetComponent<Image>();
+            Check(background.rectTransform.rect.size == size && background.rectTransform.anchoredPosition == Vector2.zero &&
+                background.color == MetaSpine.UI.MetaSpineTheme.RenderBackground, "Skip background covers cutouts " + size);
             var fitted = layout.rect.size * layout.localScale.x;
-            Check(fitted.x > fitted.y && fitted.x <= size.x + .1f && fitted.y <= size.y + .1f, "Landscape card fits " + size);
+            Check(Vector3.Distance(layout.position, safe.position) < .1f && fitted.x > fitted.y &&
+                fitted.x <= safe.rect.width + .1f && fitted.y <= safe.rect.height + .1f, "Landscape card fits safe area " + size);
         }
         Check(buttons.All(b => ((RectTransform)b.transform).anchoredPosition.y == ((RectTransform)buttons[0].transform).anchoredPosition.y),
             "Reasons share one row");
@@ -475,7 +485,7 @@ public static class PostActionFeedbackVerification
         type.GetMethod("Show").Invoke(screen, new object[] {1, 3, "A", true, false, false, true});
         Check(!((GameObject)type.GetField("skipQuestions", Private).GetValue(screen)).activeSelf &&
             ((GameObject)type.GetField("regularQuestions", Private).GetValue(screen)).activeSelf, "Regular screen hides skip choices");
-        UnityEngine.Object.DestroyImmediate(panel);
+        UnityEngine.Object.DestroyImmediate(display.gameObject);
     }
     private static void Set(object target, string property, object value) => target.GetType()
         .GetField("<" + property + ">k__BackingField", Private).SetValue(target, value);

@@ -50,6 +50,12 @@ public static class UnifiedThresholdVerification
             Check(ReferenceEquals(ActionThresholds.Get(action + "_coach"), ActionThresholds.Get(game + "_game")), game);
 
         var keys = new[] { "simple", "standard", "hard" };
+        // Compare the exact same movement at both levels, including mirrored limbs.
+        foreach (var parts in new[] { doc.levels[0].targets, doc.levels[0].mirrorTargets ?? Array.Empty<Part>() })
+        foreach (var part in parts)
+            Check(profile.Measure("simple", part.part, part.displacement, out float easy) && easy >= 1f &&
+                profile.Measure("standard", part.part, part.displacement, out float normal) && normal < 1f,
+                action + " indistinguishable simple/standard targets: " + part.part);
         for (int i = 0; i < keys.Length; i++)
         {
             var l = doc.levels[i];
@@ -245,7 +251,8 @@ public static class UnifiedThresholdVerification
                     bool valid = (bool)type.GetMethod("Observe", flags).Invoke(evidence, args);
                     Check((valid || !requireSupport) && (bool)args[4] == expected, $"{scene} {level} segment {segment} valid={valid} expected={expected}");
                 }
-                Observe(0, false);
+                // Spine relaxation reports the ready pose itself as segment zero's target.
+                Observe(0, hug);
                 for (int segment = 1; segment < package.segments.Length - 1; segment += 2)
                 {
                     type.GetMethod("BeginSegment", flags).Invoke(evidence, new object[] { segment });

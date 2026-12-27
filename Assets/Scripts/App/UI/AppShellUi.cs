@@ -144,8 +144,10 @@ namespace SpineRecovery.App
             GameObject adminImuBindingPanel = CreateAdminImuBindingPanel(safeContent);
             GameObject historyPanel = CreateHistoryPanel(safeContent);
             postActionScreen = new PostActionScreen();
-            GameObject postTrainingPanel = postActionScreen.Build(safeContent, HandlePostActionBack,
+            // The survey paints the whole display. Only its controls follow the safe area.
+            GameObject postTrainingPanel = postActionScreen.Build(appCanvas.transform, HandlePostActionBack,
                 HandlePostActionSubmitted, HandleSkipActionSubmitted);
+            postActionScreen.ApplySafeArea(safeContent);
             GameObject postTrainingStopPanel = CreatePostTrainingStopPanel(safeContent);
             GameObject routinePanel = CreateServerRoutinePanel(safeContent);
 
@@ -262,6 +264,7 @@ namespace SpineRecovery.App
             safeContent.anchorMin = new Vector2(area.xMin / Screen.width, area.yMin / Screen.height);
             safeContent.anchorMax = new Vector2(area.xMax / Screen.width, area.yMax / Screen.height);
             safeContent.offsetMin = safeContent.offsetMax = Vector2.zero;
+            postActionScreen?.ApplySafeArea(safeContent);
         }
 
         private void HideAppShell()

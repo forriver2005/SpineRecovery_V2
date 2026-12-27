@@ -831,6 +831,7 @@ namespace SpineRecovery.App
         private int pain = -1;
         private Action<string> onSkipSubmit;
         private GameObject regularQuestions, skipQuestions;
+        private RectTransform surveyContent;
         private Image background;
         private TMP_Text skipContext, skipNotice, skipNext;
         private readonly Button[] skipButtons = new Button[3];
@@ -844,8 +845,12 @@ namespace SpineRecovery.App
             onSkipSubmit = skipSubmit;
             RectTransform root = QuestionnaireUi.CreateScreen(canvasParent, "PostTrainingPanel", null, out GameObject panel);
             background = panel.GetComponent<Image>();
+            surveyContent = new GameObject("SafeArea", typeof(RectTransform)).GetComponent<RectTransform>();
+            surveyContent.SetParent(panel.transform, false);
+            QuestionnaireUi.Stretch(surveyContent, 0, 0, 0, 0);
+            root.SetParent(surveyContent, false);
             regularQuestions = root.gameObject;
-            BuildSkipScreen(panel.transform, onBack);
+            BuildSkipScreen(surveyContent, onBack);
             contentRect = QuestionnaireUi.ScrollArea(root, QuestionnaireUi.HeaderHeight, FooterHeight, ContentHeight);
             BuildContent(contentRect);
 
@@ -857,6 +862,12 @@ namespace SpineRecovery.App
 
             QuestionnaireUi.Header(root, "腰椎康复系统", onBack);
             return panel;
+        }
+
+        internal void ApplySafeArea(RectTransform safeArea)
+        {
+            surveyContent.anchorMin = safeArea.anchorMin;
+            surveyContent.anchorMax = safeArea.anchorMax;
         }
 
         /// <summary>Starts a fresh questionnaire for action <paramref name="actionNumber"/> of <paramref name="actionCount"/>.</summary>
@@ -910,27 +921,28 @@ namespace SpineRecovery.App
             // Fit the entire training card inside the safe area, independent of the portrait scroll view.
             skipQuestions = new GameObject("SkipQuestions", typeof(RectTransform), typeof(QuestionnaireDesignRoot));
             skipQuestions.transform.SetParent(parent, false);
-            skipQuestions.GetComponent<QuestionnaireDesignRoot>().Fit(new Vector2(1440, 840));
+            skipQuestions.GetComponent<QuestionnaireDesignRoot>().Fit(TrainingPauseMenu.LandscapeSize);
             var font = Resources.Load<TMP_FontAsset>("CoachFlow/SourceHanSansSC-Heavy SDF");
-            var card = TutorialUI.Box(skipQuestions.transform, "跳过原因", Vector2.zero, new Vector2(1250, 696), TutorialUI.Panel);
-            skipContext = TutorialUI.Text(card, font, "", new Vector2(0, 250), new Vector2(1110, 72), 34);
+            var card = TutorialUI.Box(skipQuestions.transform, "跳过原因", Vector2.zero, TrainingPauseMenu.DialogSize, TutorialUI.Panel);
+            TutorialUI.Text(card, font, "为什么跳过这个动作？", new Vector2(0, 335), new Vector2(960, 70), 48);
+            skipContext = TutorialUI.Text(card, font, "", new Vector2(0, 250), new Vector2(920, 64), 28);
             skipContext.color = MetaSpineTheme.TextSoft;
             skipContext.enableAutoSizing = true;
-            skipContext.fontSizeMin = 24;
-            skipContext.fontSizeMax = 34;
+            skipContext.fontSizeMin = 22;
+            skipContext.fontSizeMax = 28;
+            skipContext.enableWordWrapping = false;
             skipContext.overflowMode = TextOverflowModes.Ellipsis;
-            TutorialUI.Text(card, font, "为什么跳过这个动作？", new Vector2(0, 154), new Vector2(1100, 80), 52);
             for (int i = 0; i < SkipReasons.Length; i++)
             {
                 int selected = i;
-                skipButtons[i] = TutorialUI.Button(card, font, SkipReasons[i], new Vector2((i - 1) * 370, 19),
-                    new Vector2(340, 118), () => SelectReason(selected), 40);
+                skipButtons[i] = TutorialUI.Button(card, font, SkipReasons[i], new Vector2((i - 1) * 300, 78),
+                    new Vector2(276, 94), () => SelectReason(selected), 36);
             }
-            skipNotice = TutorialUI.Text(card, font, "", new Vector2(0, -100), new Vector2(1080, 58), 30);
-            TutorialUI.Button(card, font, "结束并返回首页", new Vector2(-380, -226), new Vector2(320, 108),
-                onBack, 34).image.color = MetaSpineTheme.Tint;
-            skipNext = TutorialUI.Button(card, font, "保存反馈", new Vector2(176, -226), new Vector2(728, 108),
-                HandleNext, 38).GetComponentInChildren<TMP_Text>();
+            skipNotice = TutorialUI.Text(card, font, "", new Vector2(0, -35), new Vector2(876, 56), 28);
+            skipNext = TutorialUI.Button(card, font, "保存反馈", new Vector2(0, -176), new Vector2(660, 94),
+                HandleNext, 36).GetComponentInChildren<TMP_Text>();
+            TutorialUI.Button(card, font, "结束并返回首页", new Vector2(0, -306), new Vector2(660, 94),
+                onBack, 36).image.color = MetaSpineTheme.Tint;
             skipQuestions.SetActive(false);
         }
 

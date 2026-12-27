@@ -7,6 +7,8 @@ namespace SpineRecovery.App
     // One pause flow for phone-launched coaches and every game adapter.
     public sealed partial class TrainingPauseMenu : MonoBehaviour
     {
+        internal static readonly Vector2 LandscapeSize = new Vector2(1920, 1080);
+        internal static readonly Vector2 DialogSize = new Vector2(1060, 880);
         private GameWorkoutScene game;
         private MobileCoachControls coach;
         private TMP_FontAsset font;
@@ -88,7 +90,7 @@ namespace SpineRecovery.App
                     AudioListener.pause = true;
                     game.GetComponent<CoachCalibrationPanel>()?.SetGuidancePaused(true);
                 }
-                root = TutorialUI.Canvas("训练暂停", 15000, new Vector2(1920, 1080)).gameObject;
+                root = TutorialUI.Canvas("训练暂停", 15000, LandscapeSize).gameObject;
                 var shade = TutorialUI.Box(root.transform, "遮罩", Vector2.zero, Vector2.zero, new Color(.025f, .055f, .075f, .97f));
                 shade.anchorMin = Vector2.zero; shade.anchorMax = Vector2.one;
                 shade.offsetMin = shade.offsetMax = Vector2.zero;
@@ -252,7 +254,7 @@ namespace SpineRecovery.App
         {
             reconnectButton = null;
             if (card != null) RemovePanel(card.gameObject);
-            card = TutorialUI.Box(root.transform, "暂停选项", Vector2.zero, new Vector2(1060, 880), TutorialUI.Panel);
+            card = TutorialUI.Box(root.transform, "暂停选项", Vector2.zero, DialogSize, TutorialUI.Panel);
             TutorialUI.Text(card, font, title, new Vector2(0, 335), new Vector2(960, 70), 48);
             return TutorialUI.Text(card, font, description, new Vector2(0, 250), new Vector2(960, 85), 28);
         }

@@ -2,7 +2,13 @@ using UnityEngine;
 
 internal sealed class P03DeadBugLegs : SingleLimbReach
 {
-    internal P03DeadBugLegs() : base(legs: true, release: 2.4f) { }
+    internal P03DeadBugLegs() : base(legs: true, release: 4f, settleRadius: 1.08f) { }
+
+    // A small lateral shin adjustment can leave the leg fully lowered. Count
+    // travel back toward calibration immediately, with extra tolerance across
+    // that path. A larger change in any direction still releases the hold.
+    protected override float ReturnMotion(float movement, float towardRest) =>
+        Mathf.Max(towardRest, movement - 2f);
 
     // The shin can be horizontal at both ends. Require actual shin travel
     // and a lowered, opening leg, with the other leg still up.

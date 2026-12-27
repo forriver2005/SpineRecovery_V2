@@ -437,9 +437,9 @@ public static class ExpertGroundingCheck
             foreach (int rate in new[] { 15, 30, 60 })
             {
                 float dt = 1f / rate;
-                float Step(Quaternion[] p, float angle, bool unmodified = false)
+                float Step(Quaternion[] p, float angle, bool unmodified = false, float lateral = 0f)
                 {
-                    var q = Quaternion.AngleAxis(angle, Vector3.right);
+                    var q = Quaternion.AngleAxis(angle, Vector3.right) * Quaternion.AngleAxis(lateral, Vector3.up);
                     float sign = sensors[sensor+3] > 0f ? -1f : 1f;
                     for (int j=0; j<4; ++j) sensors[sensor+j] = q[j] * sign;
                     var original = (Quaternion[])p.Clone();
@@ -468,6 +468,25 @@ public static class ExpertGroundingCheck
                     var p = i < rate ? Sample(1f - (leg ? .65f : .4f)*i*dt) : drift;
                     float jitter = i == 2*rate ? 8f : .3f * Mathf.Sin(i);
                     if (!(Mathf.Abs(Step(p, top + jitter) - best) < 1f)) throw new Exception(id + " peak drift");
+                }
+                if (leg)
+                {
+                    // About 3 degrees of lateral drift with unchanged distance
+                    // from rest. A genuine return in this direction must still release.
+                    for (int i=1; i<=rate*3; ++i)
+                    {
+                        float turn = 14f * Mathf.Min(1f, i * dt);
+                        if (Mathf.Abs(Step(drift, top, lateral: turn) - best) >= 1f)
+                            throw new Exception("P03 released on lateral drift");
+                    }
+                    for (int i=1; i<=rate; ++i) Step(drift, top, lateral: 14f + 30f*i*dt);
+                    if (Mathf.Abs(Reach(ground.LocalUp) - raw) >= .1f)
+                        throw new Exception("P03 blocked off-axis return");
+                    Step(rest, 0f, true);
+                    for (int i=0; i<rate; ++i) Step(peak, top);
+                    for (int i=0; i<rate; ++i) Step(drift, top - 1.3f);
+                    if (Mathf.Abs(Reach(ground.LocalUp) - best) >= 1f)
+                        throw new Exception("P03 released on small shin movement");
                 }
                 float previous = Reach(ground.LocalUp);
                 for (int i=1; i<=rate; ++i)

@@ -6,19 +6,21 @@ internal abstract class SingleLimbReach : PreviewRetarget
     sealed class Limb
     {
         internal float start, bend, travel;
-        float quiet, best, retreat, previousMotion;
+        float quiet, best, retreat, previousMotion, anchorChange;
         Vector3 anchor;
         internal bool correcting;
         internal Quaternion lastRoot, lastHinge;
 
         internal void Reset() => quiet = travel = retreat = previousMotion = 0f;
 
-        internal float Deficit(float reach, float flexion, Vector3 gravity, bool extended, float dt, float release)
+        internal float Deficit(SingleLimbReach rule, float reach, float flexion, Vector3 gravity,
+            float change, bool extended, float dt)
         {
+            float release = rule.release;
             float movement = Vector3.Angle(anchor, gravity);
             if (quiet < Settle)
             {
-                if (!extended || movement > .45f * release) quiet = 0f;
+                if (!extended || movement > rule.settleRadius) quiet = 0f;
                 if (!extended) return 0f;
                 if (quiet == 0f) anchor = gravity;
             }
@@ -26,17 +28,18 @@ internal abstract class SingleLimbReach : PreviewRetarget
             {
                 best = reach;
                 bend = flexion;
-                if (quiet >= Settle) anchor = gravity;
+                if (quiet >= Settle) { anchor = gravity; anchorChange = change; }
                 retreat = previousMotion = 0f;
             }
             if (quiet < Settle)
             {
                 quiet += dt;
-                if (quiet >= Settle) anchor = gravity;
+                if (quiet >= Settle) { anchor = gravity; anchorChange = change; }
                 return 0f;
             }
             // Use a fixed reference for slow returns. Confirm on two samples
             // so one noisy packet cannot release a long stationary hold.
+            movement = rule.ReturnMotion(movement, anchorChange - change);
             retreat = Mathf.Max(retreat, Mathf.Min(previousMotion, movement));
             previousMotion = movement;
             float weight = Mathf.InverseLerp(release, .4f * release, retreat);
@@ -47,16 +50,18 @@ internal abstract class SingleLimbReach : PreviewRetarget
     readonly Limb[] limbs = { new Limb(), new Limb() };
     readonly bool legs;
     readonly int root, hinge, end, sensor;
-    readonly float release;
+    readonly float release, settleRadius;
     const float Settle = .12f;
 
-    protected SingleLimbReach(bool legs, float release)
+    protected SingleLimbReach(bool legs, float release, float? settleRadius = null)
     {
         this.legs = legs;
         (root, hinge, end, sensor) = legs ? (1, 4, 7, 2) : (16, 18, 20, 0);
         this.release = release;
+        this.settleRadius = settleRadius ?? .45f * release;
     }
 
+    protected virtual float ReturnMotion(float movement, float towardRest) => movement;
     protected abstract bool Extended(float reach, float bend, float tilt, float travel, float other);
     protected abstract void Correct(Quaternion[] pose, int side, float deficit, float peakBend);
 
@@ -98,7 +103,7 @@ internal abstract class SingleLimbReach : PreviewRetarget
                 limb.travel = Mathf.Max(limb.travel, change);
                 float bend = Vector3.Angle(rig.Joint(b) - rig.Joint(a), rig.Joint(end + i) - rig.Joint(b));
                 bool extended = Extended(reach, bend, tilt, limb.travel, Angle(1 - i));
-                deficit = confidence * limb.Deficit(reach, bend, gravity, extended, dt, release);
+                deficit = confidence * limb.Deficit(this, reach, bend, gravity, change, extended, dt);
             }
 
             var rawRoot = pose[a];

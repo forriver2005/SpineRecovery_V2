@@ -9,6 +9,7 @@ public class CoachSetProgressUI : MonoBehaviour
     [SerializeField] private SegmentedCoachController coachController;
     [SerializeField] private RectTransform progressRoot;
     [SerializeField] private TMP_Text progressText;
+    private CoachHud hud;
 
     [Header("Layout")]
     [SerializeField] private Vector2 anchoredPosition = new Vector2(0f, 180f);
@@ -19,8 +20,15 @@ public class CoachSetProgressUI : MonoBehaviour
     private void Awake()
     {
         ResolveController();
-        EnsureVisuals();
+        if (!PracticeSessionController.IsCurrentCoachScene(gameObject.scene.name)) EnsureVisuals();
         HideProgress();
+    }
+
+    internal void Bind(CoachHud view)
+    {
+        hud = view;
+        progressRoot = hud.progress;
+        progressText = hud.counter;
     }
 
     private void OnEnable()
@@ -96,6 +104,11 @@ public class CoachSetProgressUI : MonoBehaviour
 
     public void ShowLessonStage(string stage)
     {
+        if (hud != null)
+        {
+            hud.ShowStage(stage);
+            return;
+        }
         EnsureVisuals();
         string action = VoicePromptManager.GetPracticeActionKey();
         string name = action == "deadbug" ? "死虫" : action == "birddog" ? "鸟狗" :
@@ -170,17 +183,26 @@ public class CoachSetProgressUI : MonoBehaviour
             action == "birddog" ? "伸展" : "抬起";
         if (guidanceLimbs == CoachGuidanceLimb.None) guidanceLimbs = coachController.CurrentRepetitionTarget;
         string target = coachController.Lesson == null ? FormatTarget(guidanceLimbs) : "";
+        bool holding = coachController.IsHoldingAtSegment &&
+            coachController.CurrentSegmentKind == TrainingSegmentKind.CoreAction;
+        bool correcting = false;
         if (coachController.Lesson != null)
         {
-            if (coachController.IsHoldingAtSegment && coachController.CurrentSegmentKind == TrainingSegmentKind.CoreAction)
+            if (holding)
                 phaseLabel += coachController.Lesson.IsCat ? "保持" : " · 保持";
             if (lessonScorer != null)
             {
-                if (coachController.CurrentSegmentKind == TrainingSegmentKind.CoreAction &&
-                    !string.IsNullOrEmpty(lessonScorer.LessonCorrection))
-                    phaseLabel = lessonScorer.LessonCorrection;
+                correcting = coachController.CurrentSegmentKind == TrainingSegmentKind.CoreAction &&
+                    !string.IsNullOrEmpty(lessonScorer.LessonCorrection);
+                if (correcting) phaseLabel = lessonScorer.LessonCorrection;
                 target += $" · 已完成 {lessonScorer.CompletedLessonCycles} 次";
             }
+        }
+        if (hud != null)
+        {
+            hud.ShowProgress(currentSet, safeTotal, currentRepetition, safeRepetitions,
+                phaseLabel, target.StartsWith(" · ") ? target.Substring(3) : target, holding, correcting);
+            return;
         }
         progressText.text = safeTotal > 1
             ? $"第{currentSet}/{safeTotal}组 · 第{currentRepetition}/{safeRepetitions}次\n{phaseLabel}{target}"
@@ -210,6 +232,9 @@ public class CoachSetProgressUI : MonoBehaviour
         return parts.Count == 0 ? string.Empty : $" · {string.Join(" + ", parts)}";
     }
 
+    internal static string ActionTitle(string scene) =>
+        TrainingActionCatalog.LessonForScene(scene)?.Title ?? GetLessonActionTitle(VoicePromptManager.GetPracticeActionKey());
+
     private static string GetLessonActionTitle(string action)
     {
         switch (action)
@@ -235,6 +260,7 @@ public class CoachSetProgressUI : MonoBehaviour
 
     private void EnsureVisuals()
     {
+        if (hud != null) return;
         if (progressRoot == null)
         {
             Transform existingRoot = transform.Find("CoachSetProgress");

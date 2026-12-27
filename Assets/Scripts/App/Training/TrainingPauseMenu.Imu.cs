@@ -66,12 +66,12 @@ namespace SpineRecovery.App
                 imuBatteries[i] = TutorialUI.Text(card, font, "", new Vector2(0, y), new Vector2(240, 54), 29);
                 imuStates[i] = TutorialUI.Text(card, font, "", new Vector2(240, y), new Vector2(200, 54), 32);
             }
-            reconnectButton = TutorialUI.Button(card, font, "重新校准", new Vector2(0, -180),
+            reconnectButton = DialogButton("重新校准", new Vector2(0, -180),
                 new Vector2(660, 94), Recalibrate, 36);
             if (Training.IsV2Prescription)
             {
-                TutorialUI.Button(card, font, "跳过动作", new Vector2(-170, -305), new Vector2(320, 86), ShowSkip, 32);
-                TutorialUI.Button(card, font, "结束训练", new Vector2(170, -305), new Vector2(320, 86), ShowEnd, 32);
+                DialogButton("跳过动作", new Vector2(-170, -305), new Vector2(320, 86), ShowSkip, 32);
+                DialogButton("结束训练", new Vector2(170, -305), new Vector2(320, 86), ShowEnd, 32);
             }
             else Add("结束训练", -305, ShowEnd);
             RefreshImuStatus();

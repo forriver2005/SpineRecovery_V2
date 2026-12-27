@@ -90,8 +90,9 @@ namespace SpineRecovery.App
                     AudioListener.pause = true;
                     game.GetComponent<CoachCalibrationPanel>()?.SetGuidancePaused(true);
                 }
-                root = TutorialUI.Canvas("训练暂停", 15000, LandscapeSize).gameObject;
-                var shade = TutorialUI.Box(root.transform, "遮罩", Vector2.zero, Vector2.zero, new Color(.025f, .055f, .075f, .97f));
+                root = TutorialUI.Canvas("训练暂停", 15000, game == null ? CoachHud.Resolution : LandscapeSize).gameObject;
+                var shade = TutorialUI.Box(root.transform, "遮罩", Vector2.zero, Vector2.zero,
+                    game == null ? CoachHud.PauseShade : new Color(.025f, .055f, .075f, .97f));
                 shade.anchorMin = Vector2.zero; shade.anchorMax = Vector2.one;
                 shade.offsetMin = shade.offsetMax = Vector2.zero;
             }
@@ -107,26 +108,12 @@ namespace SpineRecovery.App
                 ShowGameCard(canSkip, !finished && FiveImuVmcSession.UsesModel(gameObject.scene));
                 return;
             }
-            Page("训练已暂停", calibrationRequired ? "请完成当前动作校准后继续训练" :
-                canSkip ? $"跳过动作将跳过本动作剩余的{RemainingModes}" : "");
-            float y = 145;
-            if (!calibrationRequired)
-            {
-                Add("继续训练", y, Resume);
-                y -= 115;
-            }
-            if (!finished && FiveImuVmcSession.UsesModel(gameObject.scene))
-            {
-                Add("重新校准", y, Recalibrate);
-                y -= 115;
-            }
-            if (canSkip)
-            {
-                Add("跳过动作", y, ShowSkip);
-                y -= 115;
-            }
-            Add("结束训练", y, ShowEnd);
-            CoachAvatarPicker.AddPauseButton(card, new Vector2(0, y - 110), new Vector2(660, 70));
+            reconnectButton = null;
+            if (card != null) RemovePanel(card.gameObject);
+            card = CoachMenuView.Pause(root.transform, calibrationRequired ? null : Resume,
+                FiveImuVmcSession.UsesModel(gameObject.scene) ? Recalibrate : null,
+                canSkip ? ShowSkip : null, ShowEnd, calibrationRequired ? "请完成当前动作校准后继续训练" :
+                    canSkip ? $"跳过动作将跳过本动作剩余的{RemainingModes}" : "");
         }
 
         private void ShowGameCard(bool canSkip, bool canCalibrate)
@@ -204,7 +191,7 @@ namespace SpineRecovery.App
             var title = TutorialUI.Text(card, font, "", new Vector2(0, 132), new Vector2(940, 70), 42);
             var hint = TutorialUI.Text(card, font, "", Vector2.zero, new Vector2(940, 158), 34);
             System.Action retry = null;
-            var retryButton = TutorialUI.Button(card, font, "重新校准", new Vector2(0, -155),
+            var retryButton = DialogButton("重新校准", new Vector2(0, -155),
                 new Vector2(660, 94), () => retry?.Invoke(), 36);
             // Starting an exercise calibration invalidates the previous model session.
             calibrationRequired = true;
@@ -255,13 +242,24 @@ namespace SpineRecovery.App
             reconnectButton = null;
             if (card != null) RemovePanel(card.gameObject);
             card = TutorialUI.Box(root.transform, "暂停选项", Vector2.zero, DialogSize, TutorialUI.Panel);
+            if (game == null) CoachMenuView.StyleDialog(card);
             TutorialUI.Text(card, font, title, new Vector2(0, 335), new Vector2(960, 70), 48);
             return TutorialUI.Text(card, font, description, new Vector2(0, 250), new Vector2(960, 85), 28);
         }
 
         private void Add(string text, float y, UnityEngine.Events.UnityAction action)
         {
-            TutorialUI.Button(card, font, text, new Vector2(0, y), new Vector2(660, 94), action, 36);
+            DialogButton(text, new Vector2(0, y), new Vector2(660, 94), action, 36);
+        }
+
+        private Button DialogButton(string text, Vector2 position, Vector2 size,
+            UnityEngine.Events.UnityAction action, float fontSize)
+        {
+            var button = TutorialUI.Button(card, font, text, position, size, action, fontSize);
+            if (game == null)
+                CoachMenuView.StyleButton(button, text is "重新校准" or "确认跳过动作" or "保存进度退出",
+                    text is "结束训练" or "不保存进度退出" or "确认不保存并退出");
+            return button;
         }
 
         private string RemainingModes => TrainingActionCatalog.LessonForScene(gameObject.scene.name) ==

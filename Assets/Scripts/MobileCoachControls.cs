@@ -24,6 +24,15 @@ public sealed class MobileCoachControls : MonoBehaviour
 
     private void Start()
     {
+        if (pauseButton != null && PracticeSessionController.IsCurrentCoachScene(gameObject.scene.name))
+        {
+            CoachHud.ConfigureCanvas(GetComponent<CanvasScaler>());
+            var rect = pauseButton.image.rectTransform;
+            rect.anchorMin = rect.anchorMax = Vector2.one;
+            rect.pivot = Vector2.one * .5f;
+            rect.anchoredPosition = new Vector2(-84, -72);
+            rect.sizeDelta = new Vector2(112, 112);
+        }
         if (session != null && FiveImuVmcSession.UsesModel(gameObject.scene) &&
             SpineRecovery.App.AppBootstrap.Instance?.Training.CurrentPlan != null)
             SpineRecovery.App.TrainingPauseMenu.AttachCoach(this, pauseLabel?.font);
@@ -45,7 +54,8 @@ public sealed class MobileCoachControls : MonoBehaviour
         if (pauseLabel == null) return;
         pauseButton = pauseLabel.GetComponentInParent<Button>(true);
         if (pauseButton == null || pauseButton.image == null) return;
-        pauseSprite = Resources.Load<Sprite>("ActionLibrary/PauseButton");
+        pauseSprite = Resources.Load<Sprite>(PracticeSessionController.IsCurrentCoachScene(gameObject.scene.name)
+            ? "CoachFlow/Art/Pause" : "ActionLibrary/PauseButton");
         pauseButton.image.sprite = pauseSprite;
         pauseButton.image.color = Color.white;
         pauseLabel.enabled = pauseSprite == null;
